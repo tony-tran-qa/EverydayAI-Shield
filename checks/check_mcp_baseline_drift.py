@@ -5,13 +5,14 @@ Lookalike-package protection and dependency-drift tracking for npm-based MCP ser
 What it does (no network calls, ever - everything is read from local files):
   * Finds npm-launched MCP servers (npx/bunx) in the configured MCP config files and in
     project-scoped .mcp.json files one level under each "mcp_project_roots" folder.
-  * FAIL  if a package whose name contains "playwright" is not on the approved list
-          (lookalikes such as an unscoped playwright-mcp or a repackaged fork).
-  * FAIL  if an approved package or any of its dependencies keeps the same name@version
-          but its integrity hash changed (tampered or republished artifact).
-  * WARN  on any other drift versus the approved baseline: changed version, changed config
-          entry, new / changed / removed dependency (an install script is named in the
-          detail line), a server missing from the baseline, or unapproved packages.
+  * FAIL  if an npm MCP server uses a package that is not on the approved list
+          (lookalikes such as an unscoped playwright-mcp or a repackaged fork are named as such).
+  * FAIL  if an approved package keeps the same name@version but its integrity hash changed
+          (tampered or republished artifact).
+  * WARN  on any dependency drift: new / changed / removed dependency, or a dependency whose
+          hash changed at the same version (an install script is named in the detail line).
+  * WARN  on other drift versus the approved baseline: changed version, changed config entry,
+          or a server missing from the baseline.
   * WARN  on servers launched with @latest or a version range (cannot be baselined).
 
 The baseline (baseline/mcp_baseline.json, git-ignored) is NEVER created or changed by this
@@ -247,7 +248,8 @@ def evaluate(config: dict):
                 fails.append(f"Lookalike package '{name}' in MCP server {label} - only "
                              f"{', '.join(sorted(approved))} is approved")
             else:
-                warns.append(f"Package '{name}' in MCP server {label} is not on the approved list")
+                fails.append(f"Package '{name}' in MCP server {label} is not on the approved list "
+                             f"({', '.join(sorted(approved))})")
             skipped.append(f"{label}: package not approved")
             continue
         if not is_pinned(spec):
@@ -310,7 +312,8 @@ def compare_server(key: str, cur: dict, base: dict):
         elif b.get("version") != d["version"]:
             warns.append(f"{key}: dependency {dk} changed {b.get('version')} -> {d['version']}{hook}")
         elif d["integrity"] and b.get("integrity") and d["integrity"] != b["integrity"]:
-            fails.append(f"{key}: dependency {dk}@{d['version']} integrity hash changed at the same version{hook}")
+            warns.append(f"{key}: dependency {dk}@{d['version']} integrity hash changed at the same "
+                         f"version (possible tampering){hook}")
     for dk in sorted(set(bdeps) - set(cdeps)):
         warns.append(f"{key}: dependency {dk} removed")
     if cur["install_script"] and not base.get("install_script"):

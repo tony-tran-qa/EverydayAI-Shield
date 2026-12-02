@@ -18,7 +18,7 @@ attack surfaces McAfee doesn't know about.
 | `env_secrets_exposure` | CRITICAL | API keys and tokens (Anthropic, OpenAI, GitHub, npm, AWS, Google, Slack formats) in .env files, PowerShell history, Windows Registry, environment variables, plaintext `.npmrc` / `.git-credentials` |
 | `ollama_exposure` | HIGH | Ollama API reachable beyond this PC: bound to 0.0.0.0, `[::]` (IPv6 wildcard) or a LAN IP, or `OLLAMA_HOST` set to a non-loopback host in process/user/machine env |
 | `mcp_injection_exposure` | HIGH | High-privilege MCP servers (shell, registry, file-write) left ON — see [MCP injection exposure](#mcp-injection-exposure-expected-status-off) |
-| `mcp_baseline_drift` | HIGH | Lookalike Playwright MCP packages (anything with "playwright" in the name that is not exactly `@playwright/mcp`), plus dependency drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
+| `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
@@ -65,9 +65,9 @@ tools. The pattern list is configurable via
 How it works (no network calls; everything is read from local files):
 
 - Reads MCP servers from `mcp_paths` plus project-scoped `.mcp.json` files one level under each folder in `mcp_project_roots`.
-- Only packages in `approved_mcp_packages` (default `["@playwright/mcp"]`) are baselined. A package with "playwright" in its name that is not on that list is a lookalike and **FAILs**; any other unapproved package **WARNs**.
-- **FAIL:** lookalike package, or the same `name@version` with a different integrity hash (the package itself or any dependency).
-- **WARN:** changed version, changed config entry, new / changed / removed dependency (install scripts are named in the detail line), a server missing from the baseline, or an unpinned server.
+- Only packages in `approved_mcp_packages` (default `["@playwright/mcp"]`) are baselined. Any other npm MCP package **FAILs**; one with "playwright" in its name is reported as a lookalike.
+- **FAIL:** a package not on the approved list, or the approved package at the same `name@version` with a different integrity hash.
+- **WARN:** all dependency drift (new / changed / removed dependency, or a dependency hash that changed at the same version; install scripts are named in the detail line), plus a changed version, a changed config entry, a server missing from the baseline, or an unpinned server.
 - The baseline lives in `baseline/mcp_baseline.json` (git-ignored). The scan never creates or changes it. If it is missing, the check WARNs "no baseline, run approve".
 
 ```powershell

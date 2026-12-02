@@ -207,13 +207,13 @@ class TestTamper:
         assert "integrity hash changed" in text(r)
         assert r.remediation
 
-    def test_same_version_different_dependency_hash_fails(self, env):
+    def test_same_version_different_dependency_hash_warns(self, env):
         env.approve()
         deps = {"playwright": ("1.57.0", "sha512-TAMPERED", False),
                 "playwright-core": ("1.57.0", "sha512-PWC", False)}
         env.write_server(lockdata=lock(deps=deps))
         r = run(env)
-        assert r.status == "FAIL"
+        assert r.status == "WARN"
         assert "dependency playwright@1.57.0 integrity hash changed" in text(r)
 
     def test_fail_has_warning_symbol_detail_line(self, env):
@@ -253,10 +253,10 @@ class TestLookalikes:
         env.approve()
         assert run(env).status == "PASS"
 
-    def test_other_unapproved_package_warns_not_fails(self, env):
+    def test_other_unapproved_package_fails(self, env):
         env.write_server(args=["-y", "@modelcontextprotocol/server-memory@1.0.0"], lockdata=None)
         r = run(env)
-        assert r.status == "WARN"
+        assert r.status == "FAIL"
         assert "not on the approved list" in text(r)
 
 
