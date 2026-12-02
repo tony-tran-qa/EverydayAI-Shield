@@ -88,11 +88,24 @@
       "extension_settings_dir": "%APPDATA%\\Claude\\Claude Extensions Settings",
       "claude_code_config": "%USERPROFILE%\\.claude.json",
       "claude_code_settings": "%USERPROFILE%\\.claude\\settings.json"
+    },
+    "mcp_baseline_drift": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Blocks lookalike Playwright MCP packages and tracks MCP package/dependency drift against an approved baseline"
     }
   },
   "allowed_processes": [
-    { "name": "pycharm64.exe", "path_contains": "JetBrains", "signer_contains": "JetBrains" },
-    { "name": "jhi_service.exe", "path_contains": "DriverStore", "signer_contains": "Microsoft Windows Hardware Compatibility Publisher" }
+    {
+      "name": "pycharm64.exe",
+      "path_contains": "JetBrains",
+      "signer_contains": "JetBrains"
+    },
+    {
+      "name": "jhi_service.exe",
+      "path_contains": "DriverStore",
+      "signer_contains": "Microsoft Windows Hardware Compatibility Publisher"
+    }
   ],
   "known_safe_ports": [
     11434,
@@ -143,5 +156,11 @@
   "known_safe_processes": [
     "SmartConnect.exe",
     "NahimicService.exe"
+  ],
+  "approved_mcp_packages": [
+    "@playwright/mcp"
+  ],
+  "mcp_project_roots": [
+    "C:\\TNY\\A02_TECH_DOCS\\TD-02_Claude_Projects"
   ]
 }
