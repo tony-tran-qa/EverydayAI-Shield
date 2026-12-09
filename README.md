@@ -134,7 +134,7 @@ python everydayai-shield_service.py
 
 ## Claude Code permission hygiene: no wildcard shell rules
 
-`claude_code_permissions` FAILs on wildcard allow rules for shells and interpreters, for example `Bash(python -m pytest *)`. A wildcard lets Claude Code run any variation of that command without asking, and pytest executes arbitrary Python.
+`claude_code_permissions` WARNs on wildcard allow rules for shells and interpreters, for example `Bash(python -m pytest *)`. A wildcard lets Claude Code run any variation of that command without asking, and pytest executes arbitrary Python.
 
 How it happened (2026-12-09): the test-fix loop produced `Bash(python -m pytest *)` in the project's `tests/.claude/settings.local.json`, most likely from the permission prompt's "don't ask again" option. It was replaced with the exact rule `Bash(python -m pytest --tb=short -q)`.
 
@@ -143,6 +143,21 @@ To avoid it:
 - Allow exact commands only, or a fixed script such as `run_tests.bat`.
 - For a fix loop that needs flexibility, grant the wildcard for one session with `claude --allowedTools`, which is not saved to `settings.local.json`.
 - Answer permission prompts with "Yes" (once), not "don't ask again", then re-run the scan.
+
+---
+
+## Running as Administrator vs a normal user
+
+Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 10 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
+
+| What | Run as | Notes |
+|------|--------|-------|
+| Dashboard / scan | Normal PowerShell | All 10 checks run; the Claude Code card can PASS |
+| Regular tests | Normal PowerShell | The one admin-only test is skipped with an informative message |
+| Admin-only test | Admin (`run_tests_admin.bat` in the tests folder) | Run only to verify that test |
+| Windows service install | Admin | One-time step (`python everydayai-shield_service.py install`) |
+
+Severity in `claude_code_permissions`: running as Administrator is an issue (FAIL). A wildcard shell/interpreter allow rule is a warning (WARN).
 
 ---
 
