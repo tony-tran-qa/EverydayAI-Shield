@@ -14,7 +14,7 @@ attack surfaces McAfee doesn't know about.
 
 | Check | Severity | What it catches |
 |-------|----------|-----------------|
-| `mcp_package_integrity` | CRITICAL | Supply chain RAT attacks (axios-style), npm typosquats (e.g. `claud-code`, `cloude-code`), malicious postinstall hooks, MCP servers fetching unpinned packages |
+| `mcp_package_integrity` | CRITICAL | Known compromised versions from the March 2026 Axios npm compromise (`axios@1.14.1`, `axios@0.30.4`, `plain-crypto-js@4.2.1`) in MCP server specs, global npm packages and project lockfiles; known-bad names and typosquats (e.g. `claud-code`, `cloude-code`); malicious postinstall hooks; MCP servers fetching unpinned packages |
 | `env_secrets_exposure` | CRITICAL | API keys and tokens (Anthropic, OpenAI, GitHub, npm, AWS, Google, Slack formats) in .env files, PowerShell history, Windows Registry, environment variables, plaintext `.npmrc` / `.git-credentials` |
 | `ollama_exposure` | HIGH | Ollama API reachable beyond this PC: bound to 0.0.0.0, `[::]` (IPv6 wildcard) or a LAN IP, or `OLLAMA_HOST` set to a non-loopback host in process/user/machine env |
 | `mcp_injection_exposure` | HIGH | High-privilege MCP servers (shell, registry, file-write) left ON — see [MCP injection exposure](#mcp-injection-exposure-expected-status-off) |
@@ -148,11 +148,11 @@ To avoid it:
 
 ## Running as Administrator vs a normal user
 
-Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 10 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
+Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 12 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
 
 | What | Run as | Notes |
 |------|--------|-------|
-| Dashboard / scan | Normal PowerShell | All 10 checks run; the Claude Code card can PASS |
+| Dashboard / scan | Normal PowerShell | All 12 checks run; the Claude Code card can PASS |
 | Regular tests | Normal PowerShell | The one admin-only test is skipped with an informative message |
 | Admin-only test | Admin (`run_tests_admin.bat` in the tests folder) | Run only to verify that test |
 | Windows service install | Admin | One-time step (`python everydayai-shield_service.py install`) |
@@ -239,7 +239,7 @@ EverydayAI-Shield/
 ├── requirements.txt
 ├── setup.bat
 ├── checks/
-│   ├── check_mcp_package_integrity.py    # Supply chain (RAT detection)
+│   ├── check_mcp_package_integrity.py    # Supply chain patterns (hooks, typosquats, unpinned)
 │   ├── check_mcp_baseline_drift.py       # Lookalike packages + dependency drift vs approved baseline
 │   ├── check_env_secrets_exposure.py     # Credentials in wrong places
 │   ├── check_ollama_exposure.py          # Ollama network binding

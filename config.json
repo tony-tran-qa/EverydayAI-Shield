@@ -13,7 +13,7 @@
     "mcp_package_integrity": {
       "enabled": true,
       "severity": "CRITICAL",
-      "description": "Checks MCP server npm packages for known malicious indicators (supply chain RAT detection)"
+      "description": "Checks MCP server npm packages for known-bad names, typosquats, known compromised versions (March 2026 Axios incident), suspicious install hooks and unpinned versions"
     },
     "claude_code_permissions": {
       "enabled": true,
@@ -145,7 +145,8 @@
     "claude-mcp-helper",
     "openai-tools-extra",
     "mcp-utils-extended",
-    "anthropic-bridge"
+    "anthropic-bridge",
+    "plain-crypto-js"
   ],
   "suspicious_domains": [
     "pastebin.com",
@@ -162,5 +163,10 @@
   ],
   "mcp_project_roots": [
     "C:\\TNY\\A02_TECH_DOCS\\TD-02_Claude_Projects"
+  ],
+  "known_compromised_npm_versions": [
+    "axios@1.14.1",
+    "axios@0.30.4",
+    "plain-crypto-js@4.2.1"
   ]
 }

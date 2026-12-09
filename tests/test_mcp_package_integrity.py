@@ -177,3 +177,102 @@ class TestRun:
         machine["write"]({})
         r = mp.run(machine["cfg"])
         assert any("npm not found" in d for d in r.details)
+
+
+class TestCompromisedVersions:
+    """March 2026 Axios npm compromise: exact versions, hidden dependency, lockfile scan."""
+
+    COMPROMISED = {"axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"}
+
+    def _project(self, tmp_path, packages, with_mcp_json=True):
+        proj = tmp_path / "projects" / "010_Proj"
+        proj.mkdir(parents=True)
+        if with_mcp_json:
+            (proj / ".mcp.json").write_text("{}")
+        entries = {"": {"name": "proj"}}
+        entries.update({f"node_modules/{n}": {"version": v} for n, v in packages.items()})
+        (proj / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": entries}))
+        return str(tmp_path / "projects")
+
+    @pytest.mark.parametrize("spec", ["axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"])
+    def test_builtin_list_has_march_2026_versions(self, spec):
+        assert spec in mp.KNOWN_COMPROMISED_VERSIONS
+
+    def test_exact_name_and_version_only(self):
+        assert mp.is_compromised("axios", "1.14.1", self.COMPROMISED)
+        assert mp.is_compromised("Axios", "0.30.4", self.COMPROMISED)
+        assert not mp.is_compromised("axios", "1.14.0", self.COMPROMISED)
+        assert not mp.is_compromised("axios", "1.14.1-beta", self.COMPROMISED)
+        assert not mp.is_compromised("axios-proxy", "1.14.1", self.COMPROMISED)
+        assert not mp.is_compromised("axios", None, self.COMPROMISED)
+        assert not mp.is_compromised("", "1.14.1", self.COMPROMISED)
+
+    def test_config_extends_builtin_list(self):
+        s = mp.compromised_set({"known_compromised_npm_versions": ["left-pad@9.9.9", "  "]})
+        assert "left-pad@9.9.9" in s and "axios@1.14.1" in s
+
+    def test_repo_config_lists_the_versions_and_hidden_dependency(self):
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        assert "axios@1.14.1" in cfg["known_compromised_npm_versions"]
+        assert "plain-crypto-js" in cfg["suspicious_npm_packages"]
+
+    def test_lockfile_with_compromised_axios_fails(self, machine, tmp_path):
+        machine["write"]({})
+        cfg = dict(machine["cfg"], mcp_project_roots=[self._project(
+            tmp_path, {"axios": "1.14.1", "plain-crypto-js": "4.2.1"})])
+        r = mp.run(cfg)
+        assert r.status == "FAIL"
+        text = "\n".join(r.details)
+        assert "axios@1.14.1" in text and "plain-crypto-js@4.2.1" in text
+        assert "treat any machine" in r.remediation
+
+    def test_lockfile_with_safe_axios_passes(self, machine, tmp_path):
+        machine["write"]({})
+        cfg = dict(machine["cfg"], mcp_project_roots=[self._project(tmp_path, {"axios": "1.13.0"})])
+        assert mp.run(cfg).status == "PASS"
+
+    def test_decoy_version_caught_by_suspicious_name(self, machine, tmp_path):
+        machine["write"]({})
+        cfg = dict(machine["cfg"], suspicious_npm_packages=["plain-crypto-js"],
+                   mcp_project_roots=[self._project(tmp_path, {"plain-crypto-js": "4.2.0"})])
+        r = mp.run(cfg)
+        assert r.status == "FAIL" and any("plain-crypto-js" in d for d in r.details)
+
+    def test_bad_lockfile_fails_even_without_a_global_mcp_config(self, machine, tmp_path):
+        # no claude_desktop_config.json exists: the early "no MCP config" PASS must not hide this
+        cfg = dict(machine["cfg"], mcp_project_roots=[self._project(tmp_path, {"axios": "0.30.4"})])
+        assert not machine["path"].exists()
+        assert mp.run(cfg).status == "FAIL"
+
+    def test_project_without_mcp_json_is_ignored(self, machine, tmp_path):
+        cfg = dict(machine["cfg"], mcp_project_roots=[self._project(
+            tmp_path, {"axios": "1.14.1"}, with_mcp_json=False)])
+        assert mp.run(cfg).status == "PASS"
+
+    def test_corrupt_lockfile_does_not_crash(self, machine, tmp_path):
+        root = self._project(tmp_path, {"axios": "1.13.0"})
+        (tmp_path / "projects" / "010_Proj" / "package-lock.json").write_text("{nope")
+        assert mp.run(dict(machine["cfg"], mcp_project_roots=[root])).status == "PASS"
+
+    def test_server_spec_pinned_to_compromised_version_fails(self, machine):
+        cfg = machine["write"]({"x": {"command": "npx", "args": ["-y", "axios@1.14.1"]}})
+        r = mp.run(cfg)
+        assert r.status == "FAIL" and any("compromised" in d for d in r.details)
+
+    def test_global_npm_compromised_version_fails(self, machine, monkeypatch):
+        machine["write"]({})
+        monkeypatch.setattr(mp.shutil, "which", lambda n: "C:\\npm\\npm.cmd")
+
+        class R:
+            stdout = json.dumps({"dependencies": {"axios": {"version": "1.14.1"}, "typescript": {}}})
+
+        monkeypatch.setattr(mp.subprocess, "run", lambda *a, **k: R())
+        r = mp.run(machine["cfg"])
+        assert r.status == "FAIL" and any("axios@1.14.1" in d for d in r.details)
+
+    def test_install_hook_node_setup_js_alone_is_still_not_flagged(self, tmp_path):
+        # deliberate: many legitimate packages use this form; the exact versions are what is matched
+        d = tmp_path / "pkg"
+        d.mkdir()
+        (d / "package.json").write_text(json.dumps({"name": "p", "scripts": {"postinstall": "node setup.js"}}))
+        assert mp.check_package_json(d) == []
