@@ -132,6 +132,20 @@ python everydayai-shield_service.py
 
 ---
 
+## Claude Code permission hygiene: no wildcard shell rules
+
+`claude_code_permissions` FAILs on wildcard allow rules for shells and interpreters, for example `Bash(python -m pytest *)`. A wildcard lets Claude Code run any variation of that command without asking, and pytest executes arbitrary Python.
+
+How it happened (2026-12-09): the test-fix loop produced `Bash(python -m pytest *)` in the project's `tests/.claude/settings.local.json`, most likely from the permission prompt's "don't ask again" option. It was replaced with the exact rule `Bash(python -m pytest --tb=short -q)`.
+
+To avoid it:
+
+- Allow exact commands only, or a fixed script such as `run_tests.bat`.
+- For a fix loop that needs flexibility, grant the wildcard for one session with `claude --allowedTools`, which is not saved to `settings.local.json`.
+- Answer permission prompts with "Yes" (once), not "don't ask again", then re-run the scan.
+
+---
+
 ## Adding Custom Checks
 
 1. Create `checks/check_<yourname>.py`
