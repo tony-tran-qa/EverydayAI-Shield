@@ -124,6 +124,19 @@ The engine loops every minute and a scan takes minutes, so the check never scans
 
 **Logs** go to the `log_dir` in `config.json`: `runs_YYYY.csv` and `findings_YYYY.csv` (one pair per year, rolled to `_partN` past 5 MB), `latest.json`, `baseline.json` and `raw/` (the newest 10 raw Nmap XML archives). The folder is kept at 40 files or fewer by deleting the oldest raw archives.
 
+**Example: a real catch (2026-12-12).** The first full scan returned `FAIL`. vulners matched the version that PyCharm's built-in web server reports (listening on 127.0.0.1 only) to CVE-2026-118697 (CVSS 9.0) and CVE-2026-118696 (CVSS 8.0), which belong to JetBrains' eMudhra certificate incident; JetBrains reported no known exploitation. PyCharm 2026.2.3 was below the fixed 2026.2.4. The fix was to update PyCharm. A rescan after updating to 2026.2.6 no longer listed those two CVEs and returned `WARN` for CVE-2026-123854 (CVSS 5.5, a Jupyter notebook issue fixed in 2026.3). After updating to 2026.3.1 the scan returned `PASS`.
+
+**Limit shown by that example.** Version matching only sees a program while it is running and answering on a port. The `PASS` after the 2026.3.1 update was recorded with PyCharm closed, so it says nothing about PyCharm itself; that installed version was confirmed from the product's own `product-info.json`. Rescan with the program open to check it.
+
+## Allowed scheduled tasks (`suspicious_processes`)
+
+`suspicious_processes` flags scheduled tasks whose command looks risky (encoded PowerShell, hidden windows, script hosts such as `wscript` or `mshta`, download commands). A task you created yourself can be allowed in `config.json` under `checks.suspicious_processes.allowed_tasks`:
+
+```json
+{ "name_prefix": "\\MyTask", "command_contains": "C:\\Scripts\\my_task.ps1" }
+```
+
+An entry matches only when **both** the task name starts with `name_prefix` **and** the command contains `command_contains`, so a lookalike task name with a different command is still flagged. If an entry no longer matches any task (the task was deleted or renamed), the check shows a `WARN` ("allowed scheduled-task entries no longer match any task") asking you to remove it. Restart the Shield after editing `config.json`.
 ---
 ## Quick Start
 
