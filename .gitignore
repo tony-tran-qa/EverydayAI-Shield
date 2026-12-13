@@ -39,3 +39,6 @@ secrets.json
 
 # Approved MCP baseline (machine-local, written only by approve_mcp_baseline.py)
 baseline/
+
+# Large source artwork for the tray icon (the .ico stays tracked)
+icon_img/*.png

@@ -18,6 +18,7 @@ Threat scenarios caught:
 import os
 import re
 import subprocess
+from process_utils import run_hidden
 from datetime import datetime, timedelta
 from pathlib import Path
 from engine import CheckResult
@@ -28,7 +29,7 @@ from engine import CheckResult
 def _ollama_running() -> bool:
     """Return True if ollama.exe is in the process list."""
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["tasklist", "/FI", "IMAGENAME eq ollama.exe", "/NH"],
             capture_output=True, text=True, timeout=5
         )
@@ -48,7 +49,7 @@ def _query_api(endpoint: str, timeout: int = 4) -> dict | None:
             f"(Invoke-RestMethod -Uri 'http://127.0.0.1:11434{endpoint}' "
             f"-Method GET -TimeoutSec {timeout}) | ConvertTo-Json -Depth 5"
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 2)
+        result = run_hidden(cmd, capture_output=True, text=True, timeout=timeout + 2)
         if result.returncode == 0 and result.stdout.strip():
             import json
             return json.loads(result.stdout.strip())
@@ -63,7 +64,7 @@ def _get_vram_used_mib() -> int | None:
     Returns None if nvidia-smi unavailable.
     """
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=6
         )

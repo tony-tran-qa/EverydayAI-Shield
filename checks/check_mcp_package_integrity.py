@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import subprocess
+from process_utils import run_hidden
 import re
 from pathlib import Path
 from engine import CheckResult
@@ -257,7 +258,7 @@ def run(config: dict) -> CheckResult:
         npm_exe = shutil.which("npm")
         if not npm_exe:
             raise FileNotFoundError("npm")
-        result = subprocess.run(
+        result = run_hidden(
             [npm_exe, "list", "-g", "--depth=0", "--json"],
             capture_output=True, text=True, timeout=30
         )

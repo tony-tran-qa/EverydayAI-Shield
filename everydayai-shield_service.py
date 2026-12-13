@@ -122,7 +122,11 @@ def run_standalone():
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        # No args: run standalone in terminal
+        # No args: run standalone in terminal (one copy at a time, shared with the GUI)
+        import single_instance
+        if not single_instance.acquire():
+            single_instance.notify_already_running()
+            sys.exit(0)
         run_standalone()
     elif PYWIN32_AVAILABLE:
         win32serviceutil.HandleCommandLine(EverydayAIShieldService)

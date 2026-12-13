@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+from process_utils import run_hidden
 import ctypes
 import time
 from pathlib import Path
@@ -93,7 +94,7 @@ def parse_version(text: str):
 
 def installed_version():
     try:
-        r = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=10)
+        r = run_hidden(["claude", "--version"], capture_output=True, text=True, timeout=10)
         return parse_version(r.stdout)
     except Exception:
         return None
@@ -107,7 +108,7 @@ def latest_version():
     try:
         # npm is npm.cmd on Windows; a bare "npm" is not found without a shell
         npm = shutil.which("npm") or "npm"
-        r = subprocess.run([npm, "view", "@anthropic-ai/claude-code", "version"],
+        r = run_hidden([npm, "view", "@anthropic-ai/claude-code", "version"],
                            capture_output=True, text=True, timeout=20)
         v = parse_version(r.stdout)
     except Exception:
@@ -302,7 +303,7 @@ def run(config: dict) -> CheckResult:
         details.append(f"Claude Code CLI found: {exe}")
     else:
         try:
-            result = subprocess.run([shutil.which("npm") or "npm", "list", "-g", "--depth=0"],
+            result = run_hidden([shutil.which("npm") or "npm", "list", "-g", "--depth=0"],
                                     capture_output=True, text=True, timeout=10)
             if "@anthropic-ai/claude-code" in result.stdout:
                 claude_found = True

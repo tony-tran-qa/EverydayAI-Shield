@@ -21,6 +21,7 @@ attack surfaces McAfee doesn't know about.
 | `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
+| `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
 | `suspicious_processes` | HIGH | Encoded PowerShell, persistence in scheduled tasks and registry Run keys |
 | `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions |
@@ -92,6 +93,38 @@ port in `OLLAMA_HOST` is checked too.
 
 ---
 
+## Running one copy, and no console windows
+
+Only one Shield can run at a time (the dashboard and `everydayai-shield_service.py` in standalone mode share the guard). A second start exits with a message instead of running a second set of checks and scans. The guard is a named Windows mutex (`single_instance.py`), which Windows releases by itself if the Shield crashes. Every child process (`netstat`, `tasklist`, PowerShell, Nmap) is started through `process_utils.run_hidden()` / `popen_hidden()` so that no console window opens when the Shield runs under `pythonw.exe`. `tests/test_no_raw_subprocess.py` fails if a new check calls `subprocess` directly.
+
+## Nmap health: scans this PC and reports a verdict
+
+`check_nmap_health` shows the verdict of `nmap_health.py`, which runs [Nmap](https://nmap.org) against **this PC only** (127.0.0.1 and this PC's own LAN addresses) with TCP connect scans, so no admin rights are needed. Nmap is an external program the script runs as a command, the way other checks call `netstat`; it is not a Python package and not a connector, and it must be installed separately.
+
+The engine loops every minute and a scan takes minutes, so the check never scans inline: it reads the latest result from the log folder and, when that result is older than `min_interval_hours` (default 24), starts one detached background scan and reports the previous result meanwhile. Run it by hand with `python nmap_health.py --mode quick|full --log-dir <folder>`.
+
+| Verdict | Meaning |
+|---------|---------|
+| `FAIL` | A script reported VULNERABLE (e.g. Heartbleed), SSLv2/v3 is on, or a vulners CVE with CVSS 7.0 or higher matched |
+| `WARN` | TLS 1.0/1.1 or 3DES enabled, certificate expiring within 30 days, a LIKELY VULNERABLE heuristic, lower-CVSS CVE matches, a port that is new compared with the approved baseline, or no approved baseline yet |
+| `INCONCLUSIVE` | A required check errored or did not run, so the result cannot be called a pass. The Shield card shows it as WARN |
+| `PASS` | All required checks ran and found nothing |
+
+**Modes.** `quick` (about 2 minutes) discovers every TCP port on 127.0.0.1 and on each LAN address (so ports that listen only on the LAN address are found), then runs service detection plus the Heartbleed and SSL checks. `full` adds the vulners, vulscan and "vuln and safe" scripts and takes 10 minutes or more per run; it is the mode set in `config.json`, and because the scan runs in the background that does not block the Shield. Set `"mode": "quick"` to skip those scripts.
+
+**Note on full mode.** The extra scripts find less than they sound like they would on a typical Windows PC:
+- vulscan matches against local CVE files. Those files are only as new as the last update (the copy used here stops around 2017), so vulscan cannot flag recent CVEs.
+- vulners needs service version strings. Windows RPC and SMB services do not report them, so it often returns nothing.
+- Nmap cannot see operating system patch levels (for example a .NET Framework CVE). Check Windows Update history or use an authenticated scanner such as Greenbone or Nessus Essentials for that.
+- A script that errors is listed as an advisory note and never counts as a clean result. Only the SSL/Heartbleed scripts are required.
+
+**Baseline.** The first run is `WARN` ("No approved baseline yet") on purpose. After reviewing the open ports, approve them with `python nmap_health.py --approve-baseline --log-dir <folder>`. Later runs flag any new port and any port that became reachable from the LAN. Ports 10000 and above are compared by owning process, not number, because IDEs and Windows services pick new ports each run.
+
+**Limits that flag abnormal findings.** More than 40 open ports in total, or more than 4 local IPv4 addresses (only the first 4 are scanned), is a `WARN`. More than 100 ports to analyze in one run is `INCONCLUSIVE` because the surplus is skipped. A discovery result with an unexpected host count is a `WARN`. The limits are the constants `MAX_EXPECTED_OPEN_PORTS`, `MAX_PORTS_ANALYZED` and `MAX_LOCAL_IPS` in `nmap_health.py`.
+
+**Logs** go to the `log_dir` in `config.json`: `runs_YYYY.csv` and `findings_YYYY.csv` (one pair per year, rolled to `_partN` past 5 MB), `latest.json`, `baseline.json` and `raw/` (the newest 10 raw Nmap XML archives). The folder is kept at 40 files or fewer by deleting the oldest raw archives.
+
+---
 ## Quick Start
 
 ### 1. Install
@@ -148,11 +181,11 @@ To avoid it:
 
 ## Running as Administrator vs a normal user
 
-Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 12 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
+Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 13 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
 
 | What | Run as | Notes |
 |------|--------|-------|
-| Dashboard / scan | Normal PowerShell | All 12 checks run; the Claude Code card can PASS |
+| Dashboard / scan | Normal PowerShell | All 13 checks run; the Claude Code card can PASS |
 | Regular tests | Normal PowerShell | The one admin-only test is skipped with an informative message |
 | Admin-only test | Admin (`run_tests_admin.bat` in the tests folder) | Run only to verify that test |
 | Windows service install | Admin | One-time step (`python everydayai-shield_service.py install`) |
@@ -237,6 +270,10 @@ EverydayAI-Shield/
 ├── config.json              # All configuration
 ├── approve_mcp_baseline.py  # Explicitly writes the MCP baseline (never run by the scan)
 ├── requirements.txt
+├── icon_img/                          # program icon: EverydayAI-Shield.ico (window, shortcut), EverydayAI.png (tray)
+├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
+├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
+├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
 ├── setup.bat
 ├── checks/
 │   ├── check_mcp_package_integrity.py    # Supply chain patterns (hooks, typosquats, unpinned)
@@ -246,6 +283,7 @@ EverydayAI-Shield/
 │   ├── check_mcp_injection_exposure.py   # High-privilege MCP servers ON (prompt-injection reach)
 │   ├── check_claude_code_permissions.py  # Claude Code CLI config audit
 │   ├── check_localhost_port_scan.py      # Unexpected local services
+│   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
 │   ├── check_network_beaconing.py        # AI process outbound connections
 │   ├── check_suspicious_processes.py     # Persistence mechanisms
 │   ├── check_browser_extension_audit.py  # Chrome/Edge extension risks
@@ -286,3 +324,4 @@ Open from dashboard: **Live Log** tab → **Open Log File**.
 - Python 3.11+
 - Optional: `pystray` + `Pillow` for tray icon
 - Optional: `pywin32` for Windows service mode
+- Nmap, installed separately (for `nmap_health`; without it that check reports INCONCLUSIVE)

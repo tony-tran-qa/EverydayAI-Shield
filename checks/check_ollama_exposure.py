@@ -25,6 +25,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import subprocess
+from process_utils import run_hidden
 
 from engine import CheckResult
 
@@ -120,7 +121,7 @@ def describe_binding(host: str) -> str:
 
 def run_netstat() -> str:
     # Plain -ano lists IPv4 and IPv6 sockets together (both shown as "TCP")
-    result = subprocess.run(["netstat", "-ano"], capture_output=True,
+    result = run_hidden(["netstat", "-ano"], capture_output=True,
                             text=True, timeout=15)
     return result.stdout
 

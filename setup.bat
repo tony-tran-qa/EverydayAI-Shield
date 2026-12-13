@@ -48,7 +48,7 @@ powershell -NoProfile -Command ^
     "$s.TargetPath = 'pythonw.exe';" ^
     "$s.Arguments = '%SCRIPT_DIR%everydayai-shield.py';" ^
     "$s.WorkingDirectory = '%SCRIPT_DIR%';" ^
-    "$s.IconLocation = 'shell32.dll,167';" ^
+    "$s.IconLocation = '%SCRIPT_DIR%icon_img\EverydayAI-Shield.ico';" ^
     "$s.Description = 'EverydayAI-Shield - AI Tool Security Monitor';" ^
     "$s.Save()"
 

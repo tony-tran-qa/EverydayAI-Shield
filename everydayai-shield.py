@@ -12,12 +12,16 @@ import os
 import importlib
 from pathlib import Path
 from datetime import datetime
+from functools import lru_cache
 
 # ─── Path Setup ───────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent
 CHECKS_DIR = BASE_DIR / "checks"
 LOG_DIR = BASE_DIR / "logs"
 CONFIG_PATH = BASE_DIR / "config.json"
+ICON_DIR = BASE_DIR / "icon_img"
+ICON_ICO = ICON_DIR / "EverydayAI-Shield.ico"   # window / taskbar icon
+ICON_PNG = ICON_DIR / "EverydayAI.png"           # source for the tray icon
 
 sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
@@ -62,7 +66,28 @@ except ImportError:
     TRAY_AVAILABLE = False
 
 
+@lru_cache(maxsize=8)
+def _logo_image(size: int):
+    """The program icon scaled to size x size, or None if the file is missing or unreadable."""
+    try:
+        with Image.open(ICON_PNG) as src:
+            return src.convert("RGBA").resize((size, size), Image.LANCZOS)
+    except Exception:
+        return None
+
+
 def create_tray_image(color: str, size=64) -> "Image":
+    """Tray icon: the program logo with a status dot (color) in the bottom-right corner.
+    Falls back to a plain coloured shield if the logo file cannot be loaded."""
+    logo = _logo_image(size)
+    if logo is not None:
+        img = logo.copy()
+        draw = ImageDraw.Draw(img)
+        r = max(4, int(size * 0.22))
+        cx, cy = size - r - 1, size - r - 1
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=color,
+                     outline=(255, 255, 255, 255), width=max(1, size // 32))
+        return img
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     # Shield shape
@@ -80,6 +105,11 @@ def create_tray_image(color: str, size=64) -> "Image":
     ]
     draw.polygon(pts, fill=color)
     return img
+
+
+def wrap_to_width(label) -> None:
+    """Re-wrap a label's text to its current width whenever the window is resized."""
+    label.bind("<Configure>", lambda e, lbl=label: lbl.configure(wraplength=max(200, e.width - 8)))
 
 
 class TrayIcon:
@@ -132,6 +162,10 @@ class EverydayAIShieldApp:
         self.root.geometry("1020x700")
         self.root.minsize(800, 560)
         self.root.configure(bg=BG_MAIN)
+        try:
+            self.root.iconbitmap(str(ICON_ICO))
+        except tk.TclError:
+            pass  # icon file missing: keep the default Tk icon
         self.root.protocol("WM_DELETE_WINDOW", self._hide_window)
 
         self._build_ui()
@@ -224,7 +258,9 @@ class EverydayAIShieldApp:
 
         self.cards_frame.bind("<Configure>",
             lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=self.cards_frame, anchor="nw")
+        cards_window = canvas.create_window((0, 0), window=self.cards_frame, anchor="nw")
+        # Keep the card column as wide as the window instead of a fixed width
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(cards_window, width=e.width))
         canvas.configure(yscrollcommand=scrollbar.set)
 
         canvas.pack(side="left", fill="both", expand=True)
@@ -280,7 +316,8 @@ class EverydayAIShieldApp:
         inner = tk.Frame(scroll_canvas, bg=BG_MAIN)
         inner.bind("<Configure>",
                    lambda e: scroll_canvas.configure(scrollregion=scroll_canvas.bbox("all")))
-        scroll_canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner_window = scroll_canvas.create_window((0, 0), window=inner, anchor="nw")
+        scroll_canvas.bind("<Configure>", lambda e: scroll_canvas.itemconfigure(inner_window, width=e.width))
         scroll_canvas.configure(yscrollcommand=vsb.set)
         scroll_canvas.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
@@ -497,9 +534,11 @@ def run(config: dict) -> CheckResult:
                  fg=sev_color, bg=BG_CARD).pack(side="right")
 
         # Message
-        tk.Label(body, text=result.message, font=FONT_BODY,
-                 fg="#c0c0d0", bg=BG_CARD, anchor="w", wraplength=850,
-                 justify="left").pack(fill="x", pady=(4, 0))
+        msg_lbl = tk.Label(body, text=result.message, font=FONT_BODY,
+                           fg="#c0c0d0", bg=BG_CARD, anchor="w", wraplength=850,
+                           justify="left")
+        msg_lbl.pack(fill="x", pady=(4, 0))
+        wrap_to_width(msg_lbl)
 
         # Expandable details
         if result.details or result.remediation:
@@ -526,17 +565,21 @@ def run(config: dict) -> CheckResult:
             # Details list
             if result.details:
                 for d in result.details[:15]:
-                    tk.Label(detail_frame, text=f"  {d}", font=FONT_MONO,
-                             fg="#a0a0c0", bg=BG_MAIN, anchor="w",
-                             justify="left", wraplength=820).pack(fill="x")
+                    detail_lbl = tk.Label(detail_frame, text=f"  {d}", font=FONT_MONO,
+                                          fg="#a0a0c0", bg=BG_MAIN, anchor="w",
+                                          justify="left", wraplength=820)
+                    detail_lbl.pack(fill="x")
+                    wrap_to_width(detail_lbl)
 
             # Remediation
             if result.remediation:
                 tk.Label(detail_frame, text="Remediation:",
                          font=FONT_HEAD, fg=ACCENT2, bg=BG_MAIN).pack(anchor="w", pady=(6, 0))
-                tk.Label(detail_frame, text=result.remediation,
-                         font=FONT_LABEL, fg="#a0ffe0", bg=BG_MAIN,
-                         anchor="w", justify="left", wraplength=820).pack(fill="x")
+                fix_lbl = tk.Label(detail_frame, text=result.remediation,
+                                   font=FONT_LABEL, fg="#a0ffe0", bg=BG_MAIN,
+                                   anchor="w", justify="left", wraplength=820)
+                fix_lbl.pack(fill="x")
+                wrap_to_width(fix_lbl)
 
         self.check_cards[result.check_id] = card
 
@@ -612,5 +655,9 @@ def run(config: dict) -> CheckResult:
 
 # ─── Entry Point ──────────────────────────────────────────────────────────────
 if __name__ == "__main__":
+    import single_instance
+    if not single_instance.acquire():
+        single_instance.notify_already_running()
+        sys.exit(0)
     app = EverydayAIShieldApp()
     app.run()

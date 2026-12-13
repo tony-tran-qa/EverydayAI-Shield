@@ -263,3 +263,56 @@ class TestRun:
     def test_indicators_are_summed(self, monkeypatch):
         self._stub(monkeypatch, tasks=["a"], keys=["b"], enc=["c"])
         assert "3 suspicious" in sp.run(CONFIG).message
+
+
+class TestStaleAllowlistEntries:
+    ALLOW = [{"name_prefix": "\\UDCExport", "command_contains": "C:\\Scripts\\export.ps1"}]
+    CMD = 'powershell.exe -WindowStyle Hidden -File "C:\\Scripts\\export.ps1"'
+
+    def _tasks(self, monkeypatch, name, cmd):
+        monkeypatch.setattr(sp.subprocess, "run", lambda c, **k: Out(
+            SCHTASKS.format(name=name, cmd=cmd) if c[0] == "schtasks" else ""))
+        monkeypatch.setattr(sp, "get_powershell_command_lines", lambda: [])
+
+    def _cfg(self):
+        return {"checks": {"suspicious_processes": {"severity": "HIGH", "allowed_tasks": self.ALLOW}}}
+
+    def test_entry_with_a_matching_task_is_not_stale(self, monkeypatch):
+        self._tasks(monkeypatch, "\\UDCExport", self.CMD)
+        _, details = sp.check_scheduled_tasks(self.ALLOW)
+        assert not any(d.startswith(sp.STALE_PREFIX) for d in details)
+
+    def test_entry_is_not_stale_when_the_task_is_no_longer_risky(self, monkeypatch):
+        self._tasks(monkeypatch, "\\UDCExport", "powershell.exe -File C:\\Scripts\\export.ps1")
+        _, details = sp.check_scheduled_tasks(self.ALLOW)
+        assert not any(d.startswith(sp.STALE_PREFIX) for d in details)
+
+    def test_entry_with_no_matching_task_is_reported_stale(self, monkeypatch):
+        self._tasks(monkeypatch, "\\Backup", "C:\\Tools\\backup.exe")
+        issues, details = sp.check_scheduled_tasks(self.ALLOW)
+        assert issues == []
+        assert [d for d in details if d.startswith(sp.STALE_PREFIX)]
+
+    def test_same_name_but_different_script_counts_as_stale(self, monkeypatch):
+        self._tasks(monkeypatch, "\\UDCExport", 'powershell.exe -File "C:\\Other\\x.ps1"')
+        _, details = sp.check_scheduled_tasks(self.ALLOW)
+        assert [d for d in details if d.startswith(sp.STALE_PREFIX)]
+
+    def test_empty_task_list_is_not_treated_as_stale(self, monkeypatch):
+        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(""))
+        _, details = sp.check_scheduled_tasks(self.ALLOW)
+        assert not any(d.startswith(sp.STALE_PREFIX) for d in details)
+
+    def test_run_warns_when_only_stale_entries_exist(self, monkeypatch):
+        self._tasks(monkeypatch, "\\Backup", "C:\\Tools\\backup.exe")
+        result = sp.run(self._cfg())
+        assert result.status == "WARN" and "no longer match" in result.message
+        assert "config.json" in result.remediation
+
+    def test_run_passes_when_the_entry_matches_a_task(self, monkeypatch):
+        self._tasks(monkeypatch, "\\UDCExport", self.CMD)
+        assert sp.run(self._cfg()).status == "PASS"
+
+    def test_real_issues_still_fail_even_with_a_stale_entry(self, monkeypatch):
+        self._tasks(monkeypatch, "\\Updater", "wscript C:\\x.vbs")
+        assert sp.run(self._cfg()).status == "FAIL"

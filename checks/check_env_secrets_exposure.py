@@ -12,6 +12,7 @@ Does NOT log the actual secret values — only reports presence and location.
 import os
 import re
 import subprocess
+from process_utils import run_hidden
 from pathlib import Path
 from engine import CheckResult
 
@@ -209,7 +210,7 @@ def run(config: dict) -> CheckResult:
     ]
     for reg_path in reg_paths:
         try:
-            result = subprocess.run(
+            result = run_hidden(
                 ["reg", "query", reg_path],
                 capture_output=True, text=True, timeout=5
             )

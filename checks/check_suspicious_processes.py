@@ -12,6 +12,7 @@ Looks for:
 """
 
 import subprocess
+from process_utils import run_hidden
 import re
 from pathlib import Path
 from engine import CheckResult
@@ -28,26 +29,33 @@ def is_allowed_task(task_name: str, task_cmd: str, allowed: list) -> bool:
     in config checks.suspicious_processes.allowed_tasks, e.g.
     {"name_prefix": "\\\\MyBackup", "command_contains": "C:\\\\Scripts\\\\"}.
     Requiring the command path stops a lookalike task name from hiding a malicious command."""
-    for entry in allowed or []:
-        if not isinstance(entry, dict):
-            continue
-        prefix = (entry.get("name_prefix") or "").lower()
-        needle = (entry.get("command_contains") or "").lower()
-        if prefix and needle and task_name.lower().startswith(prefix) and needle in task_cmd.lower():
-            return True
-    return False
+    return any(_entry_matches(e, task_name, task_cmd) for e in allowed or [])
+
+
+def _entry_matches(entry, task_name: str, task_cmd: str) -> bool:
+    """True when one allowlist entry matches a task by BOTH name prefix and command text."""
+    if not isinstance(entry, dict):
+        return False
+    prefix = (entry.get("name_prefix") or "").lower()
+    needle = (entry.get("command_contains") or "").lower()
+    return bool(prefix and needle and task_name.lower().startswith(prefix) and needle in task_cmd.lower())
+
+
+# Marks a detail line about an allowlist entry that no longer matches any task. run() turns it into a WARN.
+STALE_PREFIX = "Stale allowlist entry"
 
 
 def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
     issues, details = [], []
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["schtasks", "/query", "/fo", "LIST", "/v"],
             capture_output=True, text=True, timeout=15
         )
         # Parse tasks — look for ones running node/python/powershell with suspicious args
         task_name = ""
         task_cmd = ""
+        seen_tasks = []  # every (name, command) pair, used to spot stale allowlist entries
         for line in result.stdout.splitlines():
             if line.startswith("TaskName:"):
                 task_name = line.split(":", 1)[-1].strip()
@@ -55,6 +63,7 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
             elif "Task To Run:" in line:
                 task_cmd = line.split(":", 1)[-1].strip()
                 if task_cmd and task_name:
+                    seen_tasks.append((task_name, task_cmd))
                     # Flag tasks running AI-adjacent binaries with suspicious patterns
                     risky_patterns = [
                         r"powershell.*-enc",      # encoded PS command
@@ -74,6 +83,15 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
                             elif not owner_safe:
                                 issues.append(f"Suspicious scheduled task: '{task_name}' runs: {task_cmd[:80]}")
                             break
+        # An allowlist entry that matches no existing task is left over (task deleted or renamed):
+        # report it so it gets removed. Skipped when the query returned nothing at all.
+        if seen_tasks:
+            for entry in allowed_tasks or []:
+                if isinstance(entry, dict) and not any(_entry_matches(entry, n, c) for n, c in seen_tasks):
+                    details.append(
+                        f"{STALE_PREFIX}: no scheduled task matches name '{entry.get('name_prefix')}' "
+                        f"with command containing '{entry.get('command_contains')}'. "
+                        f"Remove it from config.json (checks.suspicious_processes.allowed_tasks) if the task was deleted.")
     except Exception as e:
         details.append(f"Scheduled task check error: {e}")
     return issues, details
@@ -92,7 +110,7 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
     ]
     for key in run_keys:
         try:
-            result = subprocess.run(
+            result = run_hidden(
                 ["reg", "query", key],
                 capture_output=True, text=True, timeout=5
             )
@@ -162,7 +180,7 @@ def get_powershell_command_lines() -> list[str]:
     Uses CIM through PowerShell: wmic.exe was removed from current Windows 11 builds,
     so the old wmic call silently never worked there.
     """
-    result = subprocess.run(
+    result = run_hidden(
         ["powershell", "-NoProfile", "-Command",
          "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' OR Name='pwsh.exe'\" "
          "| ForEach-Object { $_.CommandLine }"],
@@ -211,6 +229,18 @@ def run(config: dict) -> CheckResult:
                 "2. Clean registry Run keys: regedit → HKCU/HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n"
                 "3. Kill suspicious PowerShell: taskkill /IM powershell.exe /F (with caution)\n"
                 "4. Run McAfee full scan immediately if persistence is detected"
+            )
+        )
+
+    stale = [d for d in all_details if d.startswith(STALE_PREFIX)]
+    if stale:
+        return CheckResult(
+            check_id=check_id, status="WARN", severity=severity,
+            message=f"{len(stale)} allowed scheduled-task entr{'y' if len(stale) == 1 else 'ies'} no longer match any task",
+            details=all_details,
+            remediation=(
+                "The task was probably deleted or renamed. Remove the matching entry from "
+                "config.json > checks > suspicious_processes > allowed_tasks, then restart the Shield."
             )
         )
 

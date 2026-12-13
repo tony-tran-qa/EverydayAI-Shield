@@ -10,6 +10,7 @@ and immediately discards. Returns WARN, not FAIL (user-driven risk).
 
 import re
 import subprocess
+from process_utils import run_hidden
 from engine import CheckResult
 
 # Patterns for sensitive data that should never be pasted into AI tools
@@ -32,7 +33,7 @@ SENSITIVE_PATTERNS = [
 def get_clipboard_text() -> str | None:
     """Read clipboard text using PowerShell — returns None on failure."""
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
             capture_output=True, text=True, timeout=5
         )

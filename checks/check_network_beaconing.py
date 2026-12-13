@@ -9,6 +9,7 @@ Red flags:
 """
 
 import subprocess
+from process_utils import run_hidden
 import re
 import ipaddress
 import socket
@@ -85,12 +86,12 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
     connections = []
     try:
         # Get all established connections with PIDs
-        result = subprocess.run(
+        result = run_hidden(
             ["netstat", "-ano"],
             capture_output=True, text=True, timeout=10
         )
         # Get process list
-        proc_result = subprocess.run(
+        proc_result = run_hidden(
             ["tasklist", "/NH", "/FO", "CSV"],
             capture_output=True, text=True, timeout=10
         )

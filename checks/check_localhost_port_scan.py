@@ -7,6 +7,7 @@ Compares active listeners against a known-safe baseline.
 """
 
 import subprocess
+from process_utils import run_hidden
 import re
 from engine import CheckResult
 
@@ -67,7 +68,7 @@ def get_listening_ports() -> list[dict]:
     """Return list of {port, pid, process} for all LISTENING TCP ports on localhost."""
     listeners = []
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["netstat", "-ano"],
             capture_output=True, text=True, timeout=10
         )
@@ -113,7 +114,7 @@ DEFAULT_VENDOR_PORT_RULES = [
 def get_process_path(pid: str):
     """Full path of the process binary, or None when it cannot be read."""
     try:
-        r = subprocess.run(
+        r = run_hidden(
             ["powershell", "-NoProfile", "-Command",
              f"(Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue).Path"],
             capture_output=True, text=True, timeout=10,
@@ -128,7 +129,7 @@ def get_signer(path: str):
     """(status, subject) of the Authenticode signature, or (None, None) on failure."""
     try:
         safe = path.replace("'", "''")
-        r = subprocess.run(
+        r = run_hidden(
             ["powershell", "-NoProfile", "-Command",
              f"$s=Get-AuthenticodeSignature -LiteralPath '{safe}'; "
              "\"$($s.Status)|$($s.SignerCertificate.Subject)\""],
@@ -182,7 +183,7 @@ def classify_listener(port, proc, pid, vendor_rules, allowed_processes,
 
 def get_process_name(pid: str) -> str:
     try:
-        result = subprocess.run(
+        result = run_hidden(
             ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
             capture_output=True, text=True, timeout=5
         )

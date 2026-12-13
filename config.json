@@ -1,7 +1,7 @@
 {
   "app_name": "EverydayAI-Shield",
   "version": "1.0.0",
-  "scan_interval_seconds": 60,
+  "scan_interval_seconds": 180,
   "log_retention_days": 30,
   "alert_on_warning": true,
   "checks": {
@@ -28,6 +28,10 @@
         {
           "name_prefix": "\\ClaudeMCP",
           "command_contains": "C:\\TNY\\A02_TECH_DOCS\\Scripts_CMD_CLI\\Claude_SchTsk_Scripts\\"
+        },
+        {
+          "name_prefix": "\\UDC-CrashContext-DailyExport",
+          "command_contains": "C:\\A03_Outputs_Rslts_Rcrds\\win-crash-schd-task\\Export-CrashContextEvents.ps1"
         }
       ]
     },
@@ -88,6 +92,15 @@
       "extension_settings_dir": "%APPDATA%\\Claude\\Claude Extensions Settings",
       "claude_code_config": "%USERPROFILE%\\.claude.json",
       "claude_code_settings": "%USERPROFILE%\\.claude\\settings.json"
+    },
+    "nmap_health": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Reports the local Nmap health scan verdict (nmap_health.py, same script as the Claude skill nmap-health-scan): Heartbleed/SSL checks, ports new versus an approved baseline, CVE matches. Scans in the background at most once per interval",
+      "mode": "full",
+      "min_interval_hours": 24,
+      "auto_scan": true,
+      "log_dir": "C:\\A03_Outputs_Rslts_Rcrds\\nmap-health-scan"
     },
     "mcp_baseline_drift": {
       "enabled": true,

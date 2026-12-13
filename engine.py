@@ -157,6 +157,7 @@ class ScanEngine:
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._callbacks = []  # fn(results) called after each scan
+        self._scan_lock = threading.Lock()  # one scan at a time
 
     def add_callback(self, fn):
         self._callbacks.append(fn)
@@ -182,21 +183,29 @@ class ScanEngine:
             time.sleep(self.interval)
 
     def _scan(self):
-        self.logger.info("─── Scan started ───────────────────────────────")
-        results = self.registry.run_all()
-        self.last_results = results
-        self.last_scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # The timer loop, the startup run_now() and a manual 'Scan now' can all arrive at once.
+        # Only one scan runs at a time; a request that arrives during a scan is skipped.
+        if not self._scan_lock.acquire(blocking=False):
+            self.logger.info("Scan already in progress - skipped")
+            return
+        try:
+            self.logger.info("─── Scan started ───────────────────────────────")
+            results = self.registry.run_all()
+            self.last_results = results
+            self.last_scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        fails = [r for r in results if r.status == "FAIL"]
-        warns = [r for r in results if r.status == "WARN"]
-        self.logger.info(f"Scan complete: {len(results)} checks | "
-                         f"{len(fails)} FAIL | {len(warns)} WARN")
+            fails = [r for r in results if r.status == "FAIL"]
+            warns = [r for r in results if r.status == "WARN"]
+            self.logger.info(f"Scan complete: {len(results)} checks | "
+                             f"{len(fails)} FAIL | {len(warns)} WARN")
 
-        for cb in self._callbacks:
-            try:
-                cb(results)
-            except Exception as e:
-                self.logger.error(f"Scan callback error: {e}")
+            for cb in self._callbacks:
+                try:
+                    cb(results)
+                except Exception as e:
+                    self.logger.error(f"Scan callback error: {e}")
+        finally:
+            self._scan_lock.release()
 
     @property
     def overall_status(self) -> str:
