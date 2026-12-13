@@ -17,10 +17,17 @@ def shield():
     return mod
 
 
-def test_icon_files_are_valid():
+def test_ico_file_is_valid():
     with Image.open(ROOT / "icon_img" / "EverydayAI-Shield.ico") as ico:
         assert (32, 32) in ico.info.get("sizes", set())
-    with Image.open(ROOT / "icon_img" / "EverydayAI.png") as png:
+
+
+def test_logo_png_is_square_when_present():
+    png_path = ROOT / "icon_img" / "EverydayAI.png"
+    if not png_path.exists():
+        # The large source PNG is git-ignored (see .gitignore), so a fresh clone or CI has only the .ico.
+        pytest.skip("icon_img/EverydayAI.png is git-ignored and not in this checkout")
+    with Image.open(png_path) as png:
         assert png.size[0] == png.size[1]
 
 
