@@ -102,12 +102,14 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 | Case | How it is detected | Card text |
 |---|---|---|
 | Update succeeded | The installed version changed (read from the per-user package registry, read-only, no process started) | `Claude Desktop UPDATED: A -> B` |
-| Update did not finish | The app's log shows it quit to update, and after `fail_after_minutes` (default 30) the installed version is unchanged | `Claude Desktop update DID NOT FINISH` |
+| Update did not finish, signal 1 | The app's log shows it quit to update, and after `fail_after_minutes` (default 30) the installed version is unchanged | `Claude Desktop update DID NOT FINISH ... the app quit to update at ...` |
+| Update did not finish, signal 2 | Windows' app-deployment log (events 855, 658, 638, 603, 401, 404, 678) shows an install or update of a version **higher than the installed one**, and after `fail_after_minutes` the installed version is still lower | `... Windows tried to install X at ... (deployment events ...) but the installed version is still Y` |
 
-- The first run only records the current version (no warning). If a failed update finishes later, a second `UPDATED` warning is added next to the first.
-- Windows writes "failed" errors (0x80073D06) even during a successful update, so they are not used.
-- Cost: one registry read and the new bytes of the app log (64 KB at most) per scan. Nothing is written unless something changed.
-- Tracking and traceability: `history\claude_update_state.json` (local, git-ignored) keeps the version seen, the versions list, waiting items and every acknowledgement with its time. Each detection and each Acknowledge is a line in the Shield log. The check never changes anything on the PC.
+- If both signals fire for the same installed version you get one card with both reasons. If a failed update finishes later, an `UPDATED` warning is added next to the `DID NOT FINISH` one.
+- Why "higher than installed": after a good update Windows logs "failed" errors (0x80073D06, 427) while it retries the **old** version. Those events name a version that is not higher than the installed one, so they are not counted. An update that is only staged and waiting for the app to close is counted once it has waited `fail_after_minutes`.
+- The first run only records the current version and the query time (no warning, nothing from before it is judged).
+- Cost per scan (measured 2026-12-17): one registry read, the new bytes of the app log (64 KB at most), and one read-only PowerShell query of the deployment log for events newer than the last scan, about 0.5 s including starting PowerShell, hidden window. Nothing is written unless something changed. If the query fails, the next scan asks again from the same point.
+- Tracking and traceability: `history\claude_update_state.json` (local, git-ignored) keeps the version seen, the versions list, open deployment targets, waiting items and every acknowledgement with its time. Each detection and each Acknowledge is a line in the Shield log. The check never changes anything on the PC.
 - Revert: set `"enabled": false` for `claude_desktop_update` in `config.json`. To start over, delete the state file (the next run records the current version again).
 - Settings (config.json, `claude_desktop_update`): `package_name`, `log_path`, `attempt_pattern`, `fail_after_minutes`, `state_file`.
 
