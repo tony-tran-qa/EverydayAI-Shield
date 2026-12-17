@@ -42,3 +42,6 @@ baseline/
 
 # Large source artwork for the tray icon (the .ico stays tracked)
 icon_img/*.png
+
+# Screenshots show this machine's findings
+docs/screenshots/

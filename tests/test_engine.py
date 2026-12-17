@@ -127,6 +127,16 @@ class TestScanEngineStatus:
         engine = self._make_engine(results, minimal_config, mock_logger)
         assert engine.overall_status == "FAIL"
 
+    def test_warn_risk_ranks_between_warn_and_fail(self, minimal_config, mock_logger):
+        results = [
+            CheckResult("a", "WARN", "MEDIUM", "warning"),
+            CheckResult("b", "WARN-RISK", "HIGH", "accepted"),
+        ]
+        engine = self._make_engine(results, minimal_config, mock_logger)
+        assert engine.overall_status == "WARN-RISK"
+        engine.last_results.append(CheckResult("c", "FAIL", "HIGH", "second problem"))
+        assert engine.overall_status == "FAIL"
+
     def test_warn_when_no_fail(self, minimal_config, mock_logger):
         results = [
             CheckResult("a", "PASS", "LOW", "ok"),

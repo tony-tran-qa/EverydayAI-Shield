@@ -20,6 +20,10 @@ Sources scanned:
                                    (removes the human approval gate)
 
 FAIL - any high-privilege server enabled, or auto-approved in Claude Code.
+WARN-RISK - every such finding is one the user has accepted and the acceptance
+       has not expired. Acceptances live in a local, git-ignored file named by
+       "accepted_risks_file". A finding must match word for word. Auto-approval
+       can never be accepted. A missing or unreadable file accepts nothing.
 PASS - none enabled.
 
 "High-privilege" = server name, extension id, command or args contains one of
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import date
 from pathlib import Path
 
 from engine import CheckResult
@@ -167,6 +172,46 @@ def scan_claude_code_allow_rules(path: Path, patterns: list[str]):
     return issues, details
 
 
+# --- Accepted risks ----------------------------------------------------------
+
+AUTO_APPROVE_PREFIX = "Claude Code auto-approves"
+
+
+def load_accepted(file_setting: str | None):
+    """Return ({finding: expiry date}, detail lines). Anything invalid accepts nothing."""
+    if not file_setting:
+        return {}, []
+    path = expand(file_setting)
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parent.parent / path
+    if not path.exists():
+        return {}, []
+    accepted, details = {}, []
+    try:
+        for entry in _load_json(path).get("accepted", []):
+            if entry.get("check") != CHECK_ID:
+                continue
+            accepted[str(entry["finding"])] = date.fromisoformat(str(entry["expires"]))
+    except Exception as e:
+        return {}, [f"Accepted-risk file could not be read, nothing accepted: {path} ({e})"]
+    return accepted, details
+
+
+def split_accepted(issues: list[str], accepted: dict, today: date):
+    """Split issues into (accepted [(issue, expiry)], open issues, notes)."""
+    ok, still_open, notes = [], [], []
+    for issue in issues:
+        expiry = accepted.get(issue)
+        if expiry is None or issue.startswith(AUTO_APPROVE_PREFIX):
+            still_open.append(issue)
+        elif expiry < today:
+            still_open.append(issue)
+            notes.append(f"Acceptance expired on {expiry.isoformat()}: {issue}")
+        else:
+            ok.append((issue, expiry))
+    return ok, still_open, notes
+
+
 # --- Check entry point -------------------------------------------------------
 
 def run(config: dict) -> CheckResult:
@@ -184,7 +229,25 @@ def run(config: dict) -> CheckResult:
         issues.extend(i)
         details.extend(d)
 
-    if issues:
+    accepted, notes = load_accepted(check_cfg.get("accepted_risks_file"))
+    details.extend(notes)
+    ok, still_open, notes = split_accepted(issues, accepted, date.today())
+    details.extend(notes)
+    details.extend(f"ACCEPTED until {e.isoformat()}: {i}" for i, e in ok)
+
+    if ok and not still_open:
+        first_expiry = min(e for _, e in ok)
+        return CheckResult(
+            check_id=CHECK_ID, status="WARN-RISK", severity=severity,
+            message=f"Accepted risk: {len(ok)} high-privilege MCP server(s) active "
+                    f"(review by {first_expiry.isoformat()}): {ok[0][0]}",
+            details=details,
+            remediation="Turn the server off when the session ends. "
+                        "The risk is real while it is on.",
+        )
+
+    if still_open:
+        issues = still_open
         return CheckResult(
             check_id=CHECK_ID, status="FAIL", severity=severity,
             message=f"{len(issues)} high-privilege MCP server(s) active - "

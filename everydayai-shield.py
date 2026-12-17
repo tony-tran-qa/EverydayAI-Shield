@@ -36,16 +36,18 @@ ACCENT2 = "#3de8c8"
 
 STATUS_COLORS = {
     "PASS":    "#22c55e",
-    "WARN":    "#f59e0b",
+    "WARN":    "#eab308",
+    "WARN-RISK": "#f97316",
     "FAIL":    "#ef4444",
-    "ERROR":   "#f97316",
+    "ERROR":   "#a855f7",
     "SKIP":    "#6b7280",
     "UNKNOWN": "#6b7280",
 }
 
 TRAY_COLORS = {
     "PASS":    "green",
-    "WARN":    "orange",
+    "WARN":    "#eab308",
+    "WARN-RISK": "#f97316",
     "FAIL":    "red",
     "UNKNOWN": "gray",
 }
@@ -491,7 +493,7 @@ def run(config: dict) -> CheckResult:
 
         # Group by status
         for r in sorted(results, key=lambda x: (
-            {"FAIL": 0, "ERROR": 1, "WARN": 2, "PASS": 3, "SKIP": 4}.get(x.status, 5)
+            {"FAIL": 0, "ERROR": 1, "WARN-RISK": 2, "WARN": 3, "PASS": 4, "SKIP": 5}.get(x.status, 6)
         )):
             self._render_card(r)
 

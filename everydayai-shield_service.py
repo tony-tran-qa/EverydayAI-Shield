@@ -102,10 +102,11 @@ def run_standalone():
         fails = [r for r in results if r.status == "FAIL"]
         warns = [r for r in results if r.status == "WARN"]
         print(f"\n{'='*60}")
-        print(f"SCAN COMPLETE: {len(results)} checks | {len(fails)} FAIL | {len(warns)} WARN")
+        risks = [r for r in results if r.status == "WARN-RISK"]
+        print(f"SCAN COMPLETE: {len(results)} checks | {len(fails)} FAIL | {len(risks)} WARN-RISK | {len(warns)} WARN")
         for r in results:
-            status_sym = {"PASS": "✓", "WARN": "⚡", "FAIL": "✗", "ERROR": "!", "SKIP": "-"}.get(r.status, "?")
-            print(f"  {status_sym} [{r.status:5}] {r.check_id}: {r.message}")
+            status_sym = {"PASS": "✓", "WARN": "⚡", "WARN-RISK": "▲", "FAIL": "✗", "ERROR": "!", "SKIP": "-"}.get(r.status, "?")
+            print(f"  {status_sym} [{r.status:9}] {r.check_id}: {r.message}")
         print(f"{'='*60}")
 
     engine.add_callback(on_scan)

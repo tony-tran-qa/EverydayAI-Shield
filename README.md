@@ -10,6 +10,11 @@ attack surfaces McAfee doesn't know about.
 
 ---
 
+## Purpose and direction
+
+Shield and Handler share one goal: **AI-centric protection and security**.
+Shield is the **protect** side: it scans this machine for AI-specific gaps and vulnerabilities and tells you how to close each one. Its companion, EverydayAI-Handler (a separate companion project), is the **investigate and build** side: dynamic investigation, scheduling and a development bench that produces the evidence and the new detections and risk signatures Shield acts on. See [Product purpose and direction](docs/PRODUCT_DIRECTION.md) for the shared goal, how the two work together, risk signature mapping and the direction.
+
 ## What It Checks
 
 | Check | Severity | What it catches |
@@ -46,13 +51,22 @@ text can run PowerShell, edit the registry or write files on this PC.
 | Result | Meaning |
 |--------|---------|
 | PASS | No high-privilege MCP server enabled anywhere scanned |
-| FAIL | At least one is enabled, configured, or auto-approved |
+| WARN-RISK | Every finding is one you have accepted and the acceptance has not expired |
+| FAIL | At least one is enabled, configured, or auto-approved, and not accepted |
 
 **Sources scanned:** Claude Desktop extension toggles
 (`%APPDATA%\Claude\Claude Extensions Settings\*.json`, `isEnabled`), manual
 `mcpServers` in the files listed in `mcp_paths`, Claude Code servers in
 `~/.claude.json` (user and project scope), and Claude Code `permissions.allow`
 rules that pre-approve a high-privilege server's tools (no human gate).
+
+**Accepting a risk you use on purpose.** Add it to `baseline/accepted_risks.json` (git-ignored, so a clone accepts nothing):
+
+```json
+{"accepted": [{"check": "mcp_injection_exposure", "finding": "<the finding line exactly as the card shows it>", "expires": "2027-03-17"}]}
+```
+
+The dashboard shows `WARN-RISK` (orange) while only accepted findings are present. A different server, any other `FAIL`, an expired date or an unreadable file shows red. Auto-approval rules cannot be accepted.
 
 **Fix on FAIL:** Claude Desktop → Settings → Extensions → toggle the flagged
 server off. Never choose "Always allow" for PowerShell / Registry / FileSystem
@@ -155,7 +169,7 @@ python everydayai-shield.py
 ```bash
 python everydayai-shield.py
 ```
-- Runs in system tray (shield icon: green=clean, orange=warnings, red=issues)
+- Runs in system tray (shield icon: green=clean, yellow=warnings, orange=accepted risk, red=issues)
 - Click tray icon to open dashboard
 - Auto-scans every 60 seconds (configurable)
 

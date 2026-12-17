@@ -165,3 +165,62 @@ class TestRobustness:
 
     def test_shield_name_not_matched_as_shell(self):
         assert mie.matches_high_priv("everydayai-shield", mie.DEFAULT_PATTERNS) is None
+
+
+# --- Accepted risks (WARN-RISK) ----------------------------------------------
+
+FINDING = ("Claude Desktop extension 'ant.dir.x.windows-mcp' is ENABLED "
+           "(high-privilege: 'windows-mcp')")
+
+
+def accept(config, paths, finding=FINDING, expires="2999-01-01"):
+    f = paths["ext_dir"].parent / "accepted_risks.json"
+    write(f, {"accepted": [{"check": "mcp_injection_exposure",
+                            "finding": finding, "expires": expires}]})
+    config["checks"]["mcp_injection_exposure"]["accepted_risks_file"] = str(f)
+    return f
+
+
+def test_accepted_finding_is_warn_risk(env):
+    config, paths = env
+    ext(paths, "ant.dir.x.windows-mcp", True)
+    accept(config, paths)
+    assert mie.run(config).status == "WARN-RISK"
+
+
+def test_second_server_is_fail(env):
+    config, paths = env
+    ext(paths, "ant.dir.x.windows-mcp", True)
+    ext(paths, "ant.dir.y.filesystem", True)
+    accept(config, paths)
+    result = mie.run(config)
+    assert result.status == "FAIL"
+    assert "filesystem" in result.message
+
+
+def test_expired_acceptance_is_fail(env):
+    config, paths = env
+    ext(paths, "ant.dir.x.windows-mcp", True)
+    accept(config, paths, expires="2000-01-01")
+    assert mie.run(config).status == "FAIL"
+
+
+def test_unreadable_acceptance_file_is_fail(env):
+    config, paths = env
+    ext(paths, "ant.dir.x.windows-mcp", True)
+    accept(config, paths).write_text("{not json", encoding="utf-8")
+    assert mie.run(config).status == "FAIL"
+
+
+def test_no_acceptance_file_is_fail(env):
+    config, paths = env
+    ext(paths, "ant.dir.x.windows-mcp", True)
+    config["checks"]["mcp_injection_exposure"]["accepted_risks_file"] = "nope/none.json"
+    assert mie.run(config).status == "FAIL"
+
+
+def test_auto_approval_cannot_be_accepted():
+    issue = "Claude Code auto-approves 'mcp__windows-mcp__x' - no human approval"
+    ok, still_open, _ = mie.split_accepted(
+        [issue], {issue: mie.date(2999, 1, 1)}, mie.date(2026, 1, 1))
+    assert not ok and still_open == [issue]

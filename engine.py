@@ -20,7 +20,7 @@ from logging.handlers import TimedRotatingFileHandler
 @dataclass
 class CheckResult:
     check_id: str
-    status: str          # "PASS", "WARN", "FAIL", "ERROR", "SKIP"
+    status: str          # "PASS", "WARN", "WARN-RISK", "FAIL", "ERROR", "SKIP"
     severity: str        # "LOW", "MEDIUM", "HIGH", "CRITICAL"
     message: str
     details: list = field(default_factory=list)
@@ -196,8 +196,9 @@ class ScanEngine:
 
             fails = [r for r in results if r.status == "FAIL"]
             warns = [r for r in results if r.status == "WARN"]
-            self.logger.info(f"Scan complete: {len(results)} checks | "
-                             f"{len(fails)} FAIL | {len(warns)} WARN")
+            risks = [r for r in results if r.status == "WARN-RISK"]
+            self.logger.info(f"Scan complete: {len(results)} checks | {len(fails)} FAIL | "
+                             f"{len(risks)} WARN-RISK | {len(warns)} WARN")
 
             for cb in self._callbacks:
                 try:
@@ -214,6 +215,8 @@ class ScanEngine:
         statuses = {r.status for r in self.last_results}
         if "FAIL" in statuses:
             return "FAIL"
+        if "WARN-RISK" in statuses:
+            return "WARN-RISK"
         if "WARN" in statuses:
             return "WARN"
         if "ERROR" in statuses:
