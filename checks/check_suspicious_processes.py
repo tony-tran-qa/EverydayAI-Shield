@@ -13,6 +13,7 @@ Looks for:
 
 import subprocess
 from process_utils import run_hidden
+import hashlib
 import re
 from pathlib import Path
 from engine import CheckResult
@@ -165,6 +166,11 @@ def decode_encoded_command(line: str) -> str | None:
         return None
 
 
+def _payload_id(line: str) -> str:
+    """Short fingerprint, so different commands with the same opening text stay separate findings."""
+    return hashlib.sha1((decode_encoded_command(line) or line).encode("utf-8", "replace")).hexdigest()[:8]
+
+
 def classify_encoded_command(line: str) -> tuple[bool, str]:
     """Return (suspicious, decoded_preview). Undecodable payloads count as suspicious."""
     decoded = decode_encoded_command(line)
@@ -182,8 +188,11 @@ def get_powershell_command_lines() -> list[str]:
     """
     result = run_hidden(
         ["powershell", "-NoProfile", "-Command",
-         "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' OR Name='pwsh.exe'\" "
-         "| ForEach-Object { $_.CommandLine }"],
+         "$all=@{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId]=$_ }; "
+         "$all.Values | Where-Object { $_.Name -in 'powershell.exe','pwsh.exe' } | ForEach-Object { "
+         "$p=$all[[int]$_.ParentProcessId]; $n=if($p){$p.Name}else{'exited process'}; "
+         "if($p.CommandLine -match '\\s-m\\s+([\\w.]+)'){$n+=' -m '+$matches[1]}; "
+         "'parent='+$n+[char]9+$_.CommandLine }"],
         capture_output=True, text=True, timeout=20
     )
     if result.returncode != 0:
@@ -195,9 +204,13 @@ def check_encoded_powershell() -> tuple[list[str], list[str]]:
     issues, details = [], []
     try:
         for line in find_encoded_commands(get_powershell_command_lines()):
+            source = ""
+            if line.startswith("parent="):
+                source, _, line = line.partition("\t")
             suspicious, preview = classify_encoded_command(line)
+            started = f" (started by {source[7:]})" if source else ""
             if suspicious:
-                issues.append(f"Suspicious encoded PowerShell command running, decoded: {preview}")
+                issues.append(f"Suspicious encoded PowerShell command running{started}, id {_payload_id(line)}, decoded: {preview}")
             else:
                 details.append(f"Encoded PowerShell with benign-looking payload (tool wrapper?): {preview}")
     except Exception as e:

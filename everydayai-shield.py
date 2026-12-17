@@ -25,6 +25,7 @@ ICON_PNG = ICON_DIR / "EverydayAI.png"           # source for the tray icon
 
 sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
+from history import History, summary
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
 BG_MAIN = "#0a0a0f"
@@ -132,12 +133,14 @@ class TrayIcon:
         self.icon = pystray.Icon("EverydayAI-Shield", img, "EverydayAI-Shield — Initializing", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
 
-    def update(self, status: str):
+    def update(self, status: str, unreviewed: int = 0):
         if not TRAY_AVAILABLE or not self.icon:
             return
-        color = TRAY_COLORS.get(status, "gray")
+        # a clean scan stays amber while there are findings nobody has looked at
+        color = TRAY_COLORS.get("WARN" if status == "PASS" and unreviewed else status, "gray")
         self.icon.icon = create_tray_image(color)
-        self.icon.title = f"EverydayAI-Shield — {status}"
+        note = f", {unreviewed} unreviewed" if unreviewed else ""
+        self.icon.title = f"EverydayAI-Shield — {status}{note}"
 
     def _open(self):
         self.app.show_window()
@@ -157,6 +160,7 @@ class EverydayAIShieldApp:
         self.logger = setup_logger(LOG_DIR, self.config.get("log_retention_days", 30))
         self.registry = CheckRegistry(CHECKS_DIR, self.config, self.logger)
         self.engine = ScanEngine(self.registry, self.config, self.logger)
+        self.engine.history = History(BASE_DIR / "history" / "findings_history.csv")
         self.engine.add_callback(self._on_scan_complete)
 
         self.root = tk.Tk()
@@ -542,6 +546,9 @@ def run(config: dict) -> CheckResult:
         msg_lbl.pack(fill="x", pady=(4, 0))
         wrap_to_width(msg_lbl)
 
+        if not self._render_acknowledge(body, result):
+            self._render_history(body, result.check_id)
+
         # Expandable details
         if result.details or result.remediation:
             toggle_var = tk.BooleanVar(value=False)
@@ -585,6 +592,61 @@ def run(config: dict) -> CheckResult:
 
         self.check_cards[result.check_id] = card
 
+    def _render_acknowledge(self, body, result) -> bool:
+        """A check that waits for you (module has acknowledge()) shows one Acknowledge button instead of the Reviewed row."""
+        module = self.engine.registry._checks.get(result.check_id)
+        if not callable(getattr(module, "acknowledge", None)):
+            return False
+        if result.status == "WARN":
+            row = tk.Frame(body, bg=BG_CARD)
+            row.pack(fill="x", pady=(4, 0))
+            tk.Button(row, text="Acknowledge", font=FONT_LABEL, fg="#000", bg=STATUS_COLORS["WARN"], relief="flat", cursor="hand2",
+                      command=lambda: self._acknowledge(result.check_id, module)).pack(side="right", anchor="n", padx=(8, 0))
+        return True
+
+    def _acknowledge(self, check_id, module):
+        try:
+            cleared = module.acknowledge(self.config)
+        except OSError as e:
+            self.logger.error(f"Acknowledge not saved for {check_id}: {e}")
+            return
+        for line in cleared:
+            self.logger.info(f"Acknowledged {check_id}: {line}")
+        if self.engine.history:
+            try:
+                self.engine.history.review(check_id)
+            except OSError as e:
+                self.logger.error(f"Findings history not saved: {e}")
+        self.engine.run_now()          # re-check at once so the card turns green
+
+    def _render_history(self, body, check_id):
+        history = self.engine.history
+        rows = history.unreviewed(check_id) if history else []
+        if not rows:
+            return
+        row = tk.Frame(body, bg=BG_CARD)
+        row.pack(fill="x", pady=(4, 0))
+        tk.Button(row, text="Reviewed", font=FONT_LABEL, fg="#000", bg=STATUS_COLORS["WARN"], relief="flat", cursor="hand2",
+                  command=lambda: self._review(check_id)).pack(side="right", anchor="n", padx=(8, 0))
+        lbl = tk.Label(row, text=summary(rows), font=FONT_LABEL, fg=STATUS_COLORS["WARN"], bg=BG_CARD, anchor="w",
+                       justify="left", wraplength=760)
+        lbl.pack(side="left", fill="x", expand=True)
+        wrap_to_width(lbl)
+
+    def _review(self, check_id):
+        try:
+            self.engine.history.review(check_id)
+        except OSError as e:
+            self.logger.error(f"Findings history not saved: {e}")
+            return
+        self.logger.info(f"Findings history reviewed: {check_id}")
+        self._render_cards(self.engine.last_results)
+        self._update_tray(self.engine.overall_status)
+
+    def _update_tray(self, status):
+        count = len(self.engine.history.unreviewed()) if self.engine.history else 0
+        self.tray.update(status, count)
+
     # ─── Callbacks ────────────────────────────────────────────────────────────
 
     def _on_scan_complete(self, results: list):
@@ -601,7 +663,7 @@ def run(config: dict) -> CheckResult:
             self.last_scan_lbl.configure(
                 text=f"Last scan: {self.engine.last_scan_time}"
             )
-            self.tray.update(status)
+            self._update_tray(status)
 
         self.root.after(0, _update)
 

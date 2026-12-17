@@ -45,3 +45,6 @@ icon_img/*.png
 
 # Screenshots show this machine's findings
 docs/screenshots/
+
+# Local findings history (machine data)
+history/

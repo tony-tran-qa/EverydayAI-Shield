@@ -32,6 +32,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions |
 | `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
 | `ollama_activity` | MEDIUM | Unexpected Ollama inference activity, VRAM anomalies while idle, outdated Ollama version |
+| `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
 
 ---
 
@@ -93,6 +94,22 @@ python approve_mcp_baseline.py             # review, confirm, write the baseline
 Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_baseline_path`.
 
 ---
+
+## Claude Desktop updates: WARN until you acknowledge
+
+`claude_desktop_update` tells you when Claude Desktop updated, or tried to and did not finish. Both stay `WARN` (amber) until you press **Acknowledge** on the card, which turns it `PASS` (green).
+
+| Case | How it is detected | Card text |
+|---|---|---|
+| Update succeeded | The installed version changed (read from the per-user package registry, read-only, no process started) | `Claude Desktop UPDATED: A -> B` |
+| Update did not finish | The app's log shows it quit to update, and after `fail_after_minutes` (default 30) the installed version is unchanged | `Claude Desktop update DID NOT FINISH` |
+
+- The first run only records the current version (no warning). If a failed update finishes later, a second `UPDATED` warning is added next to the first.
+- Windows writes "failed" errors (0x80073D06) even during a successful update, so they are not used.
+- Cost: one registry read and the new bytes of the app log (64 KB at most) per scan. Nothing is written unless something changed.
+- Tracking and traceability: `history\claude_update_state.json` (local, git-ignored) keeps the version seen, the versions list, waiting items and every acknowledgement with its time. Each detection and each Acknowledge is a line in the Shield log. The check never changes anything on the PC.
+- Revert: set `"enabled": false` for `claude_desktop_update` in `config.json`. To start over, delete the state file (the next run records the current version again).
+- Settings (config.json, `claude_desktop_update`): `package_name`, `log_path`, `attempt_pattern`, `fail_after_minutes`, `state_file`.
 
 ## Ollama exposure: expected status loopback only
 

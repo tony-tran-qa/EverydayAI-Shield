@@ -8,10 +8,14 @@ PowerShell call. A test (tests/test_no_raw_subprocess.py) fails if any module ca
 directly, so a new check cannot reintroduce the problem.
 """
 
+import logging
 import os
 import subprocess
+import time
 
 CREATE_NO_WINDOW = 0x08000000
+SLOW_COMMAND_SECONDS = 3.0
+_log = logging.getLogger("EverydayAI-Shield")
 _IS_WINDOWS = os.name == "nt"
 
 
@@ -22,9 +26,29 @@ def _with_no_window(kwargs: dict) -> dict:
     return kwargs
 
 
+def _program_name(args, kwargs) -> str:
+    """Program name only: arguments can hold paths or other personal data."""
+    cmd = args[0] if args else kwargs.get("args", "")
+    if isinstance(cmd, (list, tuple)):
+        cmd = cmd[0] if cmd else ""
+    else:
+        cmd = (str(cmd).split() or [""])[0]
+    return os.path.basename(str(cmd)) or "unknown"
+
+
 def run_hidden(*args, **kwargs):
-    """subprocess.run without a console window."""
-    return subprocess.run(*args, **_with_no_window(kwargs))
+    """subprocess.run without a console window. Slow or failed launches are logged with their duration."""
+    started = time.monotonic()
+    failure = ""
+    try:
+        return subprocess.run(*args, **_with_no_window(kwargs))
+    except Exception as exc:
+        failure = type(exc).__name__
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        if failure or elapsed >= SLOW_COMMAND_SECONDS:
+            _log.warning("Command %s: %s after %.1f s", _program_name(args, kwargs), failure or "slow", elapsed)
 
 
 def popen_hidden(*args, **kwargs):

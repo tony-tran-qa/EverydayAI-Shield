@@ -158,6 +158,7 @@ class ScanEngine:
         self._thread: Optional[threading.Thread] = None
         self._callbacks = []  # fn(results) called after each scan
         self._scan_lock = threading.Lock()  # one scan at a time
+        self.history = None  # optional history.History; set by the app and the service
 
     def add_callback(self, fn):
         self._callbacks.append(fn)
@@ -193,6 +194,12 @@ class ScanEngine:
             results = self.registry.run_all()
             self.last_results = results
             self.last_scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            if self.history:
+                try:
+                    for change in self.history.record(results):
+                        self.logger.info(f"Findings history: {change}")
+                except OSError as e:
+                    self.logger.error(f"Findings history not saved: {e}")
 
             fails = [r for r in results if r.status == "FAIL"]
             warns = [r for r in results if r.status == "WARN"]

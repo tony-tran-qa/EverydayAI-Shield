@@ -31,7 +31,7 @@
         },
         {
           "name_prefix": "\\UDC-CrashContext-DailyExport",
-          "command_contains": "C:\\A03_Outputs_Rslts_Rcrds\\win-crash-schd-task\\Export-CrashContextEvents.ps1"
+          "command_contains": "C:\\A03_Outputs_Rslts_Rcrds\\win-crash-schd-task\\Invoke-CrashContextExport-Silent.vbs"
         }
       ]
     },
@@ -91,7 +91,8 @@
       ],
       "extension_settings_dir": "%APPDATA%\\Claude\\Claude Extensions Settings",
       "claude_code_config": "%USERPROFILE%\\.claude.json",
-      "claude_code_settings": "%USERPROFILE%\\.claude\\settings.json"
+      "claude_code_settings": "%USERPROFILE%\\.claude\\settings.json",
+      "accepted_risks_file": "baseline\\accepted_risks.json"
     },
     "nmap_health": {
       "enabled": true,
@@ -106,6 +107,16 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Blocks lookalike Playwright MCP packages and tracks MCP package/dependency drift against an approved baseline"
+    },
+    "claude_desktop_update": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Warns when Claude Desktop updated (installed version changed) or an update attempt did not finish; stays WARN until you press Acknowledge, then PASS",
+      "package_name": "Claude",
+      "log_path": "%LOCALAPPDATA%\\Claude\\Logs\\main.log",
+      "attempt_pattern": "going down for update",
+      "fail_after_minutes": 30,
+      "state_file": "history\\claude_update_state.json"
     }
   },
   "allowed_processes": [

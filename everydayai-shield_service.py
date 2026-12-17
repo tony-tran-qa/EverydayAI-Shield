@@ -30,6 +30,7 @@ except ImportError:
     PYWIN32_AVAILABLE = False
 
 from engine import load_config, setup_logger, CheckRegistry, ScanEngine
+from history import History
 
 CONFIG_PATH = BASE_DIR / "config.json"
 CHECKS_DIR  = BASE_DIR / "checks"
@@ -73,6 +74,7 @@ class EverydayAIShieldService(win32serviceutil.ServiceFramework if PYWIN32_AVAIL
 
         registry = CheckRegistry(CHECKS_DIR, config, self.logger)
         self.engine = ScanEngine(registry, config, self.logger)
+        self.engine.history = History(Path(__file__).parent / "history" / "findings_history.csv")
         self.engine.start()
 
         if PYWIN32_AVAILABLE:
@@ -97,6 +99,7 @@ def run_standalone():
 
     registry = CheckRegistry(CHECKS_DIR, config, logger)
     engine = ScanEngine(registry, config, logger)
+    engine.history = History(Path(__file__).parent / "history" / "findings_history.csv")
 
     def on_scan(results):
         fails = [r for r in results if r.status == "FAIL"]
