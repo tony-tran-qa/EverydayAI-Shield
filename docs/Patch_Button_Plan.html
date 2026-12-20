@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>EverydayAI-Shield - [Patch] Button Plan</title>
+<style>
+ body{font:15px/1.55 Segoe UI,Arial,sans-serif;max-width:900px;margin:32px auto;padding:0 18px;color:#1d2330;background:#fff}
+ h1{margin-bottom:2px} h2{margin-top:34px;border-bottom:2px solid #e3e7ee;padding-bottom:4px}
+ .tag{display:inline-block;background:#fff3cd;border:1px solid #e6c65c;border-radius:4px;padding:2px 8px;font-size:13px}
+ .meta{color:#5b6475;font-size:13px}
+ .flow{display:flex;flex-direction:column;align-items:center;gap:0;margin:18px 0}
+ .box{width:100%;max-width:640px;border:2px solid #2f5d9e;border-radius:8px;padding:10px 14px;background:#eef4fc}
+ .box b{display:block} .box span{font-size:13px;color:#46506a}
+ .box.gate{border-color:#b5651d;background:#fdf1e3} .box.new{border-color:#2e7d32;background:#eaf6eb}
+ .arrow{font-size:22px;color:#6b7690;line-height:1.1}
+ table{border-collapse:collapse;width:100%;margin:10px 0} th,td{border:1px solid #d5dae3;padding:6px 9px;text-align:left;vertical-align:top;font-size:14px}
+ th{background:#f1f4f9} code,pre{background:#f3f5f9;border-radius:4px;font-family:Consolas,monospace;font-size:13px}
+ code{padding:1px 4px} pre{padding:10px 12px;overflow:auto;border:1px solid #e1e5ee}
+ .warn{border-left:4px solid #c0392b;background:#fdecea;padding:8px 12px;margin:12px 0}
+ .note{border-left:4px solid #8a94a8;background:#f4f6fa;padding:8px 12px;margin:12px 0}
+</style></head><body>
+<h1>[Patch] Button Plan</h1>
+<div class="meta">EverydayAI-Shield &middot; saved 2026-12-10 &middot; <span class="tag">PLAN ONLY - nothing built yet</span></div>
+<p class="meta">Kept in <code>docs\</code> (outside git) so it can't be pushed by accident. Review, then say "start" to begin.</p>
+
+<h2>1. Goal</h2>
+<p>When a check FAILs and a safe, deterministic fix exists, the dashboard card shows a <b>[Patch]</b> button. You confirm, the fix runs (elevated only if needed), the same check re-runs to verify, and the result is logged. A human always clicks; nothing patches by itself.</p>
+
+<h2>2. Flow (simplified)</h2>
+<div class="flow">
+ <div class="box"><b>1. Existing check <code>run(config)</code></b><span>Returns <code>CheckResult</code> with a new optional <code>patch_id</code>, <code>patch_description</code>, <code>requires_admin</code></span></div>
+ <div class="arrow">&#8595;</div>
+ <div class="box"><b>2. Fix registry <code>patches/</code></b><span>Lookup: <code>patch_id</code> &rarr; fix module. Each fix has preview(), backup(), apply(), rollback()</span></div>
+ <div class="arrow">&#8595;</div>
+ <div class="box gate"><b>3. Dashboard card: [Patch] &rarr; preview &rarr; confirm</b><span>Human gate. Shows exactly what will change before anything runs</span></div>
+ <div class="arrow">&#8595;</div>
+ <div class="box"><b>4. Runner</b><span>No admin needed: runs in the GUI process. Admin needed: launches an elevated helper (UAC prompt) for that one fix ID</span></div>
+ <div class="arrow">&#8595;</div>
+ <div class="box"><b>5. Re-run that single check</b><span>PASS = done. Still FAIL = automatic rollback from the backup</span></div>
+ <div class="arrow">&#8595;</div>
+ <div class="box new"><b>6. Patch audit log (new)</b><span>What changed, when, which fix ID, backup path, result</span></div>
+</div>
+
+<h2>3. How this differs from the pasted ARTEX-style design</h2>
+<table>
+<tr><th>Pasted design</th><th>This plan</th><th>Why</th></tr>
+<tr><td>AI scanner outputs JSON</td><td>Existing checks, plus <code>patch_id</code></td><td>Deterministic, free, repeatable, cannot wander out of scope</td></tr>
+<tr><td>Triage &amp; matcher service</td><td>Lookup table in code</td><td>No service needed on one PC</td></tr>
+<tr><td>Web dashboard</td><td>Existing Tkinter dashboard</td><td>No server, no extra attack surface</td></tr>
+<tr><td>Ansible / PowerShell / Terraform / API</td><td>One small Python module per fix</td><td>One Windows PC; same contract for every fix</td></tr>
+<tr><td>AI agent re-tests</td><td>Re-run the same check</td><td>Same logic that found it proves it is closed</td></tr>
+<tr><td>(not present)</td><td>Audit log, automatic rollback</td><td>Trust and recovery</td></tr>
+</table>
+
+<h2>4. Design rules</h2>
+<ul>
+<li><b>No callbacks stored in <code>CheckResult</code>.</b> It carries only a <code>patch_id</code> string, a preview text and <code>requires_admin</code>. Callbacks can't be logged, can't be elevated without elevating the whole GUI, and don't work in service/headless mode.</li>
+<li><b>Dashboard stays a normal-user process.</b> Running it elevated would make <code>claude_code_permissions</code> FAIL. Elevation happens only on click, for one fix.</li>
+<li><b>Elevated helper accepts only a fix ID from a fixed list.</b> Never a free-form command or path from the GUI.</li>
+<li><b>Backup before every change; rollback on failed re-check.</b></li>
+<li><b>Non-admin fixes run directly</b> (for example editing your own Claude settings files): no UAC prompt.</li>
+<li><b>Settings-file fixes show a diff first</b> (for example removing a wildcard rule from <code>permissions.allow</code>).</li>
+<li><b>Service mode:</b> headless runs only report. Patching is GUI-only.</li>
+</ul>
+
+<h2>5. First piece when we start</h2>
+<p><code>ollama_exposure</code> &rarr; fix <code>ollama_bind_localhost</code>: set <code>OLLAMA_HOST=127.0.0.1:11434</code> in the user environment (and restart Ollama if running). It is the smallest fix and exercises the whole pipeline: preview, backup, apply, re-check, rollback, log.</p>
+<p>Later candidates: <code>mcp_injection_exposure</code> (flip <code>isEnabled</code> off for flagged servers, with backup) and <code>claude_code_permissions</code> (strip wildcard allow rules, with backup and diff).</p>
+
+<h2>6. Test plan</h2>
+<ul>
+<li>Fix modules take a base path / env abstraction, so unit tests use temp folders and fake environments and never touch the real machine.</li>
+<li>Tests per fix: preview text, backup created, apply changes only what it should, rollback restores byte-for-byte, re-check failure triggers rollback.</li>
+<li>Registry tests: unknown <code>patch_id</code> is refused; the elevated helper rejects anything not on the fixed list.</li>
+<li>Keep dashboard logic (button visibility, confirm, re-run) in plain functions so it can be tested without the GUI.</li>
+<li>Full suite must stay green (602 tests at last run) and CI must pass before pushing.</li>
+</ul>
+
+<h2>7. Open decisions</h2>
+<ol>
+<li>Where the audit log lives (the existing logs folder, or a separate patch log file).</li>
+<li>Whether to add a Rollback button on the card, or only automatic rollback.</li>
+<li>Whether the elevated helper is a separate script file or the main program re-launched with a flag.</li>
+</ol>
+
+<h2>8. Later: home network exposure check (separate phase)</h2>
+<p>A <code>check_home_lan_exposure.py</code> that checks only your own PC and devices you own for risky open ports (SMB, RDP, Telnet, wireless ADB on 5555). It needs a scope guard that hard-locks targets to private ranges (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.1) and an allowlist for any subprocess it runs. No exploit tools, no traffic interception. Only on networks and devices you own.</p>
+
+<h2>9. Original idea and sources (all unverified)</h2>
+<div class="warn">The ARTEX details below came from AI-written answers you pasted. They have <b>not</b> been checked: fork names, license, takedown date, line counts. Verify the repo and its license yourself before downloading or reusing any code.</div>
+<ul>
+<li>Idea: a git project that scans a network for vulnerabilities and then adds tools/patches to close them. ARTEX was taken down; you want to download a copy later and extract the scanning code.</li>
+<li>Pasted claims: ARTEX is a Go backend with a Next.js UI, about 82,000 lines of Go, about 275 API routes and 62 PostgreSQL tables. Easy to extract: skills/prompts and guardrails. Moderate: traffic recorder. Hard: the dual-graph agent loop.</li>
+<li>Decision for this project: skip the database, exploit workers and MITM proxy. Reuse only the ideas (scope guard, human confirmation, verify after fix).</li>
+<li><b>Updated 2026-12-12:</b> ARTEX is for <b>study only</b>. Read a public copy on GitHub's web view to understand the design (scope guard, intercept/approval gate, evidence binding). <b>Do not copy its code and do not clone or run it.</b> Reimplement the same functions with free standard tools: Python <code>ipaddress</code> for the scope guard, <code>subprocess</code> with argument lists and a fixed allowlist, nmap or <code>socket</code> for own-device checks, and re-running the same check to verify.</li>
+</ul>
+
+<h2>10. Your original prompt (for when we start)</h2>
+<pre>Review engine.py, everydayai-shield.py, and checks/check_ollama_exposure.py.
+Extend CheckResult to support an optional patch_action callback, patch_description
+preview string, and requires_admin boolean. Update the dashboard card UI to display
+a [Patch] button with a confirmation dialog when a check fails and has a patch_action
+defined, then re-run that single check after patching to verify it passes.</pre>
+<div class="note"><b>Planned change to that prompt:</b> replace the <code>patch_action</code> callback with a <code>patch_id</code> string plus the fix registry and elevated-helper design above (section 4).</div>
+</body></html>

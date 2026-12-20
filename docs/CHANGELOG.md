@@ -1,0 +1,164 @@
+# Changelog
+
+All notable changes to EverydayAI-Shield are documented here.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
+
+---
+
+## [Unreleased]
+
+### Added (planned release 1.1.0, MINOR)
+
+- `mcp_baseline_drift` check (HIGH): blocks lookalike Playwright MCP packages (name contains
+  "playwright" but is not exactly `@playwright/mcp`) and tracks drift of approved, pinned MCP
+  packages against a local baseline (version, dependency list with integrity hashes, install
+  scripts, config entry). FAIL on any package not on the approved list (lookalikes named as such) and on a
+  same-version hash change of the approved package; WARN on all dependency drift, other drift,
+  unpinned (`@latest` / range) servers and a missing baseline.
+- `approve_mcp_baseline.py`: the only thing that writes `baseline/mcp_baseline.json`
+  (supports `--dry-run`, `--yes`). `baseline/` is git-ignored.
+- `config.json`: `approved_mcp_packages`, `mcp_project_roots`, `checks.mcp_baseline_drift`.
+- README section stating the security scan expects a static pinned version.
+- `tests/test_mcp_baseline_drift.py`.
+- `mcp_package_integrity` now also matches the exact versions from the March 2026 Axios npm
+  compromise (`axios@1.14.1`, `axios@0.30.4`, `plain-crypto-js@4.2.1`) in MCP server specs, global
+  npm packages and project lockfiles under `mcp_project_roots`, and FAILs with a credential-rotation
+  remediation. New config key `known_compromised_npm_versions`; `plain-crypto-js` added to
+  `suspicious_npm_packages`. A bare `node setup.js` postinstall hook is deliberately not flagged,
+  because many legitimate packages use it.
+
+### Changed
+
+- Security hygiene (2026-12-09): removed the wildcard rule `Bash(python -m pytest *)` from the
+  test project's `.claude/settings.local.json` (flagged as a WARN by `claude_code_permissions`). It had
+  most likely been added through the "don't ask again" prompt during the test-fix loop. Only the
+  exact rule `Bash(python -m pytest --tb=short -q)` remains. README documents how to avoid it.
+
+- Docs (2026-12-09): README now explains running as Administrator vs a normal user. The dashboard
+  belongs in a normal shell, because `claude_code_permissions` FAILs when the session is elevated
+  (the wildcard rule was only a WARN). Admin is needed only for the service install and
+  `run_tests_admin.bat`. This corrects an earlier note that said the wildcard caused the FAIL.
+
+- Docs (2026-12-09): corrected wording about the March 2026 Axios incident. It was a supply chain
+  attack on a general JavaScript library (maintainer account hijacked; axios@1.14.1 and
+  axios@0.30.4 added the hidden dependency plain-crypto-js@4.2.1, which installed a RAT), not an
+  attack on the Claude MCP ecosystem. Docs and comments wording only in this entry; the detection
+  changes are listed under Added.
+
+### Planned
+
+- .exe packaging via PyInstaller
+- REST API endpoint for external monitoring integration
+- Email / Slack alerts on FAIL status
+- Auto-update for suspicious_npm_packages from threat feed
+
+---
+
+## [1.0.0] - 2026-04-03
+
+### Added
+
+**Core Program**
+- `engine.py` - CheckResult dataclass, CheckRegistry (auto-discovers check modules),
+  ScanEngine (threaded scheduler with callback system), Logger (rotating file + console)
+- `config.json` - centralized configuration for all checks, threat lists, scan interval,
+  log retention, known safe ports, suspicious domains, and MCP paths
+- `everydayai-shield.py` - Tkinter GUI dashboard with system tray icon (pystray),
+  tabbed interface (Dashboard, Live Log, Configure, Add Check), card-based results display
+  with expandable details and remediation guidance
+- `everydayai-shield_service.py` - Windows service wrapper (pywin32) and
+  standalone headless CLI runner
+- `setup.bat` - one-click installer for dependencies and desktop shortcut
+
+**Security Checks (9 total)**
+- `check_mcp_package_integrity` [CRITICAL] - MCP npm supply chain attack detection,
+  postinstall hook scanning, known malicious package list (looks for attack patterns like those in the
+  March 2026 Axios npm compromise; it does not match the compromised versions)
+- `check_env_secrets_exposure` [CRITICAL] - API key detection in environment variables,
+  .env files, PowerShell history, Windows Registry; values masked in output
+- `check_ollama_exposure` [HIGH] - Detects Ollama bound to 0.0.0.0 vs localhost,
+  checks OLLAMA_HOST environment variable
+- `check_claude_code_permissions` [HIGH] - Audits Claude Code CLI config for autoApprove,
+  unrestricted Bash tool, admin elevation, dangerous CLAUDE.md patterns
+- `check_localhost_port_scan` [HIGH] - Detects ngrok tunnels, unexpected AI-spawned
+  services, ports bound to 0.0.0.0; Windows system process safelist to reduce noise
+- `check_network_beaconing` [HIGH] - Monitors AI process outbound connections against
+  known safe and suspicious domain lists; reverse DNS enrichment
+- `check_suspicious_processes` [HIGH] - Scans scheduled tasks, registry Run keys, and
+  running PowerShell for encoded command obfuscation (uses CIM instead of deprecated wmic)
+- `check_browser_extension_audit` [MEDIUM] - Three-tier permission model (HIGH/MEDIUM/INFO);
+  flags debugger, nativeMessaging, clipboardRead, proxy, management permissions by name
+- `check_clipboard_exfil` [MEDIUM] - Detects API keys, GitHub tokens, private keys,
+  Slack tokens, SSN patterns, and credit card numbers in clipboard; values masked
+
+**Test Suite (153 tests)**
+- `prerequisites.py` - system requirement detection with informative skip messages
+- `conftest.py` - shared fixtures, session-level prereq report, skip decorators
+- `test_engine.py` - unit tests for CheckResult, CheckRegistry, ScanEngine, Logger, Config
+- `test_check_ollama.py` - PASS and FAIL scenarios for Ollama exposure check
+- `test_check_env_secrets.py` - parametrized secret pattern detection tests
+- `test_check_ports.py` - Windows system process safelist validation
+- `test_check_browser.py` - permission tier logic and extension name visibility
+- `test_check_clipboard.py` - secret pattern detection with real clipboard via PowerShell
+- `test_check_claude_code.py` - standard user and admin elevation scenarios
+- `test_check_mcp.py` - all 5 known-bad packages parametrized; fake MCP config fixtures
+- `test_check_processes.py` - CIM-based PowerShell detection (wmic removed in Win11 26200)
+- `test_check_network.py` - safe domain allowlist validation
+- `test_integration.py` - full scan wiring with threading.Event-based waits (no time.sleep)
+- `test_cli_smoke.py` - syntax validation, run() function presence, log file creation
+- `pytest.ini` - HTML + JUnit XML reports, custom markers, live log output
+- `run_tests.bat` - one-click runner with prereq check and auto-open HTML report
+
+### Fixed
+
+- Hyphenated Python class names (`EverydayAI-ShieldService`, `EverydayAIShieldApp`)
+  replaced with valid identifiers throughout
+- `wmic` process enumeration replaced with `Get-CimInstance Win32_Process` via PowerShell
+  (wmic removed in Windows 11 Build 26200+)
+- Logger handler deduplication causing log files not to be created in test context;
+  resolved with unique logger names per test
+- Scan timing race conditions in tests replaced with `threading.Event` + 30s/45s timeouts
+- Browser extension audit false positives: `tabs` and `bookmarks` permissions demoted
+  to informational (INFO tier), no longer trigger FAIL
+- Localhost port scan false positives: Windows system process safelist added
+  (svchost, lsass, wininit, services.exe, Lenovo, McAfee); Lenovo-specific ports
+  (50715, 9080), Ollama ports (11434, 60104), and Windows ports (5040, 7680) added
+  to default safe list
+- `{checks,logs,assets}` bash brace expansion artifact removed from package
+
+### Technical Decisions
+
+- Pytest chosen over Robot Framework for primary test layer: all check logic is pure Python;
+  pytest parametrize, fixtures, and monkeypatch provide cleaner test isolation than RF keywords
+- `threading.Event` used throughout integration and engine tests instead of `time.sleep`
+  to avoid flaky timing-dependent failures on real system scans (~10-15s on Lenovo 83JE)
+- Real Windows system calls used (no mocks): `netstat`, `tasklist`, `reg query`,
+  `Get-CimInstance`, PowerShell clipboard; provides highest-fidelity threat detection
+- Admin elevation test separated into dedicated elevated terminal session; never mixed
+  into standard test run to preserve correct operating mode separation
+- Three-tier browser extension permission model (HIGH/ELEVATED/INFO) to reduce
+  false positive rate while preserving detection of genuinely dangerous permissions
+
+---
+
+## How to Update This File
+
+When making changes to EverydayAI-Shield:
+
+1. Add an `[Unreleased]` entry at the top describing your change
+2. When ready to version, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`
+3. Open a new `[Unreleased]` section above it
+4. Commit both the code change and the CHANGELOG update together
+
+### Version Bump Guide
+
+| Change type | Version bump | Example |
+|---|---|---|
+| New check added | MINOR | 1.0.0 -> 1.1.0 |
+| Bug fix in existing check | PATCH | 1.0.0 -> 1.0.1 |
+| New run mode or major feature | MINOR | 1.0.0 -> 1.1.0 |
+| Breaking config change | MAJOR | 1.0.0 -> 2.0.0 |
+| Test suite changes only | PATCH | 1.0.0 -> 1.0.1 |
+| REST API endpoint added | MINOR | 1.0.0 -> 1.1.0 |

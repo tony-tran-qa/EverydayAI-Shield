@@ -51,3 +51,6 @@ docs/screenshots/
 
 # Local findings history (machine data)
 history/
+
+# EICAR test fixtures (harmless, but keep out of the public repo)
+eicar_testfiles/

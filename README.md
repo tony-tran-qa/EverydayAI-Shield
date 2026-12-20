@@ -209,6 +209,56 @@ python everydayai-shield_service.py
 # Ctrl+C to stop
 ```
 
+## Running Tests
+
+```bash
+pip install pytest
+pytest tests/ -v --tb=short
+```
+
+This is the exact command CI runs (see the badge at the top). No separate test runner script, test categories, or admin-elevated terminal are needed — `test_admin_fails` in `test_claude_code_permissions.py` mocks admin elevation (`monkeypatch.setattr(cc, "is_admin", lambda: True)`) instead of requiring you to actually run as Administrator.
+
+`tests/` lives inside this repo, not a sibling folder. Check the CI badge above for current pass/fail status rather than a hardcoded test count here, since that number keeps growing as checks are added.
+
+---
+
+## Agentic Fix Loop with Claude Code
+
+When tests fail, use Claude Code to run an autonomous fix-test-fix loop instead of manually copying files.
+
+### Launch Fix Loop
+
+```bat
+cd C:\TNY\A02_TECH_DOCS\TD-02_Claude_Projects\009_EverydayAI-Shield\EverydayAI-Shield
+claude --max-turns 20
+```
+
+Use this prompt:
+
+```
+Run the test suite: pytest tests/ -v --tb=short
+Read the failures. Fix the files directly. Re-run tests.
+Repeat until 0 failures. Do not ask me for permission on file edits
+- just fix and re-run. Tell me when done.
+```
+
+### Skip Permission Prompts
+
+Press Shift+Tab when first prompted for edit confirmation to allow all edits for the session.
+
+Or launch with:
+
+```bat
+claude --max-turns 20 --dangerously-skip-permissions
+```
+
+### Claude Code Tips
+
+- Default turn limit is 10. Use --max-turns 20 for multi-failure fix loops
+- If it hits the limit mid-run, type continue to resume
+- Use /btw to ask a side question without interrupting the current task
+- Ctrl+B runs a command in the background
+
 ---
 
 ## Claude Code permission hygiene: no wildcard shell rules
