@@ -54,3 +54,6 @@ history/
 
 # EICAR test fixtures (harmless, but keep out of the public repo)
 eicar_testfiles/
+
+# Private design/planning doc, not for the public repo
+EverydayAI-Shield_Technical_Doc.docx
