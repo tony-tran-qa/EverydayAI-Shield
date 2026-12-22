@@ -1,0 +1,182 @@
+"""Rounded widgets. The pure helpers need no display; the widget tests are skipped when there is none."""
+import importlib.util
+import types
+from pathlib import Path
+
+import pytest
+
+tk = pytest.importorskip("tkinter")
+import gui_widgets as gw  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+FONT = ("Segoe UI", 10)
+
+
+# ---- pure helpers -----------------------------------------------------------------------------
+
+def test_shade_darkens_and_lightens():
+    assert gw.shade("#808080", 0.5) == "#404040"
+    assert gw.shade("#000000", 2) == "#ffffff"
+    assert gw.shade("#7c6af7", 1) == "#7c6af7"
+
+
+def test_shade_leaves_other_colour_names_alone():
+    assert gw.shade("red", 0.5) == "red" and gw.shade("#12", 0.5) == "#12" and gw.shade("#zzzzzz", 0.5) == "#zzzzzz"
+
+
+def test_rounded_points_are_inside_the_box_and_the_corner_is_cut():
+    pts = gw.rounded_points(1, 1, 101, 41, 8)
+    xs, ys = pts[0::2], pts[1::2]
+    assert min(xs) == 1 and max(xs) == 101 and min(ys) == 1 and max(ys) == 41
+    assert pts[:2] == [9, 1]                        # the top edge starts after the corner, not at x0
+
+
+def test_rounded_points_clamp_a_huge_radius():
+    pts = gw.rounded_points(0, 0, 40, 20, 999)
+    assert min(pts) >= 0 and max(pts[0::2]) <= 40 and max(pts[1::2]) <= 20
+
+
+def test_widget_attributes_do_not_reuse_tkinter_names():
+    """tkinter keeps its own state on the widget (_w = Tcl path, _name, master, tk, children ...). Assigning one of those,
+    as an earlier version did with _w for the width, breaks the widget and the whole window with it."""
+    import re
+    source = (ROOT / "gui_widgets.py").read_text(encoding="utf-8")
+    mine = set(re.findall(r"self\.(\w+)\s*(?:,\s*self\.\w+\s*)*=(?!=)", source)) | set(re.findall(r",\s*self\.(\w+)", source))
+    reserved = {"_w", "_name", "master", "tk", "children", "widgetName", "_tclCommands", "_last_child_ids"}
+    assert not (mine & reserved), mine & reserved
+    assert not (mine & set(dir(tk.Canvas))), mine & set(dir(tk.Canvas))
+
+
+def test_scrollbar_is_needed_only_when_the_list_overflows():
+    assert gw.needs_scrollbar(0.0, 1.0) is False and gw.needs_scrollbar("0", "1") is False
+    assert gw.needs_scrollbar(0.0, 0.6) is True and gw.needs_scrollbar(0.3, 1.0) is True
+
+
+def test_wheel_notch_is_one_unit_and_small_touchpad_steps_still_move():
+    assert gw.wheel_steps(120) == -1 and gw.wheel_steps(-120) == 1 and gw.wheel_steps(240) == -2
+    assert gw.wheel_steps(30) == -1 and gw.wheel_steps(-30) == 1 and gw.wheel_steps(0) == 0
+
+
+def test_tab_layout_and_hit_test():
+    spans = gw.tab_layout([100, 60], gap=4, left=16)
+    assert spans == [(16, 116), (120, 180)]
+    assert [gw.tab_at(spans, x) for x in (0, 16, 115, 116, 119, 120, 179, 180)] == [None, 0, 0, None, None, 1, 1, None]
+
+
+def test_only_show_details_is_still_a_plain_tk_button():
+    code = (ROOT / "everydayai-shield.py").read_text(encoding="utf-8")
+    assert code.count("tk.Button(") == 1 and "Show details" in code.split("tk.Button(")[1][:60]
+
+
+# ---- widgets (need a display) -----------------------------------------------------------------
+
+@pytest.fixture
+def root():
+    try:
+        r = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    r.attributes("-alpha", 0.0)
+    r.geometry("+0+0")
+    yield r
+    r.destroy()
+
+
+def button(root, **kw):
+    kw.setdefault("command", None)
+    cmd = kw.pop("command")
+    return gw.RoundButton(root, "Go", cmd, bg="#7c6af7", fg="#fff", font=FONT, **kw)
+
+
+def event(x=5, y=5):
+    return types.SimpleNamespace(x=x, y=y)
+
+
+def test_click_runs_the_command_only_when_released_inside(root):
+    hits = []
+    b = button(root, command=lambda: hits.append(1))
+    b._on_press(event()); b._on_release(event())
+    assert hits == [1]
+    b._on_press(event()); b._on_release(event(x=9999))
+    assert hits == [1]                              # dragged off the button: no click
+
+
+def test_disabled_button_does_nothing_and_has_no_hand_cursor(root):
+    hits = []
+    b = button(root, command=lambda: hits.append(1), state="disabled")
+    b._on_press(event()); b._on_release(event()); b.invoke()
+    assert hits == [] and str(b.cget("cursor")) == "" and b.cget("state") == "disabled"
+    b.configure(state="normal")
+    b.invoke()
+    assert hits == [1] and str(b.cget("cursor")) == "hand2"
+
+
+def test_look_changes_on_hover_press_and_disabled(root):
+    b = button(root)
+    rest = b._face_colors()[0]
+    b._hover = True
+    assert b._face_colors()[0] != rest
+    b._pressed = True
+    assert b._face_colors()[0] == gw.shade(b._color, 0.9)
+    b._state = "disabled"
+    assert b._face_colors()[0] == gw.DISABLED_FACE and b._face_colors()[1] == gw.DISABLED_TEXT
+
+
+def test_button_is_raised_but_badge_is_flat(root):
+    b = button(root)
+    badge = gw.RoundBadge(root, "WARN", bg="#eab308", fg="#000", font=FONT)
+    count = lambda w: len(w.find_all())
+    assert count(b) == 3 and count(badge) == 2      # button: edge + face + text; badge: face + text
+    assert str(b.cget("cursor")) == "hand2" and str(badge.cget("cursor")) == ""
+
+
+def test_text_change_resizes_and_badge_takes_bg_and_text(root):
+    b = button(root)
+    before = int(b.cget("width"))
+    b.configure(text="Acknowledge All (12)")
+    assert b.cget("text") == "Acknowledge All (12)" and int(b.cget("width")) > before
+    badge = gw.RoundBadge(root, "WARN", bg="#eab308", fg="#000", font=FONT)
+    badge.configure(text="  PASS  ", bg="#22c55e", fg="#000")
+    assert badge.cget("text") == "PASS" and badge.cget("bg") == "#22c55e"
+
+
+def test_scan_now_and_status_badge_have_the_same_height_and_row(root):
+    spec = importlib.util.spec_from_file_location("shield_gui_header", ROOT / "everydayai-shield.py")
+    shield = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shield)
+    app = types.SimpleNamespace(root=root, run_scan_now=lambda: None)
+    shield.EverydayAIShieldApp._build_header(app)
+    root.update()
+    scan = next(w for w in app.status_badge.master.winfo_children() if isinstance(w, gw.RoundButton))
+    badge = app.status_badge
+    assert badge.winfo_reqheight() == scan.winfo_reqheight()
+    assert badge.winfo_y() == scan.winfo_y() and scan.winfo_x() < badge.winfo_x()   # [Scan Now] then [status]
+
+
+def test_the_window_builds_header_tabs_and_status_bar(root):
+    """The real start-up path: everything the main window creates, without starting the scan engine or the tray."""
+    import logging
+    spec = importlib.util.spec_from_file_location("shield_gui_build", ROOT / "everydayai-shield.py")
+    shield = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shield)
+    cls = shield.EverydayAIShieldApp
+    app = types.SimpleNamespace(
+        root=root, logger=logging.getLogger("test-build"),
+        config={"scan_interval_seconds": 60, "checks": {"demo": {"severity": "HIGH", "enabled": True, "description": "d"}}},
+        engine=types.SimpleNamespace(history=None, registry=types.SimpleNamespace(_checks={}), last_results=[]))
+    for name, fn in vars(cls).items():
+        if callable(fn) and not name.startswith("__"):
+            setattr(app, name, types.MethodType(fn, app))
+    app._build_header()
+    app._build_tabs()
+    app._build_status_bar()
+    root.update()
+    assert isinstance(app.ack_all_btn, gw.RoundButton) and app.ack_all_btn.cget("text") == "Acknowledge All"
+    assert isinstance(app.tab_bar, gw.TabBar) and list(app.tab_frames) == ["Dashboard", "Live Log", "Configure", "+ Add Check"]
+    # "Last scan" on the left and Acknowledge All on the right of the same toolbar
+    assert app.last_scan_lbl.master is app.ack_all_btn.master
+    assert app.last_scan_lbl.winfo_x() < app.ack_all_btn.winfo_x()
+    # switching pages shows exactly one
+    app.tab_bar.select("Configure", notify=True)
+    root.update()
+    assert [n for n, f in app.tab_frames.items() if f.winfo_manager() == "pack"] == ["Configure"]

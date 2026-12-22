@@ -95,9 +95,9 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 
 ---
 
-## Acknowledge all Warnings
+## Acknowledge All
 
-The **Acknowledge all Warnings** button (top right of the Dashboard tab, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
+The **Acknowledge All** button (right end of the toolbar above the alert list, opposite "Last scan", with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
 
 - acknowledges every waiting `WARN` on a check that has an Acknowledge button (for example `claude_desktop_update`), and
 - marks the earlier `WARN` findings in `history\findings_history.csv` as reviewed.
@@ -375,8 +375,11 @@ EverydayAI-Shield/
 ├── config.json              # All configuration
 ├── approve_mcp_baseline.py  # Explicitly writes the MCP baseline (never run by the scan)
 ├── requirements.txt
-├── icon_img/                          # program icon: EverydayAI-Shield.ico (window, shortcut), EverydayAI.png (tray)
+├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
+├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
+├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
+├── gui_theme.py                       # Colours of the form (header, tabs, rows, status badges)
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
 ├── setup.bat

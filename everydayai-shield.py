@@ -20,18 +20,24 @@ CHECKS_DIR = BASE_DIR / "checks"
 LOG_DIR = BASE_DIR / "logs"
 CONFIG_PATH = BASE_DIR / "config.json"
 ICON_DIR = BASE_DIR / "icon_img"
-ICON_ICO = ICON_DIR / "EverydayAI-Shield.ico"   # window / taskbar icon
-ICON_PNG = ICON_DIR / "EverydayAI.png"           # source for the tray icon
+# One icon file (red shield with a white E, cropped so the shield fills the frame) serves the window/taskbar, the header logo
+# and the tray. Spares kept in icon_img: EverydayAI-Shield_ori.ico (the earlier red icon, smaller in its frame) and
+# EverydayAI-Shield_purple.ico (the half purple, half black design; EverydayAI-Shield.png is its design image).
+ICON_ICO = ICON_DIR / "EverydayAI-Shield.ico"
 
 sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
 from history import History, summary
 import ack_all
+from gui_widgets import (RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade, needs_scrollbar,
+                         wheel_steps)
+from gui_theme import COLORS, badge_colors, severity_color
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
-BG_MAIN = "#0a0a0f"
-BG_SURFACE = "#13131a"
-BG_CARD = "#1c1c28"
+BG_MAIN = COLORS["bg_row"]          # page and alert rows
+BG_SURFACE = COLORS["bg_header"]    # header, tab bar, status bar
+BG_ROW = COLORS["bg_row"]
+BG_CARD = COLORS["btn_sec_bg"]      # raised surfaces on the Configure tab
 BORDER = "#2a2a3d"
 ACCENT = "#7c6af7"
 ACCENT2 = "#3de8c8"
@@ -59,6 +65,14 @@ FONT_BODY = ("Segoe UI", 10)
 FONT_LABEL = ("Segoe UI", 9)
 FONT_TITLE = ("Segoe UI Semibold", 12)
 FONT_HEAD  = ("Segoe UI Semibold", 10)
+FONT_BTN   = ("Segoe UI Semibold", 9)    # [Scan Now] and the header status badge
+FONT_BADGE = ("Segoe UI Semibold", 9)    # status badge in an alert row
+FONT_ROW   = ("Segoe UI Semibold", 11)   # check name in an alert row
+TAB_NAMES = ["Dashboard", "Live Log", "Configure", "+ Add Check"]
+SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
+HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
+HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
+NEUTRAL_BTN = "#2a2a3d"  # face of the quiet buttons (Clear, Open Log File, Open checks/ Folder)
 
 
 # ─── Tray Icon (optional, gracefully degrades) ────────────────────────────────
@@ -69,13 +83,37 @@ try:
 except ImportError:
     TRAY_AVAILABLE = False
 
+try:
+    from PIL import ImageTk
+except ImportError:
+    ImageTk = None
+
 
 @lru_cache(maxsize=8)
 def _logo_image(size: int):
-    """The program icon scaled to size x size, or None if the file is missing or unreadable."""
+    """The program icon at size x size, taken from the smallest .ico frame that is large enough,
+    or None if the file is missing or unreadable."""
     try:
-        with Image.open(ICON_PNG) as src:
-            return src.convert("RGBA").resize((size, size), Image.LANCZOS)
+        with Image.open(ICON_ICO) as ico:
+            frames = sorted(w for w, _ in ico.info.get("sizes", ()))
+            if frames:
+                side = next((w for w in frames if w >= size), frames[-1])
+                ico.size = (side, side)
+            img = ico.convert("RGBA")
+        return img if img.size == (size, size) else img.resize((size, size), Image.LANCZOS)
+    except Exception:
+        return None
+
+
+def header_logo(size: int):
+    """The program logo as a Tk image for the header, or None (the header then shows the text shield instead)."""
+    if ImageTk is None:
+        return None
+    img = _logo_image(size)
+    if img is None:
+        return None
+    try:
+        return ImageTk.PhotoImage(img)
     except Exception:
         return None
 
@@ -109,6 +147,22 @@ def create_tray_image(color: str, size=64) -> "Image":
     ]
     draw.polygon(pts, fill=color)
     return img
+
+
+def style_scrollbar(style) -> str:
+    """Slim dark scrollbar (no arrow buttons) that fits the form. Returns the style name to use, or the stock one if the
+    theme refuses the change. Call after style.theme_use("clam")."""
+    try:
+        style.layout(SCROLLBAR_STYLE, [("Vertical.Scrollbar.trough", {
+            "sticky": "ns", "children": [("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        thumb = COLORS["scroll_thumb"]
+        style.configure(SCROLLBAR_STYLE, background=thumb, troughcolor=BG_MAIN, bordercolor=BG_MAIN, lightcolor=thumb,
+                        darkcolor=thumb, relief="flat", borderwidth=0, gripcount=0, arrowsize=10, width=10)
+        style.map(SCROLLBAR_STYLE, background=[("pressed", COLORS["scroll_thumb_active"]),
+                                               ("active", COLORS["scroll_thumb_active"])])
+        return SCROLLBAR_STYLE
+    except tk.TclError:
+        return "Vertical.TScrollbar"
 
 
 def wrap_to_width(label) -> None:
@@ -165,7 +219,7 @@ class EverydayAIShieldApp:
         self.engine.add_callback(self._on_scan_complete)
 
         self.root = tk.Tk()
-        self.root.title("EverydayAI-Shield — AI Tool Security Monitor")
+        self.root.title("EverydayAI-Shield — AI Security Monitor Tool")
         self.root.geometry("1020x700")
         self.root.minsize(800, 560)
         self.root.configure(bg=BG_MAIN)
@@ -194,96 +248,128 @@ class EverydayAIShieldApp:
         self._build_status_bar()
 
     def _build_header(self):
-        header = tk.Frame(self.root, bg=BG_SURFACE, pady=10)
+        header = tk.Frame(self.root, bg=BG_SURFACE, pady=12)
         header.pack(fill="x", side="top")
 
-        # Logo / title
-        tk.Label(header, text="🛡 EverydayAI-Shield", font=("Segoe UI Semibold", 16),
-                 fg=ACCENT, bg=BG_SURFACE).pack(side="left", padx=16)
-        tk.Label(header, text="AI Tool Security Monitor", font=FONT_BODY,
-                 fg="#a0a0c0", bg=BG_SURFACE).pack(side="left")
+        # Logo / title: the program icon in front of the name; the text shield if the icon cannot be loaded
+        self._header_logo = header_logo(HEADER_LOGO_SIZE)   # keep a reference or Tk drops the image
+        if self._header_logo is not None:
+            tk.Label(header, image=self._header_logo, bg=BG_SURFACE).pack(side="left", padx=(16, 8))
+            tk.Label(header, text="EverydayAI-Shield", font=("Segoe UI Semibold", 16),
+                     fg=ACCENT, bg=BG_SURFACE).pack(side="left", padx=(0, 16))
+        else:
+            tk.Label(header, text="🛡 EverydayAI-Shield", font=("Segoe UI Semibold", 16),
+                     fg=ACCENT, bg=BG_SURFACE).pack(side="left", padx=16)
+        tk.Label(header, text="AI Security Monitor Tool", font=FONT_BODY,
+                 fg=COLORS["text_muted"], bg=BG_SURFACE).pack(side="left")
 
-        # Status badge
-        self.status_badge = tk.Label(header, text="  INITIALIZING  ",
-                                     font=("Segoe UI Semibold", 10),
-                                     fg="#000", bg="#6b7280",
-                                     padx=8, pady=4, relief="flat")
-        self.status_badge.pack(side="right", padx=16)
-
-        # Last scan time
-        self.last_scan_lbl = tk.Label(header, text="Last scan: —",
-                                      font=FONT_LABEL, fg="#6b7280", bg=BG_SURFACE)
-        self.last_scan_lbl.pack(side="right", padx=8)
-
-        # Scan button
-        scan_btn = tk.Button(header, text="▶  Scan Now",
-                             font=FONT_HEAD, fg="#fff", bg=ACCENT,
-                             activebackground="#6355d4", activeforeground="#fff",
-                             relief="flat", padx=14, pady=5, cursor="hand2",
-                             command=self.run_scan_now)
-        scan_btn.pack(side="right", padx=8)
+        # Right side: [Scan Now] [status], the same height. "Last scan" is in the toolbar of the Dashboard tab.
+        right = tk.Frame(header, bg=BG_SURFACE)
+        right.pack(side="right", padx=16)
+        fill, border, text = badge_colors("INITIALIZING")
+        self.status_badge = RoundBadge(right, "INITIALIZING", bg=fill, fg=text, border=border, font=FONT_BTN,
+                                       height=HEADER_CONTROL_H, padx=12, min_width=80, reserve=SHADOW)
+        self.status_badge.pack(side="right", padx=(8, 0))
+        RoundButton(right, "▶ Scan Now", self.run_scan_now, bg=COLORS["scan_bg"], fg="#ffffff",
+                    highlight=COLORS["scan_highlight"], font=FONT_BTN, height=HEADER_CONTROL_H, padx=12,
+                    min_width=96).pack(side="right")
 
     def _build_tabs(self):
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure("TNotebook", background=BG_MAIN, borderwidth=0)
-        style.configure("TNotebook.Tab", background=BG_SURFACE,
-                        foreground="#a0a0c0", padding=[14, 6],
-                        font=FONT_HEAD)
-        style.map("TNotebook.Tab",
-                  background=[("selected", BG_CARD)],
-                  foreground=[("selected", "#fff")])
+        ttk.Style().theme_use("clam")      # the theme must be set before style_scrollbar() changes its layout
 
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill="both", expand=True, padx=0, pady=0)
+        self.tab_bar = TabBar(self.root, TAB_NAMES, command=self._select_tab, bar_bg=COLORS["bg_tab_bar"],
+                              inactive_bg=COLORS["bg_tab_inactive"], active_bg=COLORS["bg_tab_active"],
+                              border=COLORS["divider"], accent=COLORS["tab_accent"], fg=COLORS["text_muted"],
+                              active_fg="#ffffff", font=FONT_HEAD)
+        self.tab_bar.pack(side="top", fill="x")
+        self.tab_content = tk.Frame(self.root, bg=BG_MAIN)
+        self.tab_content.pack(fill="both", expand=True)
 
         # Tab 1: Dashboard
-        self.dash_frame = tk.Frame(self.notebook, bg=BG_MAIN)
-        self.notebook.add(self.dash_frame, text="  Dashboard  ")
+        self.dash_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_dashboard_tab()
 
         # Tab 2: Logs
-        self.log_frame = tk.Frame(self.notebook, bg=BG_MAIN)
-        self.notebook.add(self.log_frame, text="  Live Log  ")
+        self.log_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_log_tab()
 
         # Tab 3: Config
-        self.cfg_frame = tk.Frame(self.notebook, bg=BG_MAIN)
-        self.notebook.add(self.cfg_frame, text="  Configure  ")
+        self.cfg_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_config_tab()
 
         # Tab 4: Add Check
-        self.add_frame = tk.Frame(self.notebook, bg=BG_MAIN)
-        self.notebook.add(self.add_frame, text="  + Add Check  ")
+        self.add_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_add_check_tab()
 
-    def _build_dashboard_tab(self):
-        # Toolbar above the cards: one button clears every warning that waits for you
-        bar = tk.Frame(self.dash_frame, bg=BG_MAIN)
-        bar.pack(side="top", fill="x", padx=12, pady=(8, 0))
-        self.ack_all_btn = tk.Button(bar, text="Acknowledge all Warnings", font=FONT_LABEL, fg="#000",
-                                     bg=STATUS_COLORS["WARN"], disabledforeground="#6b7280",
-                                     relief="flat", padx=10, pady=3, cursor="hand2", state="disabled",
-                                     command=lambda: self._acknowledge_all())
-        self.ack_all_btn.pack(side="right")
+        self.tab_frames = dict(zip(TAB_NAMES, (self.dash_frame, self.log_frame, self.cfg_frame, self.add_frame)))
+        self._active_tab = None
+        self._select_tab(TAB_NAMES[0])
 
-        # Scrollable canvas for check cards
-        canvas = tk.Canvas(self.dash_frame, bg=BG_MAIN, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(self.dash_frame, orient="vertical", command=canvas.yview)
+    def _select_tab(self, name):
+        for tab, frame in self.tab_frames.items():
+            if tab != name:
+                frame.pack_forget()
+        self.tab_frames[name].pack(fill="both", expand=True)
+        self._active_tab = name
+        self.tab_bar.select(name)
+
+    def _build_dashboard_tab(self):
+        # Toolbar above the alert list: "Last scan" on the left, Acknowledge All (clears every waiting warning) on the right
+        bar = tk.Frame(self.dash_frame, bg=COLORS["bg_toolbar"], padx=16, pady=8)
+        bar.pack(side="top", fill="x")
+        self.last_scan_lbl = tk.Label(bar, text="Last scan: —", font=FONT_LABEL, fg=COLORS["text_muted"],
+                                      bg=COLORS["bg_toolbar"])
+        self.last_scan_lbl.pack(side="left")
+        self.ack_all_btn = RoundButton(bar, "Acknowledge All", lambda: self._acknowledge_all(),
+                                       bg=COLORS["btn_sec_bg"], fg=COLORS["text_primary"],
+                                       border=COLORS["btn_sec_border"], font=FONT_LABEL, height=22, padx=12,
+                                       state="disabled")
+        self.ack_all_btn.pack(side="right")
+        tk.Frame(self.dash_frame, bg=COLORS["divider"], height=1).pack(side="top", fill="x")
+
+        # Scrollable canvas for the alert rows. The slim scrollbar appears only while the rows are taller than the window,
+        # so with everything visible the rows use the full width.
+        canvas = tk.Canvas(self.dash_frame, bg=BG_MAIN, highlightthickness=0, yscrollincrement=30)
+        scrollbar = AutoScrollbar(self.dash_frame, orient="vertical", command=canvas.yview,
+                                  style=style_scrollbar(ttk.Style()))
         self.cards_frame = tk.Frame(canvas, bg=BG_MAIN)
 
         self.cards_frame.bind("<Configure>",
             lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         cards_window = canvas.create_window((0, 0), window=self.cards_frame, anchor="nw")
-        # Keep the card column as wide as the window instead of a fixed width
+        # Keep the row column as wide as the canvas (the window minus the scrollbar, when it shows)
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(cards_window, width=e.width))
         canvas.configure(yscrollcommand=scrollbar.set)
 
         canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+        scrollbar.attach(side="right", fill="y")
 
-        # Bind mousewheel
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(-1*(e.delta//120), "units"))
+        # Mouse wheel and keys scroll the list, only while the Dashboard tab is showing and the list overflows
+        def can_scroll():
+            return getattr(self, "_active_tab", "Dashboard") == "Dashboard" and needs_scrollbar(*canvas.yview())
+
+        def on_wheel(e):
+            if can_scroll():
+                canvas.yview_scroll(wheel_steps(e.delta), "units")
+
+        def on_key(amount, unit):
+            def handler(_e):
+                if can_scroll():
+                    canvas.yview_scroll(amount, unit)
+            return handler
+
+        def jump(fraction):
+            def handler(_e):
+                if can_scroll():
+                    canvas.yview_moveto(fraction)
+            return handler
+
+        canvas.bind_all("<MouseWheel>", on_wheel)
+        for seq, amount, unit in (("<Up>", -1, "units"), ("<Down>", 1, "units"),
+                                  ("<Prior>", -1, "pages"), ("<Next>", 1, "pages")):
+            canvas.bind_all(seq, on_key(amount, unit))
+        canvas.bind_all("<Home>", jump(0.0))
+        canvas.bind_all("<End>", jump(1.0))
 
         self.check_cards = {}  # check_id -> dict of card widgets
 
@@ -294,13 +380,11 @@ class EverydayAIShieldApp:
         tk.Label(controls, text="Live Log", font=FONT_TITLE,
                  fg="#fff", bg=BG_MAIN).pack(side="left")
 
-        tk.Button(controls, text="Clear", font=FONT_LABEL,
-                  fg="#a0a0c0", bg=BG_SURFACE, relief="flat",
-                  command=self._clear_log, cursor="hand2").pack(side="right", padx=4)
+        RoundButton(controls, "Clear", self._clear_log, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_LABEL,
+                    height=24, padx=14).pack(side="right", padx=4)
 
-        tk.Button(controls, text="Open Log File", font=FONT_LABEL,
-                  fg="#a0a0c0", bg=BG_SURFACE, relief="flat",
-                  command=self._open_log_file, cursor="hand2").pack(side="right", padx=4)
+        RoundButton(controls, "Open Log File", self._open_log_file, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_LABEL,
+                    height=24, padx=14).pack(side="right", padx=4)
 
         self.log_box = scrolledtext.ScrolledText(
             self.log_frame, bg="#0a0a10", fg="#c0c0d0",
@@ -328,7 +412,8 @@ class EverydayAIShieldApp:
                  font=FONT_LABEL, fg="#6b7280", bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
 
         scroll_canvas = tk.Canvas(self.cfg_frame, bg=BG_MAIN, highlightthickness=0)
-        vsb = ttk.Scrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview)
+        vsb = ttk.Scrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview,
+                            style=style_scrollbar(ttk.Style()))
         inner = tk.Frame(scroll_canvas, bg=BG_MAIN)
         inner.bind("<Configure>",
                    lambda e: scroll_canvas.configure(scrollregion=scroll_canvas.bbox("all")))
@@ -380,10 +465,8 @@ class EverydayAIShieldApp:
                                    command=self._save_config_changes)
         interval_spin.pack(side="left", padx=8)
 
-        tk.Button(self.cfg_frame, text="Save & Apply",
-                  font=FONT_HEAD, fg="#fff", bg=ACCENT, relief="flat",
-                  padx=14, pady=6, cursor="hand2",
-                  command=self._save_config_changes).pack(anchor="e", padx=16, pady=8)
+        RoundButton(self.cfg_frame, "Save & Apply", self._save_config_changes, bg=ACCENT, fg="#fff", font=FONT_HEAD,
+                    height=30, padx=18).pack(anchor="e", padx=16, pady=8)
 
     def _build_add_check_tab(self):
         tk.Label(self.add_frame, text="Add a Custom Check",
@@ -441,15 +524,11 @@ def run(config: dict) -> CheckResult:
         def open_checks_dir():
             os.startfile(str(CHECKS_DIR))
 
-        tk.Button(btn_row, text="Open checks/ Folder",
-                  font=FONT_HEAD, fg="#a0a0c0", bg=BG_SURFACE, relief="flat",
-                  padx=12, pady=6, cursor="hand2",
-                  command=open_checks_dir).pack(side="left")
+        RoundButton(btn_row, "Open checks/ Folder", open_checks_dir, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_HEAD,
+                    height=30, padx=16).pack(side="left")
 
-        tk.Button(btn_row, text="↺  Reload All Checks",
-                  font=FONT_HEAD, fg="#fff", bg=ACCENT2, relief="flat",
-                  padx=14, pady=6, cursor="hand2",
-                  command=self._reload_checks).pack(side="left", padx=12)
+        RoundButton(btn_row, "↺  Reload All Checks", self._reload_checks, bg=ACCENT2, fg="#000", font=FONT_HEAD,
+                    height=30, padx=18).pack(side="left", padx=12)
 
     def _build_status_bar(self):
         bar = tk.Frame(self.root, bg=BG_SURFACE, height=24)
@@ -518,43 +597,37 @@ def run(config: dict) -> CheckResult:
         self._update_ack_all(results)
 
     def _render_card(self, result: CheckResult):
-        color = STATUS_COLORS.get(result.status, "#6b7280")
+        """One alert row: full width, no outer gap, a 1px divider under it, no coloured stripe."""
+        fill, border, text = badge_colors(result.status)
 
-        card = tk.Frame(self.cards_frame, bg=BG_CARD, pady=0)
-        card.pack(fill="x", padx=12, pady=4)
+        card = tk.Frame(self.cards_frame, bg=BG_ROW)
+        card.pack(fill="x")
 
-        # Top accent bar
-        accent_bar = tk.Frame(card, bg=color, height=3)
-        accent_bar.pack(fill="x")
-
-        body = tk.Frame(card, bg=BG_CARD, padx=12, pady=8)
+        body = tk.Frame(card, bg=BG_ROW, padx=16, pady=12)
         body.pack(fill="x")
 
         # Header row
-        hdr = tk.Frame(body, bg=BG_CARD)
+        hdr = tk.Frame(body, bg=BG_ROW)
         hdr.pack(fill="x")
 
-        # Status badge
-        tk.Label(hdr, text=f" {result.status} ", font=("Segoe UI Semibold", 9),
-                 fg="#000" if result.status not in ("SKIP", "UNKNOWN") else "#fff",
-                 bg=color, padx=4).pack(side="left")
+        # Status badge: dark tinted fill, 1px coloured border, coloured text. Flat, so it does not invite a click.
+        RoundBadge(hdr, result.status, bg=fill, fg=text, border=border, font=FONT_BADGE, height=22, padx=10,
+                   min_width=56).pack(side="left")
 
         # Check ID
         tk.Label(hdr, text=result.check_id.replace("_", " ").title(),
-                 font=FONT_HEAD, fg="#fff", bg=BG_CARD).pack(side="left", padx=(8, 0))
+                 font=FONT_ROW, fg=COLORS["text_primary"], bg=BG_ROW).pack(side="left", padx=(10, 0))
 
         # Severity
         sev = result.severity
-        sev_color = {"LOW": "#22c55e", "MEDIUM": "#f59e0b",
-                     "HIGH": "#f97316", "CRITICAL": "#ef4444"}.get(sev, "#6b7280")
         tk.Label(hdr, text=f"[{sev}]", font=FONT_LABEL,
-                 fg=sev_color, bg=BG_CARD).pack(side="right")
+                 fg=severity_color(sev), bg=BG_ROW).pack(side="right")
 
         # Message
         msg_lbl = tk.Label(body, text=result.message, font=FONT_BODY,
-                           fg="#c0c0d0", bg=BG_CARD, anchor="w", wraplength=850,
+                           fg=COLORS["text_body"], bg=BG_ROW, anchor="w", wraplength=850,
                            justify="left")
-        msg_lbl.pack(fill="x", pady=(4, 0))
+        msg_lbl.pack(fill="x", pady=(6, 0))
         wrap_to_width(msg_lbl)
 
         if not self._render_acknowledge(body, result):
@@ -562,16 +635,16 @@ def run(config: dict) -> CheckResult:
 
         # Expandable details: the link sits in the header row, right after the check name
         if result.details or result.remediation:
-            detail_frame = tk.Frame(body, bg=BG_MAIN)
+            detail_frame = tk.Frame(body, bg=COLORS["bg_detail"])
             shown = [False]
-            btn = tk.Button(hdr, text="▼ Show details", font=FONT_LABEL, fg=ACCENT, bg=BG_CARD,
-                            activeforeground=ACCENT, activebackground=BG_CARD,
+            btn = tk.Button(hdr, text="▼ Show details", font=FONT_LABEL, fg=COLORS["text_link"], bg=BG_ROW,
+                            activeforeground=COLORS["text_link"], activebackground=BG_ROW,
                             relief="flat", bd=0, cursor="hand2")
 
             def toggle(df=detail_frame, b=btn, state=shown):
                 state[0] = not state[0]
                 if state[0]:
-                    df.pack(fill="x", pady=(4, 0))
+                    df.pack(fill="x", pady=(6, 0))
                     b.configure(text="▲ Hide details")
                 else:
                     df.pack_forget()
@@ -584,7 +657,7 @@ def run(config: dict) -> CheckResult:
             if result.details:
                 for d in result.details[:15]:
                     detail_lbl = tk.Label(detail_frame, text=f"  {d}", font=FONT_MONO,
-                                          fg="#a0a0c0", bg=BG_MAIN, anchor="w",
+                                          fg="#a0a0c0", bg=COLORS["bg_detail"], anchor="w",
                                           justify="left", wraplength=820)
                     detail_lbl.pack(fill="x")
                     wrap_to_width(detail_lbl)
@@ -592,13 +665,14 @@ def run(config: dict) -> CheckResult:
             # Remediation
             if result.remediation:
                 tk.Label(detail_frame, text="Remediation:",
-                         font=FONT_HEAD, fg=ACCENT2, bg=BG_MAIN).pack(anchor="w", pady=(6, 0))
+                         font=FONT_HEAD, fg=ACCENT2, bg=COLORS["bg_detail"]).pack(anchor="w", pady=(6, 0))
                 fix_lbl = tk.Label(detail_frame, text=result.remediation,
-                                   font=FONT_LABEL, fg="#a0ffe0", bg=BG_MAIN,
+                                   font=FONT_LABEL, fg="#a0ffe0", bg=COLORS["bg_detail"],
                                    anchor="w", justify="left", wraplength=820)
                 fix_lbl.pack(fill="x")
                 wrap_to_width(fix_lbl)
 
+        tk.Frame(self.cards_frame, bg=COLORS["divider"], height=1).pack(fill="x")   # thin line between rows
         self.check_cards[result.check_id] = card
 
     def _render_acknowledge(self, body, result) -> bool:
@@ -607,10 +681,11 @@ def run(config: dict) -> CheckResult:
         if not callable(getattr(module, "acknowledge", None)):
             return False
         if result.status == "WARN":
-            row = tk.Frame(body, bg=BG_CARD)
-            row.pack(fill="x", pady=(4, 0))
-            tk.Button(row, text="Acknowledge", font=FONT_LABEL, fg="#000", bg=STATUS_COLORS["WARN"], relief="flat", cursor="hand2",
-                      command=lambda: self._acknowledge(result.check_id, module)).pack(side="right", anchor="n", padx=(8, 0))
+            row = tk.Frame(body, bg=BG_ROW)
+            row.pack(fill="x", pady=(6, 0))
+            RoundButton(row, "Acknowledge", lambda: self._acknowledge(result.check_id, module),
+                        bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12,
+                        highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="right", anchor="n", padx=(8, 0))
         return True
 
     def _acknowledge(self, check_id, module):
@@ -632,9 +707,9 @@ def run(config: dict) -> CheckResult:
         """Show how many checks the button would clear; disabled when nothing is waiting."""
         todo = ack_all.plan(results, self.engine.registry._checks, self.engine.history)
         if todo:
-            self.ack_all_btn.configure(text=f"Acknowledge all Warnings ({len(todo)})", state="normal")
+            self.ack_all_btn.configure(text=f"Acknowledge All ({len(todo)})", state="normal")
         else:
-            self.ack_all_btn.configure(text="Acknowledge all Warnings", state="disabled")
+            self.ack_all_btn.configure(text="Acknowledge All", state="disabled")
 
     def _acknowledge_all(self):
         modules = self.engine.registry._checks
@@ -642,14 +717,14 @@ def run(config: dict) -> CheckResult:
         if not todo:
             return
         if not messagebox.askyesno(
-                "Acknowledge all Warnings",
+                "Acknowledge All",
                 f"Acknowledge these warnings?\n\n{ack_all.describe(todo)}\n\n"
                 "FAIL, ERROR and WARN-RISK items are not changed.",
                 parent=self.root):
             return
         done, failed = ack_all.apply(todo, modules, self.config, self.engine.history, self.logger)
         if failed:
-            messagebox.showwarning("Acknowledge all Warnings",
+            messagebox.showwarning("Acknowledge All",
                                    "Not saved for: " + ", ".join(ack_all.title(c) for c in failed) +
                                    "\nSee the Live Log tab.", parent=self.root)
         if any(todo[c]["ack"] for c in done):
@@ -663,11 +738,12 @@ def run(config: dict) -> CheckResult:
         rows = history.unreviewed(check_id) if history else []
         if not rows:
             return
-        row = tk.Frame(body, bg=BG_CARD)
-        row.pack(fill="x", pady=(4, 0))
-        tk.Button(row, text="Reviewed", font=FONT_LABEL, fg="#000", bg=STATUS_COLORS["WARN"], relief="flat", cursor="hand2",
-                  command=lambda: self._review(check_id)).pack(side="right", anchor="n", padx=(8, 0))
-        lbl = tk.Label(row, text=summary(rows), font=FONT_LABEL, fg=STATUS_COLORS["WARN"], bg=BG_CARD, anchor="w",
+        row = tk.Frame(body, bg=BG_ROW)
+        row.pack(fill="x", pady=(6, 0))
+        RoundButton(row, "Reviewed", lambda: self._review(check_id), bg=COLORS["reviewed_bg"],
+                    fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12,
+                    highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="right", anchor="n", padx=(8, 0))
+        lbl = tk.Label(row, text=summary(rows), font=FONT_LABEL, fg=badge_colors("WARN")[2], bg=BG_ROW, anchor="w",
                        justify="left", wraplength=760)
         lbl.pack(side="left", fill="x", expand=True)
         wrap_to_width(lbl)
@@ -690,15 +766,11 @@ def run(config: dict) -> CheckResult:
 
     def _on_scan_complete(self, results: list):
         status = self.engine.overall_status
-        color = STATUS_COLORS.get(status, "#6b7280")
+        fill, border, text = badge_colors(status)
 
         def _update():
             self._render_cards(results)
-            self.status_badge.configure(
-                text=f"  {status}  ",
-                bg=color,
-                fg="#000" if status not in ("SKIP", "UNKNOWN") else "#fff"
-            )
+            self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
             self.last_scan_lbl.configure(
                 text=f"Last scan: {self.engine.last_scan_time}"
             )

@@ -57,3 +57,6 @@ eicar_testfiles/
 
 # Private design/planning doc, not for the public repo
 EverydayAI-Shield_Technical_Doc.docx
+
+# Local design reference (target screenshot, style prompt, sample code)
+/design/
