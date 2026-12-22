@@ -95,6 +95,15 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 
 ---
 
+## Acknowledge all Warnings
+
+The **Acknowledge all Warnings** button (top right of the Dashboard tab, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
+
+- acknowledges every waiting `WARN` on a check that has an Acknowledge button (for example `claude_desktop_update`), and
+- marks the earlier `WARN` findings in `history\findings_history.csv` as reviewed.
+
+`FAIL`, `ERROR` and `WARN-RISK` are never changed by this button; review those one at a time on their cards. The button is greyed out when nothing is waiting. Each acknowledgement is a line in the Shield log.
+
 ## Claude Desktop updates: WARN until you acknowledge
 
 `claude_desktop_update` tells you when Claude Desktop updated, or tried to and did not finish. Both stay `WARN` (amber) until you press **Acknowledge** on the card, which turns it `PASS` (green).

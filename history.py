@@ -120,6 +120,20 @@ class History:
                     r["reviewed"] = now.strftime(STAMP)
             self._save(now)
 
+    def review_warnings(self, check_id=None, now=None) -> int:
+        """Mark unreviewed WARN rows reviewed (one check, or all). FAIL and ERROR rows stay open. Returns how many."""
+        now = now or datetime.now()
+        with self._lock:
+            self.rows = self._load()
+            count = 0
+            for r in self.rows:
+                if r["status"] == "WARN" and not r["reviewed"] and check_id in (None, r["check_id"]):
+                    r["reviewed"] = now.strftime(STAMP)
+                    count += 1
+            if count:
+                self._save(now)
+            return count
+
 
 def summary(rows, shown=3) -> str:
     """Text for a check card: counts, then the newest findings from that check's unreviewed rows."""

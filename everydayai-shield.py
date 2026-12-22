@@ -26,6 +26,7 @@ ICON_PNG = ICON_DIR / "EverydayAI.png"           # source for the tray icon
 sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
 from history import History, summary
+import ack_all
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
 BG_MAIN = "#0a0a0f"
@@ -257,6 +258,15 @@ class EverydayAIShieldApp:
         self._build_add_check_tab()
 
     def _build_dashboard_tab(self):
+        # Toolbar above the cards: one button clears every warning that waits for you
+        bar = tk.Frame(self.dash_frame, bg=BG_MAIN)
+        bar.pack(side="top", fill="x", padx=12, pady=(8, 0))
+        self.ack_all_btn = tk.Button(bar, text="Acknowledge all Warnings", font=FONT_LABEL, fg="#000",
+                                     bg=STATUS_COLORS["WARN"], disabledforeground="#6b7280",
+                                     relief="flat", padx=10, pady=3, cursor="hand2", state="disabled",
+                                     command=lambda: self._acknowledge_all())
+        self.ack_all_btn.pack(side="right")
+
         # Scrollable canvas for check cards
         canvas = tk.Canvas(self.dash_frame, bg=BG_MAIN, highlightthickness=0)
         scrollbar = ttk.Scrollbar(self.dash_frame, orient="vertical", command=canvas.yview)
@@ -505,6 +515,7 @@ def run(config: dict) -> CheckResult:
             text=f"EverydayAI-Shield v1.0 | McAfee + EverydayAI-Shield | {len(results)} checks | "
                  f"Last: {self.engine.last_scan_time or '—'}"
         )
+        self._update_ack_all(results)
 
     def _render_card(self, result: CheckResult):
         color = STATUS_COLORS.get(result.status, "#6b7280")
@@ -549,27 +560,25 @@ def run(config: dict) -> CheckResult:
         if not self._render_acknowledge(body, result):
             self._render_history(body, result.check_id)
 
-        # Expandable details
+        # Expandable details: the link sits in the header row, right after the check name
         if result.details or result.remediation:
-            toggle_var = tk.BooleanVar(value=False)
             detail_frame = tk.Frame(body, bg=BG_MAIN)
+            shown = [False]
+            btn = tk.Button(hdr, text="▼ Show details", font=FONT_LABEL, fg=ACCENT, bg=BG_CARD,
+                            activeforeground=ACCENT, activebackground=BG_CARD,
+                            relief="flat", bd=0, cursor="hand2")
 
-            def toggle(df=detail_frame, tv=toggle_var, btn_ref=[None]):
-                tv.set(not tv.get())
-                if tv.get():
+            def toggle(df=detail_frame, b=btn, state=shown):
+                state[0] = not state[0]
+                if state[0]:
                     df.pack(fill="x", pady=(4, 0))
-                    if btn_ref[0]:
-                        btn_ref[0].configure(text="▲ Hide details")
+                    b.configure(text="▲ Hide details")
                 else:
                     df.pack_forget()
-                    if btn_ref[0]:
-                        btn_ref[0].configure(text="▼ Show details")
+                    b.configure(text="▼ Show details")
 
-            btn = tk.Button(body, text="▼ Show details",
-                            font=FONT_LABEL, fg=ACCENT, bg=BG_CARD,
-                            relief="flat", cursor="hand2", command=toggle)
-            btn.pack(anchor="w", pady=(4, 0))
-            toggle_var_ref = [btn]
+            btn.configure(command=toggle)
+            btn.pack(side="left", padx=(8, 0))
 
             # Details list
             if result.details:
@@ -618,6 +627,36 @@ def run(config: dict) -> CheckResult:
             except OSError as e:
                 self.logger.error(f"Findings history not saved: {e}")
         self.engine.run_now()          # re-check at once so the card turns green
+
+    def _update_ack_all(self, results):
+        """Show how many checks the button would clear; disabled when nothing is waiting."""
+        todo = ack_all.plan(results, self.engine.registry._checks, self.engine.history)
+        if todo:
+            self.ack_all_btn.configure(text=f"Acknowledge all Warnings ({len(todo)})", state="normal")
+        else:
+            self.ack_all_btn.configure(text="Acknowledge all Warnings", state="disabled")
+
+    def _acknowledge_all(self):
+        modules = self.engine.registry._checks
+        todo = ack_all.plan(self.engine.last_results, modules, self.engine.history)
+        if not todo:
+            return
+        if not messagebox.askyesno(
+                "Acknowledge all Warnings",
+                f"Acknowledge these warnings?\n\n{ack_all.describe(todo)}\n\n"
+                "FAIL, ERROR and WARN-RISK items are not changed.",
+                parent=self.root):
+            return
+        done, failed = ack_all.apply(todo, modules, self.config, self.engine.history, self.logger)
+        if failed:
+            messagebox.showwarning("Acknowledge all Warnings",
+                                   "Not saved for: " + ", ".join(ack_all.title(c) for c in failed) +
+                                   "\nSee the Live Log tab.", parent=self.root)
+        if any(todo[c]["ack"] for c in done):
+            self.engine.run_now()      # re-check at once so those cards turn green
+        else:
+            self._render_cards(self.engine.last_results)
+            self._update_tray(self.engine.overall_status)
 
     def _render_history(self, body, check_id):
         history = self.engine.history

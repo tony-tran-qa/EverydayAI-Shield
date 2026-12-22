@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added (planned release 1.1.0, MINOR)
 
+- Dashboard: **Acknowledge all Warnings** button (top right of the Dashboard tab, shows how many checks it would clear). After a confirmation listing each check, it acknowledges every waiting WARN (checks with an Acknowledge button) and marks the earlier WARN findings in the history as reviewed. FAIL, ERROR and WARN-RISK are never changed. New `ack_all.py`, `History.review_warnings()`, `tests/test_ack_all.py`, `tests/test_ack_all_gui.py`.
+- Dashboard: the **Show details** link now sits in the card header right after the check name (`[PASS] Check name  ▼ Show details`), and its text now switches to **Hide details** when open (the old link never changed).
 - `mcp_baseline_drift` check (HIGH): blocks lookalike Playwright MCP packages (name contains
   "playwright" but is not exactly `@playwright/mcp`) and tracks drift of approved, pinned MCP
   packages against a local baseline (version, dependency list with integrity hashes, install
