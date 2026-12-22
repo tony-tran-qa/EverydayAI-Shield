@@ -25,7 +25,7 @@ def shield():
 
 class Button:
     def __init__(self):
-        self.text, self.state = "Acknowledge All", "disabled"
+        self.text, self.state = "Ack-All", "disabled"
 
     def configure(self, **kw):
         self.text = kw.get("text", self.text)
@@ -70,11 +70,11 @@ def test_button_is_grey_when_nothing_waits_and_amber_with_a_count_when_something
     results = [res("browser", "FAIL")]
     app, _h, _s = make_app(shield, monkeypatch, tmp_path, results, {})
     app._update_ack_all(results)
-    assert (app.ack_all_btn.state, app.ack_all_btn.text) == ("disabled", "Acknowledge All")
+    assert (app.ack_all_btn.state, app.ack_all_btn.text) == ("disabled", "Ack-All")
     results = [res("net", "WARN"), res("upd", "WARN")]
     app, _h, _s = make_app(shield, monkeypatch, tmp_path, results, {"upd": Waiting()})
     app._update_ack_all(results)
-    assert (app.ack_all_btn.state, app.ack_all_btn.text) == ("normal", "Acknowledge All (2)")
+    assert (app.ack_all_btn.state, app.ack_all_btn.text) == ("normal", "Ack-All (2)")
 
 
 def test_click_asks_acknowledges_marks_warn_rows_reviewed_and_rechecks(shield, monkeypatch, tmp_path):

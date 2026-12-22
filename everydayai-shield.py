@@ -272,13 +272,19 @@ class EverydayAIShieldApp:
         tk.Label(header, text="AI Security Monitor Tool", font=FONT_BODY,
                  fg=COLORS["text_muted"], bg=BG_SURFACE).pack(side="left")
 
-        # Right side: [Scan Now] [status], the same height. "Last scan" is at the right end of the tab row below.
+        # Right side: [Scan Now] [status] [Ack-All], the same height, 8px apart. "Last scan" is at the right end of the
+        # tab row below. Ack-All (clears every waiting warning) is packed first so it ends up at the far right.
         right = tk.Frame(header, bg=BG_SURFACE)
         right.pack(side="right", padx=16)
+        self.ack_all_btn = RoundButton(right, "Ack-All", lambda: self._acknowledge_all(),
+                                       bg=ACK_ALL["face"], fg=ACK_ALL["fg"], highlight=ACK_ALL["highlight"],
+                                       disabled=ACK_ALL["disabled"], font=FONT_BTN, height=HEADER_CONTROL_H,
+                                       padx=12, min_width=80, state="disabled")
+        self.ack_all_btn.pack(side="right")
         fill, border, text = badge_colors("INITIALIZING")
         self.status_badge = RoundBadge(right, "INITIALIZING", bg=fill, fg=text, border=border, font=FONT_BTN,
                                        height=HEADER_CONTROL_H, padx=12, min_width=80, reserve=SHADOW)
-        self.status_badge.pack(side="right", padx=(8, 0))
+        self.status_badge.pack(side="right", padx=8)
         RoundButton(right, "▶ Scan Now", self.run_scan_now, bg=COLORS["scan_bg"], fg="#ffffff",
                     highlight=COLORS["scan_highlight"], font=FONT_BTN, height=HEADER_CONTROL_H, padx=12,
                     min_width=96).pack(side="right")
@@ -324,17 +330,8 @@ class EverydayAIShieldApp:
         self.tab_bar.select(name)
 
     def _build_dashboard_tab(self):
-        # Toolbar above the alert list: Acknowledge All (clears every waiting warning) on the right.
-        # "Last scan" is the flat text at the right end of the tab row (see TabBar).
-        bar = tk.Frame(self.dash_frame, bg=COLORS["bg_toolbar"], padx=16, pady=8)
-        bar.pack(side="top", fill="x")
-        self.ack_all_btn = RoundButton(bar, "Acknowledge All", lambda: self._acknowledge_all(),
-                                       bg=ACK_ALL["face"], fg=ACK_ALL["fg"], highlight=ACK_ALL["highlight"],
-                                       disabled=ACK_ALL["disabled"], font=FONT_LABEL, height=22, padx=12,
-                                       state="disabled")
-        self.ack_all_btn.pack(side="right")
-        tk.Frame(self.dash_frame, bg=COLORS["divider"], height=1).pack(side="top", fill="x")
-
+        # No toolbar here any more: Ack-All is in the header next to the status badge, and "Last scan" is the flat text
+        # at the right end of the tab row (see TabBar), so the alert list starts right under the tabs.
         # Scrollable canvas for the alert rows. The slim scrollbar appears only while the rows are taller than the window,
         # so with everything visible the rows use the full width.
         canvas = tk.Canvas(self.dash_frame, bg=BG_MAIN, highlightthickness=0, yscrollincrement=30)
@@ -715,9 +712,9 @@ def run(config: dict) -> CheckResult:
         """Show how many checks the button would clear; disabled when nothing is waiting."""
         todo = ack_all.plan(results, self.engine.registry._checks, self.engine.history)
         if todo:
-            self.ack_all_btn.configure(text=f"Acknowledge All ({len(todo)})", state="normal")
+            self.ack_all_btn.configure(text=f"Ack-All ({len(todo)})", state="normal")
         else:
-            self.ack_all_btn.configure(text="Acknowledge All", state="disabled")
+            self.ack_all_btn.configure(text="Ack-All", state="disabled")
 
     def _acknowledge_all(self):
         modules = self.engine.registry._checks

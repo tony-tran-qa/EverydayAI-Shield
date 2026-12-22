@@ -133,8 +133,8 @@ def test_button_is_raised_but_badge_is_flat(root):
 def test_text_change_resizes_and_badge_takes_bg_and_text(root):
     b = button(root)
     before = int(b.cget("width"))
-    b.configure(text="Acknowledge All (12)")
-    assert b.cget("text") == "Acknowledge All (12)" and int(b.cget("width")) > before
+    b.configure(text="Ack-All (12)")
+    assert b.cget("text") == "Ack-All (12)" and int(b.cget("width")) > before
     badge = gw.RoundBadge(root, "WARN", bg="#eab308", fg="#000", font=FONT)
     badge.configure(text="  PASS  ", bg="#22c55e", fg="#000")
     assert badge.cget("text") == "PASS" and badge.cget("bg") == "#22c55e"
@@ -171,9 +171,9 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
     app._build_tabs()
     app._build_status_bar()
     root.update()
-    assert isinstance(app.ack_all_btn, gw.RoundButton) and app.ack_all_btn.cget("text") == "Acknowledge All"
+    assert isinstance(app.ack_all_btn, gw.RoundButton) and app.ack_all_btn.cget("text") == "Ack-All"
     assert isinstance(app.tab_bar, gw.TabBar) and list(app.tab_frames) == ["Dashboard", "Live Log", "Configure", "+ Add Check"]
-    # "Last scan" is flat text at the right end of the tab row; Acknowledge All is in the toolbar below it
+    # "Last scan" is flat text at the right end of the tab row; Ack-All is in the header, right of the status badge
     assert app.tab_bar.right_text == "Last scan: —"
     app.tab_bar.set_right_text("Last scan: 2026-12-22 15:55:00")
     assert app.tab_bar.right_text.endswith("15:55:00")
@@ -185,7 +185,7 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
 
 def test_button_can_carry_its_own_disabled_look(root):
     off = {"face": "#2E2518", "fg": "#C59A3C", "edge": "#1d180f", "border": "#B5842B"}
-    b = gw.RoundButton(root, "Acknowledge All", None, bg="#eab308", fg="#000", font=FONT, state="disabled", disabled=off)
+    b = gw.RoundButton(root, "Ack-All", None, bg="#eab308", fg="#000", font=FONT, state="disabled", disabled=off)
     face = [i for i in b.find_all() if b.type(i) == "polygon"][-1]
     assert b.itemcget(face, "fill") == "#2E2518" and b.itemcget(face, "outline") == "#B5842B"
     b.configure(state="normal")

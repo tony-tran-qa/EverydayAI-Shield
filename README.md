@@ -97,7 +97,7 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 
 ## Acknowledge All
 
-The **Acknowledge All** button (right end of the toolbar above the alert list, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
+The **Ack-All** button (far right of the header, next to the status badge, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
 
 - acknowledges every waiting `WARN` on a check that has an Acknowledge button (for example `claude_desktop_update`), and
 - marks the earlier `WARN` findings in `history\findings_history.csv` as reviewed.

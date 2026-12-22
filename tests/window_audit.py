@@ -119,6 +119,20 @@ def _():
     assert tk.Canvas.cget(scan, "height") == tk.Canvas.cget(badge, "height")
     order = badge.master.pack_slaves(); assert order.index(badge) < order.index(scan)   # pack side=right: badge added first = right-most
 
+@check("header: Ack-All is the right-most control, right of the status badge, same height, 8px gaps; no toolbar strip under the tabs")
+def _():
+    ack, badge = app.ack_all_btn, app.status_badge
+    scan = rb(root, "▶ Scan Now")[0]
+    assert ack.master is badge.master is scan.master
+    order = ack.master.pack_slaves()
+    assert order == [ack, badge, scan]                      # pack side=right: first packed = right-most
+    assert tk.Canvas.cget(ack, "height") == tk.Canvas.cget(badge, "height") == tk.Canvas.cget(scan, "height")
+    assert ack.pack_info()["side"] == "right" and str(badge.pack_info()["padx"]) in ("8", "(8, 8)", "8 8")
+    assert "Acknowledge All" not in labels(root) and ack.cget("text").startswith("Ack-All")
+    # the alert list starts right under the tab row: the first thing in the Dashboard page is the scrolling canvas
+    first = app.dash_frame.pack_slaves()[0]
+    assert first.winfo_class() == "Canvas" and not [w for w in app.dash_frame.pack_slaves() if w.winfo_class() == "Frame"]
+
 @check("scan result: status badge, last scan, status bar, tray follow the scan")
 def _():
     from gui_theme import badge_colors
@@ -209,7 +223,7 @@ def _():
     app.engine.history.record([R("late_warn", "WARN", "LOW", "new warn", ["x"])]); app.engine.last_results = app.engine.results + [R("late_warn", "WARN", "LOW", "new warn", ["x"])]
     app._render_cards(app.engine.last_results)
     b = app.ack_all_btn
-    assert b.cget("state") == "normal" and b.cget("text").startswith("Acknowledge All (")
+    assert b.cget("state") == "normal" and b.cget("text").startswith("Ack-All (")
     assert b.cget("bg") == "#eab308"
     before = [m for m in messagebox.log if m[0] == "askyesno"]
     click(b)
@@ -221,7 +235,7 @@ def _():
 def _():
     app.engine.results = [r for r in app.engine.results if r.status != "WARN"]
     app.engine.run_now()
-    b = app.ack_all_btn; assert b.cget("state") == "disabled" and b.cget("text") == "Acknowledge All"
+    b = app.ack_all_btn; assert b.cget("state") == "disabled" and b.cget("text") == "Ack-All"
     n = len(messagebox.log); click(b); assert len(messagebox.log) == n
 
 @check("scrolling: wheel and keys act on the Dashboard only while the list overflows")
