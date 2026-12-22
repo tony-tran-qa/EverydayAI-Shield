@@ -2,7 +2,7 @@
 SETLOCAL ENABLEDELAYEDEXPANSION
 
 echo ============================================================
-echo  EverydayAI-Shield - AI Tool Security Monitor
+echo  EverydayAI-Shield - AI Security Monitor Tool
 echo  Setup Script
 echo ============================================================
 echo.
@@ -49,7 +49,7 @@ powershell -NoProfile -Command ^
     "$s.Arguments = '%SCRIPT_DIR%everydayai-shield.py';" ^
     "$s.WorkingDirectory = '%SCRIPT_DIR%';" ^
     "$s.IconLocation = '%SCRIPT_DIR%icon_img\EverydayAI-Shield.ico';" ^
-    "$s.Description = 'EverydayAI-Shield - AI Tool Security Monitor';" ^
+    "$s.Description = 'EverydayAI-Shield - AI Security Monitor Tool';" ^
     "$s.Save()"
 
 IF EXIST %SHORTCUT% (

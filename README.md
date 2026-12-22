@@ -1,4 +1,4 @@
-# 🛡 EverydayAI-Shield — AI Tool Security Monitor
+# 🛡 EverydayAI-Shield — AI Security Monitor Tool
 
 [![CI](https://github.com/tony-tran-qa/everydayai-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/tony-tran-qa/everydayai-shield/actions/workflows/ci.yml)
 

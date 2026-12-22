@@ -39,7 +39,7 @@ LOG_DIR     = BASE_DIR / "logs"
 
 class EverydayAIShieldService(win32serviceutil.ServiceFramework if PYWIN32_AVAILABLE else object):
     _svc_name_ = "EverydayAIShieldSvc"
-    _svc_display_name_ = "EverydayAI-Shield - AI Tool Security Monitor"
+    _svc_display_name_ = "EverydayAI-Shield - AI Security Monitor Tool"
     _svc_description_ = (
         "Monitors AI tool security risks including MCP supply chain attacks, "
         "Ollama exposure, credential leaks, and suspicious processes."
