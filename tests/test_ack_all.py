@@ -1,4 +1,4 @@
-"""Acknowledge all Warnings: clears WARN only, never FAIL, ERROR or WARN-RISK."""
+"""Acknowledge all Warnings: clears WARN and WARN-RISK (marks them seen), never FAIL or ERROR."""
 import logging
 import types
 from datetime import datetime
@@ -34,10 +34,20 @@ def test_plan_takes_waiting_warn_only():
     assert ack_all.plan(results, mods, None) == {"upd": {"ack": True, "findings": 0}}
 
 
-def test_plan_ignores_fail_error_and_warn_risk_even_with_acknowledge():
+def test_plan_ignores_fail_and_error_even_with_acknowledge():
     mods = {c: Waiting() for c in ("a", "b", "c")}
     results = [res("a", "FAIL"), res("b", "ERROR"), res("c", "WARN-RISK")]
-    assert ack_all.plan(results, mods, None) == {}
+    assert ack_all.plan(results, mods, None) == {}    # no history rows, and WARN-RISK is not a waiting check
+
+
+def test_plan_counts_unreviewed_accepted_risk_and_apply_marks_it_seen(tmp_path):
+    h = History(tmp_path / "h.csv")
+    h.record([res("mcp", "WARN-RISK", ["Windows-MCP enabled"]), res("ports", "FAIL")], datetime(2026, 1, 1, 10, 0))
+    todo = ack_all.plan([res("mcp", "WARN-RISK"), res("ports", "FAIL")], {}, h)
+    assert todo == {"mcp": {"ack": False, "findings": 1}}
+    done, failed = ack_all.apply(todo, {}, {}, h, logging.getLogger("t"))
+    assert done == ["mcp"] and not failed
+    assert not h.unreviewed("mcp") and h.unreviewed("ports")
 
 
 def test_plan_counts_unreviewed_warn_history_only(tmp_path):

@@ -725,7 +725,7 @@ def run(config: dict) -> CheckResult:
         if not messagebox.askyesno(
                 "Acknowledge All",
                 f"Acknowledge these warnings?\n\n{ack_all.describe(todo)}\n\n"
-                "FAIL, ERROR and WARN-RISK items are not changed.",
+                "FAIL and ERROR items are not changed. An accepted risk is only marked as seen.",
                 parent=self.root):
             self.logger.info("Acknowledge all: cancelled")
             return

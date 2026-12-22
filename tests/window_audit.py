@@ -210,14 +210,18 @@ def _():
     assert not [w for w in walk(app.check_cards["claude_code_permissions"]) if isinstance(w, shield.RoundButton)]
     assert "INFO: Findings history reviewed: claude_code_permissions" in cap.lines
 
-@check("Reviewed: a new WARN-RISK (accepted risk) also gets its Reviewed button; Ack-All never counts or clears it")
+@check("Reviewed: a new WARN-RISK (accepted risk) also gets its Reviewed button, and Ack-All counts it the same way")
 def _():
     cid = "mcp_injection_exposure"
     card = app.check_cards[cid]
     assert app.engine.history.unreviewed(cid), "a WARN-RISK that has just appeared must be in the history as unreviewed"
     btn = rb(card, "Reviewed")[0]
     from ack_all import plan
-    assert cid not in plan(app.engine.last_results, app.engine.registry._checks, app.engine.history)
+    assert plan(app.engine.last_results, app.engine.registry._checks, app.engine.history)[cid] == {"ack": False, "findings": 1}
+    # the header counter equals the number of WARN / WARN-RISK cards that show a Reviewed or Acknowledge button
+    cards = [c for c, r in ((r.check_id, r) for r in app.engine.last_results) if r.status in ("WARN", "WARN-RISK")
+             and [w for w in walk(app.check_cards[c]) if isinstance(w, shield.RoundButton) and w.cget("text") in ("Reviewed", "Acknowledge")]]
+    assert app.ack_all_btn.cget("text") == f"Ack-All ({len(cards)})", (app.ack_all_btn.cget("text"), cards)
     click(btn)
     assert not app.engine.history.unreviewed(cid)
     assert not [w for w in walk(app.check_cards[cid]) if isinstance(w, shield.RoundButton) and w.cget("text") == "Reviewed"]

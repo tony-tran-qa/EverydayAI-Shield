@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 FIELDS = ["id", "check_id", "status", "severity", "message", "detail", "first_seen", "cleared", "reviewed"]
+REVIEWABLE = ("WARN", "WARN-RISK")   # what Ack-All may mark as seen; FAIL and ERROR stay open
 TRACKED = ("FAIL", "ERROR", "WARN", "WARN-RISK")   # WARN-RISK: an accepted risk that shows up still gets a Reviewed button
 KEEP_DAYS = 30
 MAX_ROWS = 5000
@@ -121,13 +122,14 @@ class History:
             self._save(now)
 
     def review_warnings(self, check_id=None, now=None) -> int:
-        """Mark unreviewed WARN rows reviewed (one check, or all). FAIL and ERROR rows stay open. Returns how many."""
+        """Mark unreviewed WARN and WARN-RISK rows reviewed (one check, or all). FAIL and ERROR rows stay open.
+        Reviewing only marks a finding as seen; it never changes an accepted-risk file. Returns how many."""
         now = now or datetime.now()
         with self._lock:
             self.rows = self._load()
             count = 0
             for r in self.rows:
-                if r["status"] == "WARN" and not r["reviewed"] and check_id in (None, r["check_id"]):
+                if r["status"] in REVIEWABLE and not r["reviewed"] and check_id in (None, r["check_id"]):
                     r["reviewed"] = now.strftime(STAMP)
                     count += 1
             if count:

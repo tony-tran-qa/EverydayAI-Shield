@@ -1,10 +1,15 @@
 """Acknowledge all warnings in one step.
 
-Only WARN is covered. FAIL, ERROR and WARN-RISK are never touched, so a real problem cannot be cleared by accident.
+WARN and WARN-RISK (accepted risk) are covered, counted the same way the per-card Reviewed buttons are. FAIL and ERROR are never
+touched, so a real problem cannot be cleared by accident. Marking an accepted risk reviewed only records that you have seen it:
+the acceptance itself (file and expiry date) is not changed.
 Two kinds of waiting item are cleared, the same two the per-card buttons clear one at a time:
   * a check that waits for you (its module has acknowledge()) and is WARN now: acknowledge() is called;
-  * earlier WARN findings in the findings history that you have not reviewed yet: marked reviewed.
+  * earlier WARN and WARN-RISK findings in the findings history that you have not reviewed yet: marked reviewed.
 Pure logic, no GUI, so it can be tested without a display."""
+
+
+from history import REVIEWABLE
 
 
 def title(check_id: str) -> str:
@@ -19,7 +24,7 @@ def plan(results, modules, history) -> dict:
             todo[r.check_id] = {"ack": True, "findings": 0}
     if history:
         for row in history.unreviewed():
-            if row["status"] == "WARN":
+            if row["status"] in REVIEWABLE:
                 item = todo.setdefault(row["check_id"], {"ack": False, "findings": 0})
                 item["findings"] += 1
     return todo
@@ -50,7 +55,7 @@ def apply(todo: dict, modules, config, history, logger):
             if history:
                 reviewed = history.review_warnings(check_id)
                 if reviewed:
-                    logger.info(f"Findings history reviewed (WARN only): {check_id} x{reviewed}")
+                    logger.info(f"Findings history reviewed (WARN and accepted risk): {check_id} x{reviewed}")
         except Exception as e:  # a failing check must not stop the rest of the batch
             logger.error(f"Acknowledge all: not saved for {check_id}: {e}")
             failed.append(check_id)
