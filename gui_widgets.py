@@ -105,6 +105,9 @@ class _Shape(tk.Canvas):
     def _face_colors(self):
         return self._color, self._fg, ""
 
+    def _outline(self):
+        return self._border
+
     def _rim(self):
         return self._highlight
 
@@ -121,7 +124,7 @@ class _Shape(tk.Canvas):
             self.create_polygon(rounded_points(1, top - 1, w - 1, top - 1 + h, self._radius), smooth=True, fill=rim,
                                 outline="")
         self.create_polygon(rounded_points(1, top + dy, w - 1, top + dy + h, self._radius), smooth=True, fill=face,
-                            outline="#ffffff" if self._has_focus else self._border)
+                            outline="#ffffff" if self._has_focus else self._outline())
         self.create_text(w / 2, top + dy + h / 2, text=self._text, font=self._spec, fill=fg)
 
     # -- tk.Button-like API (text, bg, fg are what the app changes) -----------
@@ -161,9 +164,10 @@ class RoundButton(_Shape):
     """Raised rounded button. Hover lightens it, pressing sinks it, disabled greys it out and drops the hand cursor."""
 
     def __init__(self, parent, text, command=None, *, bg, fg, font, height=28, padx=14, radius=RADIUS,
-                 min_width=0, state="normal", border="", highlight=""):
+                 min_width=0, state="normal", border="", highlight="", disabled=None):
         super().__init__(parent, text, bg=bg, fg=fg, font=font, height=height, padx=padx, radius=radius,
                          min_width=min_width, reserve=SHADOW, border=border, highlight=highlight)
+        self._off_look = disabled    # optional {"face", "fg", "edge", "border"} used instead of the grey while disabled
         self._command = command
         self._state = state
         self._set_cursor()
@@ -183,9 +187,15 @@ class RoundButton(_Shape):
 
     def _face_colors(self):
         if not self._enabled():
-            return DISABLED_FACE, DISABLED_TEXT, DISABLED_EDGE
+            look = self._off_look or {}
+            return (look.get("face", DISABLED_FACE), look.get("fg", DISABLED_TEXT), look.get("edge", DISABLED_EDGE))
         face = shade(self._color, 0.9) if self._pressed else shade(self._color, 1.12) if self._hover else self._color
         return face, self._fg, shade(self._color, 0.55)
+
+    def _outline(self):
+        if not self._enabled() and self._off_look and "border" in self._off_look:
+            return self._off_look["border"]
+        return self._border
 
     def _rim(self):
         return self._highlight if (self._enabled() and not self._pressed) else ""

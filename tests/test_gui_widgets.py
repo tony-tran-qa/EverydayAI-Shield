@@ -180,3 +180,16 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
     app.tab_bar.select("Configure", notify=True)
     root.update()
     assert [n for n, f in app.tab_frames.items() if f.winfo_manager() == "pack"] == ["Configure"]
+
+
+def test_button_can_carry_its_own_disabled_look(root):
+    off = {"face": "#2E2518", "fg": "#C59A3C", "edge": "#1d180f", "border": "#B5842B"}
+    b = gw.RoundButton(root, "Acknowledge All", None, bg="#eab308", fg="#000", font=FONT, state="disabled", disabled=off)
+    face = [i for i in b.find_all() if b.type(i) == "polygon"][-1]
+    assert b.itemcget(face, "fill") == "#2E2518" and b.itemcget(face, "outline") == "#B5842B"
+    b.configure(state="normal")
+    face = [i for i in b.find_all() if b.type(i) == "polygon"][-1]
+    assert b.itemcget(face, "fill") == "#eab308"
+    plain = gw.RoundButton(root, "Go", None, bg="#7c6af7", fg="#fff", font=FONT, state="disabled")
+    face = [i for i in plain.find_all() if plain.type(i) == "polygon"][-1]
+    assert plain.itemcget(face, "fill") == gw.DISABLED_FACE          # buttons without a custom look keep the grey

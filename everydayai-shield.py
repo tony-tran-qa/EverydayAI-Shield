@@ -31,7 +31,7 @@ from history import History, summary
 import ack_all
 from gui_widgets import (RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade, needs_scrollbar,
                          wheel_steps)
-from gui_theme import COLORS, badge_colors, severity_color
+from gui_theme import COLORS, ACK_ALL, badge_colors, severity_color
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
 BG_MAIN = COLORS["bg_row"]          # page and alert rows
@@ -228,6 +228,7 @@ class EverydayAIShieldApp:
         except tk.TclError:
             pass  # icon file missing: keep the default Tk icon
         self.root.protocol("WM_DELETE_WINDOW", self._hide_window)
+        self.root.report_callback_exception = self._log_gui_error   # a failing button or callback leaves a line in the log
 
         self._build_ui()
 
@@ -239,6 +240,14 @@ class EverydayAIShieldApp:
 
         # Initial scan
         self.engine.run_now()
+
+    def _log_gui_error(self, exc_type, exc, tb):
+        """Tk shows errors in callbacks only on stderr, which is hidden when the app runs without a console. Log them."""
+        import traceback
+        try:
+            self.logger.error("GUI error: " + "".join(traceback.format_exception(exc_type, exc, tb)).strip())
+        except Exception:
+            pass
 
     # ─── UI Construction ──────────────────────────────────────────────────────
 
@@ -321,8 +330,8 @@ class EverydayAIShieldApp:
                                       bg=COLORS["bg_toolbar"])
         self.last_scan_lbl.pack(side="left")
         self.ack_all_btn = RoundButton(bar, "Acknowledge All", lambda: self._acknowledge_all(),
-                                       bg=COLORS["btn_sec_bg"], fg=COLORS["text_primary"],
-                                       border=COLORS["btn_sec_border"], font=FONT_LABEL, height=22, padx=12,
+                                       bg=ACK_ALL["face"], fg=ACK_ALL["fg"], highlight=ACK_ALL["highlight"],
+                                       disabled=ACK_ALL["disabled"], font=FONT_LABEL, height=22, padx=12,
                                        state="disabled")
         self.ack_all_btn.pack(side="right")
         tk.Frame(self.dash_frame, bg=COLORS["divider"], height=1).pack(side="top", fill="x")
@@ -603,7 +612,7 @@ def run(config: dict) -> CheckResult:
         card = tk.Frame(self.cards_frame, bg=BG_ROW)
         card.pack(fill="x")
 
-        body = tk.Frame(card, bg=BG_ROW, padx=16, pady=12)
+        body = tk.Frame(card, bg=BG_ROW, padx=16, pady=6)
         body.pack(fill="x")
 
         # Header row
@@ -627,7 +636,7 @@ def run(config: dict) -> CheckResult:
         msg_lbl = tk.Label(body, text=result.message, font=FONT_BODY,
                            fg=COLORS["text_body"], bg=BG_ROW, anchor="w", wraplength=850,
                            justify="left")
-        msg_lbl.pack(fill="x", pady=(6, 0))
+        msg_lbl.pack(fill="x", pady=(2, 0))
         wrap_to_width(msg_lbl)
 
         if not self._render_acknowledge(body, result):
@@ -644,7 +653,7 @@ def run(config: dict) -> CheckResult:
             def toggle(df=detail_frame, b=btn, state=shown):
                 state[0] = not state[0]
                 if state[0]:
-                    df.pack(fill="x", pady=(6, 0))
+                    df.pack(fill="x", pady=(4, 0))
                     b.configure(text="▲ Hide details")
                 else:
                     df.pack_forget()
@@ -682,7 +691,7 @@ def run(config: dict) -> CheckResult:
             return False
         if result.status == "WARN":
             row = tk.Frame(body, bg=BG_ROW)
-            row.pack(fill="x", pady=(6, 0))
+            row.pack(fill="x", pady=(2, 0))
             RoundButton(row, "Acknowledge", lambda: self._acknowledge(result.check_id, module),
                         bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12,
                         highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="right", anchor="n", padx=(8, 0))
@@ -715,12 +724,14 @@ def run(config: dict) -> CheckResult:
         modules = self.engine.registry._checks
         todo = ack_all.plan(self.engine.last_results, modules, self.engine.history)
         if not todo:
+            self.logger.info("Acknowledge all: nothing is waiting")
             return
         if not messagebox.askyesno(
                 "Acknowledge All",
                 f"Acknowledge these warnings?\n\n{ack_all.describe(todo)}\n\n"
                 "FAIL, ERROR and WARN-RISK items are not changed.",
                 parent=self.root):
+            self.logger.info("Acknowledge all: cancelled")
             return
         done, failed = ack_all.apply(todo, modules, self.config, self.engine.history, self.logger)
         if failed:
@@ -739,7 +750,7 @@ def run(config: dict) -> CheckResult:
         if not rows:
             return
         row = tk.Frame(body, bg=BG_ROW)
-        row.pack(fill="x", pady=(6, 0))
+        row.pack(fill="x", pady=(2, 0))
         RoundButton(row, "Reviewed", lambda: self._review(check_id), bg=COLORS["reviewed_bg"],
                     fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12,
                     highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="right", anchor="n", padx=(8, 0))

@@ -48,3 +48,12 @@ def test_severity_labels_are_readable_on_the_row_colour():
 
 def test_selected_tab_takes_the_page_colour_so_they_read_as_one_piece():
     assert theme.COLORS["bg_tab_active"] == theme.COLORS["bg_row"]
+
+
+def test_acknowledge_all_keeps_its_amber_and_stays_readable_when_greyed():
+    look = theme.ACK_ALL
+    assert look["face"].lower() == "#eab308"                       # the colour it had before the redesign
+    assert contrast(look["face"], look["fg"]) >= 4.5
+    off = look["disabled"]
+    assert contrast(off["face"], off["fg"]) >= 3                   # dim, but still legible
+    assert off["border"] == theme.BADGE["WARN"][1]                 # the WARN badge's amber border
