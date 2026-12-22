@@ -1,4 +1,4 @@
-"""Findings history: remembers WARN, FAIL and ERROR results after a later scan passes.
+"""Findings history: remembers WARN, WARN-RISK, FAIL and ERROR results after a later scan passes.
 
 One row per finding, written only when something changes. Columns suit a later move to SQLite. Local data, never committed."""
 import csv
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 FIELDS = ["id", "check_id", "status", "severity", "message", "detail", "first_seen", "cleared", "reviewed"]
-TRACKED = ("FAIL", "ERROR", "WARN")
+TRACKED = ("FAIL", "ERROR", "WARN", "WARN-RISK")   # WARN-RISK: an accepted risk that shows up still gets a Reviewed button
 KEEP_DAYS = 30
 MAX_ROWS = 5000
 STAMP = "%Y-%m-%d %H:%M:%S"
@@ -139,7 +139,7 @@ def summary(rows, shown=3) -> str:
     """Text for a check card: counts, then the newest findings from that check's unreviewed rows."""
     if not rows:
         return ""
-    names = {"FAIL": "failed", "ERROR": "errored", "WARN": "warned"}
+    names = {"FAIL": "failed", "ERROR": "errored", "WARN": "warned", "WARN-RISK": "accepted risk"}
     counts = ", ".join(f"{names[s]} {n}\u00d7" for s in TRACKED if (n := sum(r["status"] == s for r in rows)))
     lines = [f"Since you reviewed: {counts}"]
     for r in reversed(rows[-shown:]):

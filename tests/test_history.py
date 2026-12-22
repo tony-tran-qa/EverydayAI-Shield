@@ -33,6 +33,22 @@ def test_review_clears_the_count(tmp_path):
     assert h.unreviewed() == []
 
 
+def test_accepted_risk_is_remembered_and_can_be_reviewed(tmp_path):
+    """A WARN-RISK (accepted risk) that appears is a change the user should be able to tick off, like a WARN."""
+    from ack_all import plan
+    h = History(tmp_path / "h.csv")
+    h.record([result("WARN-RISK", ["Windows-MCP enabled"])])
+    rows = h.unreviewed("net")
+    assert [r["status"] for r in rows] == ["WARN-RISK"]
+    assert "accepted risk 1" in summary(rows)
+    assert plan([result("WARN-RISK")], {}, h) == {}            # Ack-All never clears an accepted risk
+    assert h.review_warnings("net") == 0 and h.unreviewed("net")
+    h.review("net")                                            # the per-card Reviewed button does
+    assert h.unreviewed("net") == []
+    h.record([result("WARN-RISK", ["Windows-MCP enabled"])])   # still there next scan: nothing new
+    assert h.unreviewed("net") == []
+
+
 def test_damaged_file_is_set_aside(tmp_path):
     (tmp_path / "h.csv").write_text("junk\n", encoding="utf-8")
     assert History(tmp_path / "h.csv").rows == []
