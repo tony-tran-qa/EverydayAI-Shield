@@ -51,6 +51,8 @@ QUERY_TIMEOUT = 30
 KEEP_APPX_DAYS = 7
 KEEP_VERSIONS = 20
 KEEP_ACKS = 50
+KEEP_TRIES = 2                 # install attempts are remembered for this many target versions only (the newest)
+ATTEMPT_GAP_MINUTES = 10       # one install attempt writes several events within seconds; a longer pause starts a new attempt
 
 
 # --- Pure helpers (unit-tested) ------------------------------------------------
@@ -71,7 +73,24 @@ def newest_version(package_keys, name: str) -> str:
 
 def new_state() -> dict:
     return {"seen_version": "", "versions": [], "log_offset": None, "attempt": None, "pending": [], "acknowledged": [],
-            "appx_since": "", "appx": {}, "appx_flagged": []}
+            "appx_since": "", "appx": {}, "appx_flagged": [], "tries": {}, "tries_since": ""}
+
+
+def _count_attempt(state: dict, target: str, when: datetime):
+    """Count install attempts of `target` from the deployment log: events less than ATTEMPT_GAP_MINUTES apart are one attempt.
+    Only the newest KEEP_TRIES target versions are kept, so the state file stays tiny."""
+    tries = state.setdefault("tries", {})
+    stamp = when.strftime(STAMP)
+    entry = tries.get(target)
+    if not entry:
+        tries[target] = {"count": 1, "first": stamp, "last": stamp}
+    elif when - datetime.strptime(entry["last"], STAMP) >= timedelta(minutes=ATTEMPT_GAP_MINUTES):
+        entry["count"] += 1
+        entry["last"] = stamp
+    elif stamp > entry["last"]:
+        entry["last"] = stamp
+    while len(tries) > KEEP_TRIES:
+        del tries[next(iter(tries))]
 
 
 def _event(kind: str, now: datetime, **fields) -> dict:
@@ -115,6 +134,11 @@ def evaluate(state: dict, version: str, attempt_lines: int, now: datetime, fail_
 
     # signal 2: the deployment log tried to install a version higher than the installed one
     installed = parse_version(state["seen_version"])
+    for when, _event_id, target in sorted(targets or [], key=lambda t: t[0]):
+        if parse_version(target) > installed:                   # counted even after the target was flagged: retries show up here
+            if not state.get("tries_since"):
+                state["tries_since"] = stamp
+            _count_attempt(state, target, when)
     for when, event_id, target in (targets or []):
         if parse_version(target) > installed and target not in state["appx_flagged"]:
             entry = state["appx"].setdefault(target, {"first": when.strftime(STAMP), "ids": []})
@@ -270,7 +294,13 @@ def result_from_state(state: dict, version: str, severity: str) -> CheckResult:
     pending = state["pending"]
     versions = [f"{v['version']} (first seen {v['first_seen'][:16]})" for v in state["versions"][-5:]]
     acked = [f"acknowledged {a['acknowledged'][:16]}: {a['kind']} {a.get('new') or a.get('version')}" for a in state["acknowledged"][-3:]]
-    details = [f"Installed version: {version or 'unknown'}"] + [f"Versions seen: {v}" for v in versions] + acked
+    tries = [f"Install attempts: {t} x{e['count']} (first {e['first'][:16]}, last {e['last'][:16]}, "
+             f"{'not installed yet' if parse_version(t) > parse_version(version) else 'installed'})"
+             for t, e in list(state.get("tries", {}).items())[::-1]]
+    if tries:
+        tries.append(f"Attempts are counted since {state.get('tries_since', '')[:16]}; one attempt = events less than "
+                     f"{ATTEMPT_GAP_MINUTES} min apart; the last {KEEP_TRIES} target versions are kept")
+    details = [f"Installed version: {version or 'unknown'}"] + [f"Versions seen: {v}" for v in versions] + tries + acked
     if not pending:
         return CheckResult(CHECK_ID, "PASS", severity, f"Claude Desktop {version}: no update waiting for you", details=details)
     message = " | ".join(describe(e) for e in pending)

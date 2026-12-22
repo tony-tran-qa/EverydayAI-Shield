@@ -202,3 +202,33 @@ def test_real_registry_and_deployment_log_reads_do_not_raise():
     assert isinstance(chk.installed_version("Claude"), str)
     got = chk.deployment_targets("Claude", (datetime.now() - timedelta(hours=1)).strftime(chk.STAMP), datetime.now())
     assert got is None or isinstance(got, list)
+
+
+def test_install_attempts_are_counted_per_target_in_clusters_and_only_two_versions_are_kept(tmp_path):
+    c = cfg(tmp_path)
+    go(c, 0, "1.0.0.0")
+    go(c, 5, "1.0.0.0", targets=[ev(5, 855, "2.0.0.0"), ev(5, 658, "2.0.0.0"), ev(5, 638, "2.0.0.0")])      # one attempt, three events
+    go(c, 60, "1.0.0.0", targets=[ev(50, 855, "2.0.0.0"), ev(51, 638, "2.0.0.0")])                           # second attempt, after the flag
+    res = go(c, 120, "1.0.0.0", targets=[ev(110, 855, "2.0.0.0")])                                          # third
+    t = json.loads((tmp_path / "state.json").read_text())["tries"]["2.0.0.0"]
+    assert t["count"] == 3 and t["first"].endswith("17:05:00") and t["last"].endswith("18:50:00")
+    assert any("2.0.0.0 x3" in d and "not installed yet" in d for d in res.details)
+    go(c, 130, "1.0.0.0", targets=[ev(125, 855, "3.0.0.0")])
+    go(c, 140, "1.0.0.0", targets=[ev(135, 855, "4.0.0.0")])
+    assert list(json.loads((tmp_path / "state.json").read_text())["tries"]) == ["3.0.0.0", "4.0.0.0"]      # only the newest two
+
+
+def test_attempts_of_the_old_or_installed_version_are_not_counted(tmp_path):
+    c = cfg(tmp_path)
+    go(c, 0, "2.0.0.0")
+    go(c, 5, "2.0.0.0", targets=[ev(5, 855, "2.0.0.0"), ev(5, 855, "1.0.0.0")])
+    assert json.loads((tmp_path / "state.json").read_text())["tries"] == {}
+
+
+def test_a_quiet_scan_with_attempts_recorded_does_not_rewrite_the_state_file(tmp_path):
+    c = cfg(tmp_path)
+    go(c, 0, "1.0.0.0")
+    go(c, 5, "1.0.0.0", targets=[ev(5, 855, "2.0.0.0")])
+    before = (tmp_path / "state.json").stat().st_mtime_ns
+    go(c, 10, "1.0.0.0")
+    assert (tmp_path / "state.json").stat().st_mtime_ns == before
