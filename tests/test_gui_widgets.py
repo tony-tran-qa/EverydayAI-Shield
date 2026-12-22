@@ -173,9 +173,10 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
     root.update()
     assert isinstance(app.ack_all_btn, gw.RoundButton) and app.ack_all_btn.cget("text") == "Acknowledge All"
     assert isinstance(app.tab_bar, gw.TabBar) and list(app.tab_frames) == ["Dashboard", "Live Log", "Configure", "+ Add Check"]
-    # "Last scan" on the left and Acknowledge All on the right of the same toolbar
-    assert app.last_scan_lbl.master is app.ack_all_btn.master
-    assert app.last_scan_lbl.winfo_x() < app.ack_all_btn.winfo_x()
+    # "Last scan" is flat text at the right end of the tab row; Acknowledge All is in the toolbar below it
+    assert app.tab_bar.right_text == "Last scan: —"
+    app.tab_bar.set_right_text("Last scan: 2026-12-22 15:55:00")
+    assert app.tab_bar.right_text.endswith("15:55:00")
     # switching pages shows exactly one
     app.tab_bar.select("Configure", notify=True)
     root.update()
@@ -193,3 +194,18 @@ def test_button_can_carry_its_own_disabled_look(root):
     plain = gw.RoundButton(root, "Go", None, bg="#7c6af7", fg="#fff", font=FONT, state="disabled")
     face = [i for i in plain.find_all() if plain.type(i) == "polygon"][-1]
     assert plain.itemcget(face, "fill") == gw.DISABLED_FACE          # buttons without a custom look keep the grey
+
+
+def test_tab_bar_shows_flat_text_at_the_right_end_level_with_the_tabs(root):
+    tabs = gw.TabBar(root, ["Dashboard", "Live Log"], None, bar_bg="#14111E", inactive_bg="#1A1826", active_bg="#1E1D2B",
+                     border="#2C2B3D", accent="#7C6AEF", fg="#9A9AB0", active_fg="#fff", font=FONT,
+                     right_text="Last scan: —", right_fg="#9A9AB0", right_font=("Segoe UI", 9))
+    tabs._tab_resize(types.SimpleNamespace(width=1000))
+    texts = [i for i in tabs.find_all() if tabs.type(i) == "text"]
+    mine = [i for i in texts if tabs.itemcget(i, "text").startswith("Last scan")]
+    assert len(mine) == 1 and tabs.itemcget(mine[0], "anchor") == "e"
+    tabs.set_right_text("Last scan: 2026-12-22 15:55:00")
+    assert tabs.right_text.endswith("15:55:00")
+    x0, x1 = tabs._tab_spans[0]
+    tabs._tab_click(event(x=990))                      # a click on the text selects nothing
+    assert tabs.selected == "Dashboard"

@@ -272,7 +272,7 @@ class EverydayAIShieldApp:
         tk.Label(header, text="AI Security Monitor Tool", font=FONT_BODY,
                  fg=COLORS["text_muted"], bg=BG_SURFACE).pack(side="left")
 
-        # Right side: [Scan Now] [status], the same height. "Last scan" is in the toolbar of the Dashboard tab.
+        # Right side: [Scan Now] [status], the same height. "Last scan" is at the right end of the tab row below.
         right = tk.Frame(header, bg=BG_SURFACE)
         right.pack(side="right", padx=16)
         fill, border, text = badge_colors("INITIALIZING")
@@ -289,7 +289,8 @@ class EverydayAIShieldApp:
         self.tab_bar = TabBar(self.root, TAB_NAMES, command=self._select_tab, bar_bg=COLORS["bg_tab_bar"],
                               inactive_bg=COLORS["bg_tab_inactive"], active_bg=COLORS["bg_tab_active"],
                               border=COLORS["divider"], accent=COLORS["tab_accent"], fg=COLORS["text_muted"],
-                              active_fg="#ffffff", font=FONT_HEAD)
+                              active_fg="#ffffff", font=FONT_HEAD, right_text="Last scan: —",
+                              right_fg=COLORS["text_muted"], right_font=FONT_LABEL)
         self.tab_bar.pack(side="top", fill="x")
         self.tab_content = tk.Frame(self.root, bg=BG_MAIN)
         self.tab_content.pack(fill="both", expand=True)
@@ -323,12 +324,10 @@ class EverydayAIShieldApp:
         self.tab_bar.select(name)
 
     def _build_dashboard_tab(self):
-        # Toolbar above the alert list: "Last scan" on the left, Acknowledge All (clears every waiting warning) on the right
+        # Toolbar above the alert list: Acknowledge All (clears every waiting warning) on the right.
+        # "Last scan" is the flat text at the right end of the tab row (see TabBar).
         bar = tk.Frame(self.dash_frame, bg=COLORS["bg_toolbar"], padx=16, pady=8)
         bar.pack(side="top", fill="x")
-        self.last_scan_lbl = tk.Label(bar, text="Last scan: —", font=FONT_LABEL, fg=COLORS["text_muted"],
-                                      bg=COLORS["bg_toolbar"])
-        self.last_scan_lbl.pack(side="left")
         self.ack_all_btn = RoundButton(bar, "Acknowledge All", lambda: self._acknowledge_all(),
                                        bg=ACK_ALL["face"], fg=ACK_ALL["fg"], highlight=ACK_ALL["highlight"],
                                        disabled=ACK_ALL["disabled"], font=FONT_LABEL, height=22, padx=12,
@@ -782,9 +781,7 @@ def run(config: dict) -> CheckResult:
         def _update():
             self._render_cards(results)
             self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
-            self.last_scan_lbl.configure(
-                text=f"Last scan: {self.engine.last_scan_time}"
-            )
+            self.tab_bar.set_right_text(f"Last scan: {self.engine.last_scan_time}")
             self._update_tray(status)
 
         self.root.after(0, _update)

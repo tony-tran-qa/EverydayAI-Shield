@@ -3,7 +3,8 @@
 RoundButton - rounded corners, a darker lower edge (so it looks raised, 2-D) and a pressed state: it reads as a button.
 RoundBadge  - the same rounded shape but flat, no edge, no hover, no hand cursor: status text such as WARN or PASS.
               An optional 1px border gives the tinted look (dark fill, coloured border, coloured text).
-TabBar      - tabs drawn on a Canvas: rounded top corners, a purple accent cap on the selected tab.
+TabBar      - tabs drawn on a Canvas: rounded top corners, a purple accent cap on the selected tab, and optional flat text
+              at the right end of the strip (the "Last scan" time).
 AutoScrollbar - a scrollbar that shows only while the list is taller than the window.
 
 shade(), rounded_points(), tab_layout(), tab_at(), needs_scrollbar() and wheel_steps() are pure helpers with no GUI
@@ -263,12 +264,14 @@ class TabBar(tk.Canvas):
     TOP = 6   # px of bar colour above the tabs
 
     def __init__(self, parent, names, command=None, *, bar_bg, inactive_bg, active_bg, border, accent, fg, active_fg,
-                 font, height=38, padx=18, gap=4, left=16, radius=8, accent_h=3):
+                 font, height=38, padx=18, gap=4, left=16, radius=8, accent_h=3, right_text="", right_fg=None,
+                 right_font=None, right_margin=16):
         super().__init__(parent, bg=bar_bg, highlightthickness=0, bd=0, height=height, takefocus=1)
         self._tab_names = list(names)
         self._tab_command = command
         self._tab_sel = self._tab_names[0] if self._tab_names else None
         self._tab_hover = None
+        self._tab_right = [str(right_text), right_fg or fg, right_font or font, right_margin]   # flat text, not clickable
         self._tab_style = dict(bar=bar_bg, inactive=inactive_bg, active=active_bg, border=border, accent=accent, fg=fg,
                                active_fg=active_fg, font=font, radius=radius, accent_h=accent_h, height=height)
         measure = tkfont.Font(root=self, font=font)
@@ -286,6 +289,15 @@ class TabBar(tk.Canvas):
     @property
     def selected(self):
         return self._tab_sel
+
+    @property
+    def right_text(self):
+        return self._tab_right[0]
+
+    def set_right_text(self, text):
+        """Change the flat text at the right end of the strip (no click, no hover)."""
+        self._tab_right[0] = str(text)
+        self._draw()
 
     def select(self, name, notify=False):
         if name not in self._tab_names or name == self._tab_sel:
@@ -315,6 +327,9 @@ class TabBar(tk.Canvas):
                 face = shade(st["inactive"], 1.25) if i == self._tab_hover else st["inactive"]
                 self.create_polygon(rounded_points(x0, top, x1, bottom, r), smooth=True, fill=face, outline=st["border"])
                 self.create_text((x0 + x1) / 2, (top + h) / 2, text=self._tab_names[i], font=st["font"], fill=st["fg"])
+        text, colour, font, margin = self._tab_right
+        if text:     # level with the tab labels, right edge on the same margin as the header buttons
+            self.create_text(max(self._tab_cw, 1) - margin, (top + h) / 2, text=text, font=font, fill=colour, anchor="e")
 
     def _tab_resize(self, e):
         self._tab_cw = max(e.width, self._tab_spans[-1][1] if self._tab_spans else 0)
