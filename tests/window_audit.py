@@ -236,6 +236,10 @@ def _():
     app.engine.results = [r for r in app.engine.results if r.status != "WARN"]
     app.engine.run_now()
     b = app.ack_all_btn; assert b.cget("state") == "disabled" and b.cget("text") == "Ack-All"
+    from gui_theme import ACK_ALL
+    off = ACK_ALL["disabled"]
+    polys = [i for i in b.find_all() if b.type(i) == "polygon"]
+    assert [b.itemcget(i, "fill") for i in polys] == [off["edge"], off["highlight"], off["face"]], "greyed Ack-All must still be raised"
     n = len(messagebox.log); click(b); assert len(messagebox.log) == n
 
 @check("scrolling: wheel and keys act on the Dashboard only while the list overflows")

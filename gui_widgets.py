@@ -199,7 +199,9 @@ class RoundButton(_Shape):
         return self._border
 
     def _rim(self):
-        return self._highlight if (self._enabled() and not self._pressed) else ""
+        if not self._enabled():
+            return (self._off_look or {}).get("highlight", "")     # a greyed button may keep a light top edge, so it still looks raised
+        return self._highlight if not self._pressed else ""
 
     def _set_cursor(self):
         tk.Canvas.configure(self, cursor="hand2" if self._enabled() else "")

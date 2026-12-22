@@ -42,11 +42,12 @@ BADGE = {
     "INITIALIZING": ("#22222E", "#4B4B60", "#9A9AB0"),
 }
 
-# Acknowledge All: solid amber (the colour it had before the redesign) while it has something to clear; the dark tinted
-# amber of the WARN badge, with the amber border, while nothing is waiting
+# Ack-All: solid amber (the colour it had before the redesign) while it has something to clear. While nothing is waiting
+# it stays a raised button, only muted: a dull amber face with the amber border, a light top edge and a darker lower edge,
+# so it never looks like a flat text box.
 ACK_ALL = {
     "face": "#eab308", "fg": "#000000", "highlight": "#f3cf5c",
-    "disabled": {"face": "#2E2518", "fg": "#C59A3C", "edge": "#1d180f", "border": "#B5842B"},
+    "disabled": {"face": "#5E4B1F", "fg": "#EBD18A", "edge": "#3A2E12", "border": "#B5842B", "highlight": "#8F7436"},
 }
 
 SEVERITY = {"LOW": "#5CE096", "MEDIUM": "#F2B949", "HIGH": "#F26D78", "CRITICAL": "#FF4D5E"}

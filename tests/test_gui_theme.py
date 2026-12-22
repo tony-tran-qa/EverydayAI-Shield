@@ -57,3 +57,6 @@ def test_acknowledge_all_keeps_its_amber_and_stays_readable_when_greyed():
     off = look["disabled"]
     assert contrast(off["face"], off["fg"]) >= 3                   # dim, but still legible
     assert off["border"] == theme.BADGE["WARN"][1]                 # the WARN badge's amber border
+    # it must still look like a button: a visible lower edge and top rim against the header colour
+    bg = theme.COLORS["bg_header"]
+    assert contrast(off["edge"], bg) >= 1.2 and contrast(off["highlight"], off["face"]) >= 1.3 and off["highlight"] != off["face"]

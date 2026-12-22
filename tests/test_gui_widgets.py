@@ -184,10 +184,13 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
 
 
 def test_button_can_carry_its_own_disabled_look(root):
-    off = {"face": "#2E2518", "fg": "#C59A3C", "edge": "#1d180f", "border": "#B5842B"}
+    off = {"face": "#2E2518", "fg": "#C59A3C", "edge": "#1d180f", "border": "#B5842B", "highlight": "#8F7436"}
     b = gw.RoundButton(root, "Ack-All", None, bg="#eab308", fg="#000", font=FONT, state="disabled", disabled=off)
-    face = [i for i in b.find_all() if b.type(i) == "polygon"][-1]
+    polys = [i for i in b.find_all() if b.type(i) == "polygon"]
+    face = polys[-1]
     assert b.itemcget(face, "fill") == "#2E2518" and b.itemcget(face, "outline") == "#B5842B"
+    # still raised while greyed: a darker lower edge and a lighter top rim are drawn under the face
+    assert [b.itemcget(i, "fill") for i in polys] == ["#1d180f", "#8F7436", "#2E2518"]
     b.configure(state="normal")
     face = [i for i in b.find_all() if b.type(i) == "polygon"][-1]
     assert b.itemcget(face, "fill") == "#eab308"
