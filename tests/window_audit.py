@@ -70,13 +70,14 @@ class Cap(logging.Handler):
     def emit(self, r): self.lines.append(r.levelname + ": " + r.getMessage())
 cap = Cap()
 logger = logging.getLogger("EverydayAI-Shield"); logger.setLevel(logging.DEBUG); logger.addHandler(cap)
-config = {"scan_interval_seconds": 180, "log_retention_days": 30,
+config = {"scan_interval_seconds": 180, "log_retention_days": 30, "dashboard_view": {"collapsed": []},   # every group open, so the row tests below see every card
           "checks": {"claude_code_permissions": {"enabled": True, "severity": "HIGH", "description": "perms"},
                      "claude_desktop_update": {"enabled": True, "severity": "MEDIUM", "description": "update"}}}
 shield.TrayIcon = FakeTray; shield.CheckRegistry = FakeRegistry; shield.ScanEngine = FakeEngine
 shield.load_config = lambda p: config; shield.setup_logger = lambda *a, **k: logger
 shield.save_config = lambda c, p: saved.append(json.loads(json.dumps(c)))
 shield.History = lambda p: History(os.path.join(tmp, "h.csv"))
+shield.CONFIG_PATH = Path(tmp) / "config.json"      # the Dashboard view saves its folded groups next to this path: never the real one
 started = []
 os.startfile = lambda p: started.append(str(p))
 
@@ -129,9 +130,13 @@ def _():
     assert tk.Canvas.cget(ack, "height") == tk.Canvas.cget(badge, "height") == tk.Canvas.cget(scan, "height")
     assert ack.pack_info()["side"] == "right" and str(badge.pack_info()["padx"]) in ("8", "(8, 8)", "8 8")
     assert "Acknowledge All" not in labels(root) and ack.cget("text").startswith("Ack-All")
-    # the alert list starts right under the tab row: the first thing in the Dashboard page is the scrolling canvas
-    first = app.dash_frame.pack_slaves()[0]
-    assert first.winfo_class() == "Canvas" and not [w for w in app.dash_frame.pack_slaves() if w.winfo_class() == "Frame"]
+    # the Dashboard page: one slim view bar (status filter + count summary), a 1px line, then the scrolling alert list
+    slaves = app.dash_frame.pack_slaves()
+    bar, line = slaves[0], slaves[1]
+    assert bar.winfo_class() == "Frame" and bar.pack_info()["side"] == "top" and bar.pack_info()["fill"] == "x"
+    assert app._dash_dropdown.master is bar and app.dash_summary.master is bar
+    assert line.winfo_class() == "Frame" and line.cget("height") == 1
+    assert slaves.index(app._dash_canvas) > 1 and [w for w in slaves if w.winfo_class() == "Frame"] == [bar, line]
 
 @check("scan result: status badge, last scan, status bar, tray follow the scan")
 def _():
@@ -146,26 +151,181 @@ def _():
 @check("alert rows: one per check, worst first, full width, divider between, no stripe")
 def _():
     kids = app.cards_frame.pack_slaves()
-    assert len(kids) == 22 and len(app.check_cards) == 11
-    order = [list(app.check_cards)[0]]
-    first_texts = [labels(c)[0] for c in kids[0::2]]
-    assert first_texts[0].startswith("Claude Code Permissions") or "Claude Code Permissions" in labels(kids[0])
-    for row in kids[0::2]:
+    cards = list(app.check_cards.values())
+    assert len(app.check_cards) == 11 and len(kids) == 2 * 7 + 2 * 11          # 7 status groups (header + line) and 11 rows (row + line)
+    rows = [k for k in kids if k in cards]
+    assert [k for k in kids if k in cards] == cards                              # drawn in the order they were registered
+    for row in rows:
         p = row.pack_info(); assert p["padx"] == 0 and p["pady"] == 0 and p["fill"] == "x" and len(row.winfo_children()) == 1
-    for line in kids[1::2]: assert line.cget("height") == 1
-    names = [w.cget("text") for r in kids[0::2] for w in walk(r) if w.winfo_class() == "Label" and w.cget("text").replace(" ", "").isalpha() and w.cget("font") == shield.FONT_ROW]
+        assert kids[kids.index(row) + 1].cget("height") == 1                     # a 1px line under every row
+    names = [w.cget("text") for r in rows for w in walk(r) if w.winfo_class() == "Label" and w.cget("text").replace(" ", "").isalpha() and w.cget("font") == shield.FONT_ROW]
     assert names[:4] == ["Claude Code Permissions", "Nmap Health", "Mcp Injection Exposure", "Browser Extension Audit"], names
 
 @check("badges in rows: tinted per status, unknown status falls back to grey")
 def _():
     from gui_theme import badge_colors
-    rows = app.cards_frame.pack_slaves()[0::2]
+    rows = list(app.check_cards.values())
     got = []
     for r in rows:
         badge = [w for w in walk(r) if isinstance(w, shield.RoundBadge)][0]
         got.append((badge.cget("text"), badge.cget("bg"), badge.cget("border")))
     assert got[0][:1] == ("FAIL",) and got[0][1:] == badge_colors("FAIL")[:2]
     assert got[-1] == ("WEIRD", badge_colors("UNKNOWN")[0], badge_colors("UNKNOWN")[1]), got[-1]
+
+# ---- Dashboard view: groups by status, status filter, folded groups (dashboard_view.py)
+import dashboard_view as dview
+def headers():
+    """(status, arrow, count text) of every group header now drawn, in order."""
+    out = []
+    for k in app.cards_frame.pack_slaves():
+        if k in app.check_cards.values() or k.winfo_class() != "Frame" or k.cget("height") == 1: continue
+        badge = [w for w in k.winfo_children() if isinstance(w, shield.RoundBadge)]
+        if badge:
+            lab = [w.cget("text") for w in k.winfo_children() if w.winfo_class() == "Label"]
+            out.append((badge[0].cget("text"), lab[0], lab[1], k))
+    return out
+def reset_view(collapsed=()):
+    app._dash_collapsed = list(collapsed); app._dash_filter.set("Show All"); app._dash_filter_last = "Show All"
+    app._render_cards(app.engine.last_results)
+local_file = Path(tmp) / "config.local.json"
+
+@check("Dashboard view: one header per status group, worst first, with the count; the filter starts on Show All")
+def _():
+    reset_view()
+    assert [(s, a, c) for s, a, c, _ in headers()] == [("FAIL", "▾", "1 check"), ("ERROR", "▾", "1 check"), ("WARN-RISK", "▾", "1 check"), ("WARN", "▾", "2 checks"),
+                                                       ("PASS", "▾", "4 checks"), ("SKIP", "▾", "1 check"), ("WEIRD", "▾", "1 check")]
+    assert app._dash_filter.get() == "Show All"
+    assert app.dash_summary.cget("text") == "11 checks: 1 FAIL, 1 ERROR, 1 WARN-RISK, 2 WARN, 4 PASS, 1 SKIP, 1 WEIRD"
+    for _s, _a, _c, h in headers():
+        assert h.cget("bg") == shield.COLORS["bg_toolbar"] and h.pack_info()["fill"] == "x"
+
+@check("Dashboard view: inside a group the highest severity comes first")
+def _():
+    reset_view()
+    ids = list(app.check_cards)
+    assert ids.index("env_secrets_exposure") < ids.index("mcp_package_integrity") < ids.index("clipboard_exfil") < ids.index("ollama_exposure")   # PASS: CRITICAL, HIGH, then LOW by name
+
+@check("Dashboard view: a folded group keeps its header and count but draws no rows; the arrow points right")
+def _():
+    reset_view(["PASS", "SKIP"])
+    assert [(s, a) for s, a, _c, _h in headers() if s in ("PASS", "SKIP")] == [("PASS", "▸"), ("SKIP", "▸")]
+    assert not {"ollama_exposure", "clipboard_exfil", "env_secrets_exposure", "mcp_package_integrity", "startup_items"} & set(app.check_cards)
+    assert len(app.check_cards) == 6 and "4 checks" in [c for s, _a, c, _h in headers() if s == "PASS"]
+    assert app.dash_summary.cget("text").startswith("11 checks")            # the summary still counts everything
+    assert "11 checks" in app.status_bar_lbl.cget("text")
+
+@check("Dashboard view: clicking a header opens or folds the group, keeps the other groups, logs it and saves it beside config.json")
+def _():
+    reset_view(["PASS", "SKIP"]); local_file.unlink(missing_ok=True); n = len(cap.lines)
+    h = [h for s, _a, _c, h in headers() if s == "PASS"][0]
+    fire(h, "<Button-1>")
+    assert "ollama_exposure" in app.check_cards and app._dash_collapsed == ["SKIP"]
+    assert any(l == "INFO: Dashboard view: folded groups ['PASS', 'SKIP'] -> ['SKIP']" for l in cap.lines[n:]), cap.lines[n:]
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"dashboard_view": {"collapsed": ["SKIP"]}}
+    assert not (Path(tmp) / "config.json").exists()                           # the tracked file is never written for this
+    h = [h for s, _a, _c, h in headers() if s == "PASS"][0]
+    fire(h, "<Button-1>")
+    assert "ollama_exposure" not in app.check_cards and app._dash_collapsed == ["SKIP", "PASS"]
+    assert json.loads(local_file.read_text(encoding="utf-8"))["dashboard_view"]["collapsed"] == ["SKIP", "PASS"]
+
+@check("Dashboard view: the keyboard folds a group too (Enter and Space on the focused header)")
+def _():
+    reset_view(["PASS"])
+    h = [h for s, _a, _c, h in headers() if s == "SKIP"][0]
+    assert h.cget("takefocus") == 1
+    fire(h, "<Return>"); assert app._dash_collapsed == ["PASS", "SKIP"]
+    h = [h for s, _a, _c, h in headers() if s == "SKIP"][0]
+    fire(h, "<space>"); assert app._dash_collapsed == ["PASS"]
+
+@check("Dashboard view: header hit area is the whole row (badge, arrow, count) and shows a hand cursor")
+def _():
+    reset_view(["PASS"])
+    _s, _a, _c, h = [x for x in headers() if x[0] == "PASS"][0]
+    for w in [h] + h.winfo_children():
+        assert w.bindings.get("<Button-1>") is not None and w.cget("cursor") == "hand2", type(w).__name__
+
+@check("Dashboard view: a failing save of the folded groups is logged and does not stop the redraw")
+def _():
+    reset_view(["PASS"]); local_file.write_text("{broken", encoding="utf-8"); n = len(cap.lines)
+    h = [h for s, _a, _c, h in headers() if s == "PASS"][0]
+    fire(h, "<Button-1>")
+    assert "ollama_exposure" in app.check_cards
+    assert any(l.startswith("WARNING: Dashboard view: the folded groups were not saved") for l in cap.lines[n:])
+    assert local_file.read_text(encoding="utf-8") == "{broken"                 # an unreadable local file is left as it is
+    local_file.unlink()
+
+@check("Dashboard view: the drop-down lists Show All, Needs attention and every status with its count; the chosen one is ticked")
+def _():
+    reset_view(); m = app._dash_menu
+    labels_ = [e.get("label") for e in m.entries if e["type"] != "separator"]
+    assert labels_ == ["Show All (11)", "Needs attention (6)", "FAIL (1)", "ERROR (1)", "WARN-RISK (1)", "WARN (2)", "PASS (4)", "SKIP (1)", "WEIRD (1)"], labels_
+    assert [e["type"] for e in m.entries].count("separator") == 1 and m.entries[2]["type"] == "separator"
+    assert all(e["variable"] is app._dash_filter for e in m.entries if e["type"] == "radiobutton")
+    assert app._dash_dropdown.cget("text") == "Show All" and app._dash_dropdown.master.master is app.dash_frame
+    app._dash_dropdown.open(); assert m.posted and m.grabs == 1               # a click opens the menu under the drop-down
+
+@check("Dashboard view: choosing one status shows only that group, open, with no fold arrow; the choice is logged and not saved")
+def _():
+    reset_view(["PASS", "SKIP"]); local_file.unlink(missing_ok=True); n = len(cap.lines)
+    entry = [i for i, e in enumerate(app._dash_menu.entries) if e.get("label") == "PASS (4)"][0]
+    app._dash_menu.invoke(entry)
+    assert app._dash_filter.get() == "PASS" and app._dash_dropdown.cget("text") == "PASS"
+    assert [(s, a) for s, a, _c, _h in headers()] == [("PASS", " ")]
+    assert set(app.check_cards) == {"ollama_exposure", "clipboard_exfil", "env_secrets_exposure", "mcp_package_integrity"}
+    assert [l for l in cap.lines[n:] if "filter" in l] == ["INFO: Dashboard view: filter Show All -> PASS"]
+    assert not local_file.exists() and app._dash_collapsed == ["PASS", "SKIP"]      # nothing saved, the fold choice is untouched
+    h = [x[3] for x in headers()][0]
+    assert h.bindings.get("<Button-1>") is None                                  # not foldable while one status is chosen
+    app._dash_menu.invoke(0)
+    assert app._dash_filter.get() == "Show All" and len(headers()) == 7 and "ollama_exposure" not in app.check_cards
+
+@check("Dashboard view: Needs attention leaves out PASS and SKIP; Show All brings them back as folded headers")
+def _():
+    reset_view(["PASS", "SKIP"])
+    app._dash_menu.invoke(1)
+    assert [s for s, _a, _c, _h in headers()] == ["FAIL", "ERROR", "WARN-RISK", "WARN", "WEIRD"]
+    assert "ollama_exposure" not in app.check_cards and "nmap_health" in app.check_cards
+    app._dash_menu.invoke(0)
+    assert [s for s, _a, _c, _h in headers()][-3:] == ["PASS", "SKIP", "WEIRD"]
+
+@check("Dashboard view: a status with no checks shows a plain line; so does an empty scan")
+def _():
+    reset_view()
+    app._dash_filter.set("FAIL"); app._render_cards([R("only", "PASS", "LOW", "ok")])
+    assert "No checks with status FAIL." in labels(app.cards_frame) and not app.check_cards
+    app._dash_filter.set("Needs attention"); app._render_cards([R("only", "PASS", "LOW", "ok")])
+    assert "Nothing needs attention." in labels(app.cards_frame)
+    app._dash_filter.set("Show All"); app._render_cards([])
+    assert "No scan results yet." in labels(app.cards_frame) and app.dash_summary.cget("text") == "No results yet"
+    app._dash_menu.entries[0]["label"] == "Show All (0)"
+    reset_view()
+
+@check("Dashboard view: a filter whose status is gone falls back to Show All on the next redraw")
+def _():
+    reset_view()
+    app._dash_filter.set("WEIRD"); app._render_cards(app.engine.last_results); assert [s for s, *_ in headers()] == ["WEIRD"]
+    app._render_cards([R("only", "PASS", "LOW", "ok")])
+    assert app._dash_filter.get() == "Show All" and [s for s, *_ in headers()] == ["PASS"]
+    reset_view()
+
+@check("Dashboard view: the filter and folded groups do not change Ack-All, the status badge or the tray")
+def _():
+    reset_view(["PASS", "SKIP"]); before = (app.status_badge.cget("text"), app.ack_all_btn.cget("text"))
+    app._dash_menu.invoke([i for i, e in enumerate(app._dash_menu.entries) if e.get("label") == "PASS (4)"][0])
+    assert app.ack_all_btn.cget("text") == before[1] and app.ack_all_btn.cget("text").startswith("Ack-All (")    # the waiting WARN is not on screen, still counted
+    assert app.status_badge.cget("text") == before[0]
+    reset_view()
+
+@check("Dashboard view: the drop-down keeps one width for every choice, and folding keeps the scroll position")
+def _():
+    reset_view()
+    w = app._dash_dropdown._min_w
+    for v in dview.filter_values(dview.group(app.engine.last_results)):
+        app._dash_filter.set(v); assert app._dash_dropdown._min_w == w
+    reset_view(["PASS"])
+    app._dash_canvas._view = (0.25, 0.75); h = [h for s, _a, _c, h in headers() if s == "PASS"][0]
+    fire(h, "<Button-1>"); assert app._dash_canvas.moved == 0.25
+    reset_view()
 
 @check("tabs: clicking each tab shows exactly that page; keys Left/Right; hover")
 def _():
@@ -262,7 +422,7 @@ def _():
 @check("scrolling: wheel and keys act on the Dashboard only while the list overflows")
 def _():
     from tkinter import Misc
-    canvas = [w for w in walk(app.dash_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton) and not isinstance(w, shield.RoundBadge)][0]
+    canvas = app._dash_canvas
     canvas._view = (0.0, 1.0); canvas.scrolled = []
     fake_full.ALL_BINDINGS["<MouseWheel>"](ev(delta=-120)); assert canvas.scrolled == []          # everything fits: nothing to scroll
     canvas._view = (0.0, 0.5)
@@ -276,7 +436,7 @@ def _():
 
 @check("scrolling: on the Configure tab the same wheel and keys scroll the Configure list, not the Dashboard's, and not out of the interval box")
 def _():
-    dash = [w for w in walk(app.dash_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton) and not isinstance(w, shield.RoundBadge)][0]
+    dash = app._dash_canvas
     conf = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton)][0]
     spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]
     app._select_tab("Configure")

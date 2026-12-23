@@ -1,6 +1,7 @@
 """The dashboard column must grow and shrink with the window (no fixed-width black gap)."""
 
 import importlib.util
+import logging
 import types
 from pathlib import Path
 
@@ -39,8 +40,10 @@ def _canvas_and_window(frame):
 def test_dashboard_column_follows_window_width(shield, root):
     frame = tk.Frame(root)
     frame.pack(fill="both", expand=True)
-    fake_self = types.SimpleNamespace(dash_frame=frame, root=root, _active_tab="Dashboard")
-    fake_self._scroll_router = types.MethodType(shield.EverydayAIShieldApp._scroll_router, fake_self)
+    fake_self = types.SimpleNamespace(dash_frame=frame, root=root, _active_tab="Dashboard", config={},
+                                      logger=logging.getLogger("test-dashboard-resize"))
+    for name in ("_scroll_router", "_build_view_bar", "_rebuild_filter_menu", "_on_dash_filter"):
+        setattr(fake_self, name, types.MethodType(getattr(shield.EverydayAIShieldApp, name), fake_self))
     shield.EverydayAIShieldApp._build_dashboard_tab(fake_self)
     canvas, item = _canvas_and_window(frame)
     for width in (700, 1400):

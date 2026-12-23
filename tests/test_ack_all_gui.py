@@ -1,5 +1,6 @@
 """Dashboard: 'Show details' sits in the header row next to the check name, and the Acknowledge all button follows the count."""
 import importlib.util
+import logging
 import types
 from pathlib import Path
 
@@ -37,9 +38,10 @@ def fake_app(shield, root, modules=None, history=None):
         root=root, run_scan_now=lambda: None, _acknowledge_all=lambda: None,
         cards_frame=tk.Frame(root), check_cards={},
         engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks=modules or {}), history=history),
-        dash_frame=tk.Frame(root))
+        dash_frame=tk.Frame(root), config={}, logger=logging.getLogger("test-ack-all-gui"))
     cls = shield.EverydayAIShieldApp
-    for name in ("_render_acknowledge", "_render_history", "_update_ack_all", "_scroll_router"):
+    for name in ("_render_acknowledge", "_render_history", "_update_ack_all", "_scroll_router", "_build_view_bar",
+                 "_rebuild_filter_menu", "_on_dash_filter"):
         setattr(app, name, types.MethodType(getattr(cls, name), app))
     cls._build_header(app)          # Ack-All lives in the header since d62b623, so the real header is built too
     cls._build_dashboard_tab(app)

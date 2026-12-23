@@ -32,9 +32,10 @@ import ack_all
 import version
 import restart
 import on_demand_setting
+import dashboard_view
 import about
 import build_info
-from gui_widgets import RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade
+from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
 
@@ -371,11 +372,13 @@ class EverydayAIShieldApp:
         self.tab_bar.select(name)
 
     def _build_dashboard_tab(self):
-        # No toolbar here any more: Ack-All is in the header next to the status badge, and "Last scan" is the flat text
-        # at the right end of the tab row (see TabBar), so the alert list starts right under the tabs.
+        # Ack-All is in the header next to the status badge and "Last scan" is the flat text at the right end of the tab row (see
+        # TabBar). The one slim bar here holds the view controls: the status filter on the left, the count summary on the right.
+        self._build_view_bar()
         # Scrollable canvas for the alert rows. The slim scrollbar appears only while the rows are taller than the window,
         # so with everything visible the rows use the full width.
         canvas = tk.Canvas(self.dash_frame, bg=BG_MAIN, highlightthickness=0, yscrollincrement=30)
+        self._dash_canvas = canvas
         scrollbar = AutoScrollbar(self.dash_frame, orient="vertical", command=canvas.yview,
                                   style=style_scrollbar(ttk.Style()))
         self.cards_frame = tk.Frame(canvas, bg=BG_MAIN)
@@ -395,6 +398,59 @@ class EverydayAIShieldApp:
         self._scroll_router().register("Dashboard", canvas)
 
         self.check_cards = {}  # check_id -> dict of card widgets
+
+    def _build_view_bar(self):
+        """Status filter (drop-down) and the count summary, in a slim bar above the alert list."""
+        self._dash_filter = tk.StringVar(value=dashboard_view.FILTER_ALL)   # not saved: every start shows everything
+        self._dash_filter_last = dashboard_view.FILTER_ALL
+        self._dash_collapsed = dashboard_view.read_collapsed(self.config)
+        self._dash_groups = []
+        bar = tk.Frame(self.dash_frame, bg=COLORS["bg_toolbar"], padx=16, pady=6)
+        bar.pack(side="top", fill="x")
+        tk.Label(bar, text="Show:", font=FONT_LABEL, fg=COLORS["text_muted"], bg=COLORS["bg_toolbar"]).pack(side="left")
+        self._dash_menu = tk.Menu(self.root, tearoff=0, bg=COLORS["bg_input"], fg=COLORS["text_primary"],
+                                  activebackground=COLORS["bg_select"], activeforeground=COLORS["text_primary"],
+                                  selectcolor=COLORS["text_primary"], bd=0, font=FONT_LABEL)
+        self._dash_dropdown = Dropdown(bar, self._dash_filter, self._dash_menu, dashboard_view.filter_values([]),
+                                       bg=COLORS["bg_input"], fg=COLORS["text_primary"], font=FONT_LABEL,
+                                       border=COLORS["input_border"], height=HEADER_CONTROL_H)
+        self._dash_dropdown.pack(side="left", padx=(8, 0))
+        self.dash_summary = tk.Label(bar, text=dashboard_view.summary([]), font=FONT_LABEL, fg=COLORS["text_muted"],
+                                     bg=COLORS["bg_toolbar"])
+        self.dash_summary.pack(side="right")
+        tk.Frame(self.dash_frame, bg=COLORS["divider"], height=1).pack(side="top", fill="x")
+        self._rebuild_filter_menu([])
+
+    def _rebuild_filter_menu(self, groups):
+        """The menu lists Show All, Needs attention, then every status with its count; the chosen one is ticked."""
+        menu = self._dash_menu
+        menu.delete(0, "end")
+        labels = dashboard_view.filter_labels(groups)
+        for n, value in enumerate(dashboard_view.filter_values(groups)):
+            if n == 2:
+                menu.add_separator()
+            menu.add_radiobutton(label=labels[value], variable=self._dash_filter, value=value,
+                                 command=self._on_dash_filter)
+
+    def _on_dash_filter(self):
+        new = self._dash_filter.get()
+        if new != self._dash_filter_last:
+            self.logger.info(f"Dashboard view: filter {self._dash_filter_last} -> {new}")
+            self._dash_filter_last = new
+        self._render_cards(self.engine.last_results)
+
+    def _toggle_group(self, status):
+        """Fold or open one status group; the choice is saved (settings survive a restart)."""
+        before = self._dash_collapsed
+        self._dash_collapsed = dashboard_view.normalize_collapsed(dashboard_view.toggled(before, status))
+        self.logger.info(f"Dashboard view: folded groups {before} -> {self._dash_collapsed}")
+        saved, why = dashboard_view.save_collapsed_local(CONFIG_PATH, self._dash_collapsed)
+        if not saved:
+            self.logger.warning(f"Dashboard view: the folded groups were not saved ({why})")
+        top = self._dash_canvas.yview()[0]
+        self._render_cards(self.engine.last_results)
+        self.root.update_idletasks()
+        self._dash_canvas.yview_moveto(top)
 
     def _build_log_tab(self):
         controls = tk.Frame(self.log_frame, bg=BG_MAIN, pady=6)
@@ -625,17 +681,54 @@ def run(config: dict) -> CheckResult:
             widget.destroy()
         self.check_cards.clear()
 
-        # Group by status
-        for r in sorted(results, key=lambda x: (
-            {"FAIL": 0, "ERROR": 1, "WARN-RISK": 2, "WARN": 3, "PASS": 4, "SKIP": 5}.get(x.status, 6)
-        )):
-            self._render_card(r)
+        # Group by status (worst first), filtered by the drop-down; PASS and SKIP are folded by default (dashboard_view.py)
+        groups = dashboard_view.group(results)
+        self._dash_groups = groups
+        selected = dashboard_view.valid_filter(self._dash_filter.get(), groups)
+        if selected != self._dash_filter.get():
+            self._dash_filter.set(selected)
+            self._dash_filter_last = selected
+        self._rebuild_filter_menu(groups)
+        self.dash_summary.configure(text=dashboard_view.summary(groups))
+        shown = dashboard_view.visible(groups, selected, self._dash_collapsed)
+        if not shown:
+            tk.Label(self.cards_frame, text=dashboard_view.empty_text(selected), font=FONT_BODY, fg=COLORS["text_muted"],
+                     bg=BG_MAIN, anchor="w", padx=16, pady=16).pack(fill="x")
+        for g, expanded in shown:
+            self._render_group_header(g, expanded, foldable=selected in (dashboard_view.FILTER_ALL, dashboard_view.FILTER_ATTENTION))
+            if expanded:
+                for r in g.items:
+                    self._render_card(r)
 
         self.status_bar_lbl.configure(
             text=f"{version.display()} | {len(results)} checks | "
                  f"Last: {self.engine.last_scan_time or '—'}"
         )
         self._update_ack_all(results)
+
+    def _render_group_header(self, group, expanded, foldable=True):
+        """One line per status group: fold arrow, the status badge and how many checks it holds. Click, Enter or Space folds it."""
+        bg = COLORS["bg_toolbar"]
+        row = tk.Frame(self.cards_frame, bg=bg, padx=16, pady=5, highlightthickness=1, highlightbackground=bg,
+                       highlightcolor=ACCENT)
+        row.pack(fill="x")
+        arrow = tk.Label(row, text=("▾" if expanded else "▸") if foldable else " ", font=FONT_LABEL, fg=COLORS["text_muted"],
+                         bg=bg, width=2)
+        arrow.pack(side="left")
+        fill, border, text = badge_colors(group.status)
+        badge = RoundBadge(row, group.status, bg=fill, fg=text, border=border, font=FONT_BADGE, height=22, padx=10, min_width=56)
+        badge.pack(side="left")
+        word = "check" if group.count == 1 else "checks"
+        count = tk.Label(row, text=f"{group.count} {word}", font=FONT_LABEL, fg=COLORS["text_muted"], bg=bg)
+        count.pack(side="left", padx=(10, 0))
+        if foldable:
+            for w in (row, arrow, badge, count):
+                w.configure(cursor="hand2")
+                w.bind("<Button-1>", lambda e, s=group.status: self._toggle_group(s))
+            row.configure(takefocus=1)
+            for key in ("<Return>", "<space>"):
+                row.bind(key, lambda e, s=group.status: self._toggle_group(s))
+        tk.Frame(self.cards_frame, bg=COLORS["divider"], height=1).pack(fill="x")
 
     def _render_card(self, result: CheckResult):
         """One alert row: full width, no outer gap, a 1px divider under it, no coloured stripe."""

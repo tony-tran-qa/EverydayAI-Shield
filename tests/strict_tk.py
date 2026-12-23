@@ -48,7 +48,13 @@ VALID = {
     "Tk": _COMMON | {"menu", "screen", "use", "class"},
     "Toplevel": _COMMON | {"menu", "screen", "use", "class", "colormap", "container", "visual"},
     "Scrollbar": {"class", "command", "cursor", "orient", "style", "takefocus"},
+    "Menu": {"activebackground", "activeborderwidth", "activeforeground", "background", "bd", "bg", "borderwidth", "cursor",
+             "disabledforeground", "fg", "font", "foreground", "postcommand", "relief", "selectcolor", "takefocus", "tearoff",
+             "tearoffcommand", "title", "type"},
 }
+MENU_ENTRY = {"accelerator", "activebackground", "activeforeground", "background", "bitmap", "columnbreak", "command", "compound",
+              "font", "foreground", "hidemargin", "image", "indicatoron", "label", "selectcolor", "selectimage", "state", "underline",
+              "value", "variable", "onvalue", "offvalue", "menu"}
 POLY = {"fill", "outline", "smooth", "width", "tags", "state", "joinstyle", "splinesteps", "dash", "stipple"}
 TEXTI = {"text", "font", "fill", "anchor", "justify", "tags", "width", "angle", "state"}
 LINEI = {"fill", "width", "tags", "arrow", "dash", "state", "capstyle", "joinstyle", "smooth"}
@@ -309,13 +315,51 @@ class Scrollbar(Misc):
 class Var:
     def __init__(self, master=None, value=None, name=None): self._v = value
     def get(self): return self._v
-    def set(self, v): self._v = v
+    def set(self, v):
+        self._v = v
+        for fn in list(getattr(self, "_traces", [])): fn(self._name_for_trace(), "", "write")
+    def _name_for_trace(self): return "PY_VAR%d" % id(self)
+    def trace_add(self, mode, fn):
+        if mode not in ("write", "read", "unset", "array", ("write",)): raise TclError('bad operation "%s"' % (mode,))
+        self.__dict__.setdefault("_traces", []).append(fn); return "trace#%d" % next(_ids)
 class BooleanVar(Var):
     def __init__(self, master=None, value=False, name=None): self._v = bool(value)
 class IntVar(Var):
     def __init__(self, master=None, value=0, name=None): self._v = int(value)
     def get(self): return int(self._v)
 class StringVar(Var): pass
+
+class Menu(Misc):
+    """tk.Menu: option check like real Tk, a list of entries, post/unpost recorded (nothing is shown)."""
+    kind = "Menu"
+    def __init__(self, master=None, cnf=None, **kw):
+        self.entries, self.posted, self.grabs = [], [], 0
+        super().__init__(master, cnf, **kw)
+    def _entry(self, kind, kw):
+        self._tcl(); bad = set(kw) - MENU_ENTRY
+        if bad: raise TclError('unknown option "-%s" for a menu entry' % sorted(bad)[0])
+        for k in ("activebackground", "activeforeground", "background", "foreground", "selectcolor"):
+            if kw.get(k): check_color(k, kw[k])
+        if kind != "separator" and "label" not in kw: raise TclError("a %s entry needs a -label" % kind)
+        if kind == "radiobutton" and ("variable" not in kw or "value" not in kw): raise TclError("a radiobutton entry needs -variable and -value")
+        self.entries.append({"type": kind, **kw})
+    def add_command(self, **kw): self._entry("command", kw)
+    def add_radiobutton(self, **kw): self._entry("radiobutton", kw)
+    def add_separator(self, **kw): self._entry("separator", kw)
+    def delete(self, first, last=None):
+        self._tcl()
+        if first == 0 and last == "end": self.entries.clear()
+        elif last is None and isinstance(first, int): del self.entries[first]
+        else: raise TclError("unsupported delete range in the stand-in")
+    def index(self, i): return len(self.entries) - 1 if i == "end" else int(i)
+    def entrycget(self, i, key): return self.entries[i].get(key, "")
+    def invoke(self, i):
+        e = self.entries[i]
+        if e["type"] == "radiobutton": e["variable"].set(e["value"])
+        c = e.get("command")
+        return c() if c else None
+    def tk_popup(self, x, y, entry=""): self._tcl(); self.posted.append((x, y))
+    def grab_release(self): self._tcl(); self.grabs += 1
 
 class Style:
     layouts, configs, maps, theme = {}, {}, {}, "default"
@@ -340,7 +384,7 @@ class FontObj:
 
 def install():
     tkmod = types.ModuleType("tkinter")
-    for c in (Tk, Toplevel, Frame, Label, Button, Checkbutton, Spinbox, Canvas, Text, BooleanVar, IntVar, StringVar, Misc, TclError):
+    for c in (Tk, Toplevel, Frame, Label, Button, Checkbutton, Spinbox, Canvas, Text, Menu, BooleanVar, IntVar, StringVar, Misc, TclError):
         setattr(tkmod, c.__name__, c)
     tkmod.END = "end"
     fontmod = types.ModuleType("tkinter.font"); fontmod.Font = FontObj
