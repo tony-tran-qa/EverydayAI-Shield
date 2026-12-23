@@ -114,3 +114,52 @@ def test_an_expiry_that_cannot_be_read_does_not_mean_never(log, monkeypatch):
     row = {**log.rows()[0], "expires": "soon"}
     monkeypatch.setattr(log, "rows", lambda: [row])
     assert not log.allows("App", "send")
+
+
+# ---- limited approvals (numbered, with an end)
+
+def limited(tmp_path):
+    return ap.ApprovalLog(tmp_path / "lim", clock=lambda: datetime(2026, 3, 10, 9, 0).astimezone())
+
+
+def test_numbers_go_up_and_ignore_other_rows(tmp_path):
+    log = limited(tmp_path)
+    log.record("P", "x", "approved", scope="s")
+    assert [log.give("w", ["push"], "s", 1)["id"] for _ in range(2)] == ["A-0001", "A-0002"]
+    log.take_back("A-0001", "stop")
+    assert log.give("w", ["push"], "s", 1)["id"] == "A-0003" and log.problem() == ""
+    assert ap.next_id([{"id": "A-0999"}, {"id": "A-10000"}, {"id": "xA-99999"}, {}]) == "A-10001"
+
+
+def test_a_limited_row_never_grants_anything_to_a_program(tmp_path):
+    log = limited(tmp_path)
+    log.give("w", ["push"], "s", 1, app="P")
+    assert not log.allows("P", "work") and not log.allows("P", "push")
+
+
+def test_give_checks_its_input(tmp_path):
+    log = limited(tmp_path)
+    good = {"words": "w", "covers": ["push"], "scope": "s", "hours": 1}
+    for bad in ({"words": " "}, {"scope": ""}, {"covers": []}, {"hours": 0}, {"hours": 24.1}, {"uses": -1}, {"decision": "revoked"}):
+        with pytest.raises(ValueError):
+            log.give(**{**good, **bad})
+    assert log.rows() == []
+    row = log.give(**{**good, "hours": 24, "covers": ["send", "push", "send"]})
+    assert row["covers"] == ["push", "send"] and row["expires"][:16] == "2026-03-11T09:00" and row["strength"] == "reported" and row["lasts"] == "limited"
+    with pytest.raises(ValueError):
+        log.take_back("A-0009")
+
+
+def test_a_damaged_log_takes_no_new_number(tmp_path):
+    log = limited(tmp_path)
+    log.give("w", ["push"], "s", 1)
+    log.path.write_text(log.path.read_text(encoding="utf-8").replace("push", "send"), encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        log.give("w", ["push"], "s", 1)
+    assert not list(log.folder.glob("*.lock"))
+
+
+def test_listing_shows_the_number_and_what_it_covers(tmp_path):
+    log = limited(tmp_path)
+    log.give("w", ["push"], "s", 1)
+    assert "A-0001" in ap.listing(log) and "covers: push" in ap.listing(log)

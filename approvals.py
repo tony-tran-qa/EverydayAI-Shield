@@ -10,6 +10,9 @@ anywhere and never deleted by a program.
     log.record("EverydayAI-Shield", "example_action", "approved", scope="...", conditions="...")
     if log.allows("EverydayAI-Shield", "example_action"): ...
 
+A row with lasts="limited" has a number (A-0001), names the kinds of action it covers, and ends at a set time. It is evidence for a report
+(ai_evidence). It never grants anything to a program either: `allows` reads standing rows only.
+
 A row with lasts="session" documents a permission given for one work session. It is kept as a record and never grants anything to a program.
 
     python approvals.py            list the rows and check the chain
@@ -18,9 +21,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import logchain
@@ -30,6 +34,8 @@ DECISIONS = ("approved", "denied", "revoked")
 LASTS = ("standing", "session")
 TEXT_LIMIT = 1000
 LOCK_WAIT, LOCK_STALE = 3.0, 30.0
+MAX_HOURS = 24                      # a limited approval never lasts longer; give a new one
+_ID = re.compile(r"A-(\d{4,})")
 
 
 def default_folder(env=None) -> Path:
@@ -86,16 +92,49 @@ class ApprovalLog:
             raise ValueError("app, action and scope are required")
         if expires:
             datetime.fromisoformat(expires)
+        return self._add(lambda _rows, now: {
+            "ts": now.isoformat(timespec="seconds"), "app": app, "action": action, "decision": decision, "lasts": lasts, "scope": scope[:TEXT_LIMIT],
+            "conditions": conditions[:TEXT_LIMIT], "expires": expires, "asked": asked[:TEXT_LIMIT], "source": source[:TEXT_LIMIT]})
+
+    def give(self, words, covers, scope, hours, *, uses=0, app="AI assistant", decision="approved") -> dict:
+        """Write down what the owner said about one piece of work: his own words, the kinds of action covered, and when it ends.
+
+        The one who was allowed to act writes this row, so its strength is "reported": weaker than an answer a program saw itself.
+        `uses` limits how many actions it covers; 0 means as many as the time allows."""
+        if not (str(words).strip() and str(scope).strip()) or not covers:
+            raise ValueError("the owner's words, the scope and what it covers are required")
+        if decision not in ("approved", "denied"):
+            raise ValueError("decision must be approved or denied")
+        if not 0 < hours <= MAX_HOURS:
+            raise ValueError(f"hours must be more than 0 and at most {MAX_HOURS}")
+        if uses < 0:
+            raise ValueError("uses cannot be negative")
+        return self._add(lambda rows, now: {
+            "ts": now.isoformat(timespec="seconds"), "id": next_id(rows), "app": app, "action": "work", "decision": decision, "lasts": "limited",
+            "strength": "reported", "covers": sorted(set(covers)), "scope": scope[:TEXT_LIMIT], "words": words[:TEXT_LIMIT],
+            "expires": (now + timedelta(hours=hours)).isoformat(timespec="seconds"), "uses": int(uses)})
+
+    def take_back(self, approval_id, words="") -> dict:
+        """The owner ends a limited approval. What it covered before this moment stays covered."""
+        def row(rows, now):
+            given = next((r for r in rows if r.get("id") == approval_id), None)
+            if given is None:
+                raise ValueError(f"there is no approval {approval_id}")
+            return {"ts": now.isoformat(timespec="seconds"), "id": approval_id, "app": given.get("app"), "action": given.get("action"), "decision": "revoked",
+                    "lasts": "limited", "scope": given.get("scope"), "words": words[:TEXT_LIMIT]}
+        return self._add(row)
+
+    def _add(self, build) -> dict:
+        """Add the row that build(rows, now) returns. Raises RuntimeError when the log is damaged: nothing is written then."""
         self.folder.mkdir(parents=True, exist_ok=True)
         lock = self._lock()
         try:
             problem = self.problem()
             if problem:
                 raise RuntimeError(f"not recorded: {problem}")
-            chains = logchain.chains_of(self.rows())
-            row = {"ts": self._clock().isoformat(timespec="seconds"), "app": app, "action": action, "decision": decision, "lasts": lasts,
-                   "scope": scope[:TEXT_LIMIT], "conditions": conditions[:TEXT_LIMIT], "expires": expires, "asked": asked[:TEXT_LIMIT],
-                   "source": source[:TEXT_LIMIT]}
+            rows = self.rows()
+            chains = logchain.chains_of(rows)
+            row = build(rows, self._clock())
             row["chain"] = logchain.chain_value(chains[-1] if chains else "", row)
             with open(self.path, "a", encoding="utf-8", newline="\n") as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -127,8 +166,13 @@ class ApprovalLog:
                 time.sleep(0.05)
 
 
+def next_id(rows) -> str:
+    return f"A-{max((int(m[1]) for r in rows if (m := _ID.fullmatch(str(r.get('id'))))), default=0) + 1:04}"
+
+
 def listing(log) -> str:
-    lines = [f"{r.get('ts')}  {str(r.get('decision')).upper():8}  {r.get('app')}  {r.get('action')}  [{r.get('lasts')}]\n    scope: {r.get('scope')}"
+    lines = [f"{r.get('ts')}  {str(r.get('decision')).upper():8}  {r.get('app')}  {r.get('id') or r.get('action')}  [{r.get('lasts')}]\n    scope: {r.get('scope')}"
+             + (f"\n    covers: {', '.join(r['covers'])}" if r.get("covers") else "")
              + (f"\n    conditions: {r['conditions']}" if r.get("conditions") else "") + (f"\n    expires: {r['expires']}" if r.get("expires") else "")
              for r in log.rows()]
     return "\n".join([*lines, f"{len(lines)} row(s). " + (f"PROBLEM: {log.problem()}" if log.problem() else "Log intact.")])

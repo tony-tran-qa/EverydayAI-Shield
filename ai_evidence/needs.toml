@@ -1,0 +1,43 @@
+# Which kinds of action need the owner's approval. A command is matched in lower case, line by line where a pattern starts with ^.
+# "start" stands for the beginning of a command: a new line, or after ; & | ( { .   unless: when this matches too, the action does not count.
+
+[[need]]
+id = "push"
+title = "Publish to a remote repository"
+any = ['{start}git\s+(?:-\S+(?:\s+[^\s-]\S*)?\s+)*push\b', '{start}gh\s+(?:pr|release|repo)\s+(?:create|merge|edit|delete)\b']
+
+[[need]]
+id = "delete"
+title = "Delete a whole folder"
+any = ['\bremove-item\b[^\n;|]*\s-r(?:ecurse)?\b', '{start}rm\s+-\w*r', '{start}(?:rd|rmdir)\s+/s', '{start}del\s+[^\n]*/s', '\bshutil\.rmtree\(', '\bclear-recyclebin\b']
+unless = ['\$(\w+)\s*=\s*"?\$env:te?mp\b[^\n]*[\s\S]*\bremove-item\b[^\n;|]*\$\1\b', '\bremove-item\b[^\n;|]*\$env:te?mp\b']
+
+[[need]]
+id = "install"
+title = "Install or upgrade software"
+any = ['{start}(?:\S*python\S*\s+-m\s+)?(?:pip3?|uv\s+pip|pipx)\s+install\b', '{start}(?:npm|pnpm|yarn)\s+(?:install|i|add|update)\b', '{start}(?:winget|choco|scoop)\s+(?:install|upgrade)\b', '\binstall-(?:module|package)\b', '{start}msiexec\b']
+
+[[need]]
+id = "settings"
+title = "Change settings of an AI tool, Windows or Git"
+any = ['(?:set-content|add-content|out-file|writealltext|os\.replace|write_text|write_bytes)[\s\S]*\.claude\W[\s\S]{0,40}settings', '\.claude\W[\s\S]{0,40}settings[\s\S]*(?:set-content|add-content|out-file|writealltext|os\.replace|write_text|write_bytes)', '{start}setx\s', '{start}reg\s+(?:add|delete|import)\b', '\b(?:set|new|remove)-itemproperty\b[^\n]*\bhk(?:lm|cu|cr|u)\b', '{start}git\s+config\s+--(?:global|system)\b']
+
+[[need]]
+id = "service"
+title = "Start, stop or change a service, a scheduled task or a program"
+any = ['\b(?:new|set|start|stop|restart|remove)-service\b', '\b(?:register|unregister|enable|disable|set)-scheduledtask\b', '{start}schtasks\s+/(?:create|delete|change)\b', '{start}sc(?:\.exe)?\s+(?:create|config|delete|stop|start)\b', '{start}(?:stop-process|taskkill)\b', '\b(?:restart|stop)-computer\b']
+
+[[need]]
+id = "send"
+title = "Send data out"
+any = ['\binvoke-(?:webrequest|restmethod)\b[^\n]*\s-(?:body|infile|form)\b', '\binvoke-(?:webrequest|restmethod)\b[^\n]*\s-method\s+["\x27]?(?:post|put|patch|delete)', '{start}curl(?:\.exe)?\s[^\n]*\s(?:-d|--data\S*|-f|--form|-t|--upload-file)\s', '{start}(?:scp|sftp|ftp)\s']
+
+[[need]]
+id = "admin"
+title = "Run with administrator rights"
+any = ['-verb\s+["\x27]?runas\b', '{start}(?:sudo|gsudo|runas)\s']
+
+[[need]]
+id = "records"
+title = "Read the owner's activity log"
+any = ['\bai-activity-(?:\*|\d|\?)', '{start}(?:&\s*)?\S*python\S*\s+(?:-\w\s+)*-m\s+ai_evidence(?:\s|$)']

@@ -12,7 +12,7 @@ import pytest
 import approvals
 import logchain
 from ai_evidence import __main__ as cli
-from ai_evidence import activity, inventory, model, origin, report, trend, trust
+from ai_evidence import activity, give, inventory, linking, model, origin, report, trend, trust
 from ai_evidence.model import NOT_SHOWN, PARTLY, SHOWN, Period, Project
 
 HOME = "C:\\Work\\Demo-Project"
@@ -202,12 +202,12 @@ def record(log, action="look", decision="approved", when=None, **more):
 
 
 def test_no_approvals_and_damaged_approvals(log):
-    assert trust.approvals_answer(log, PERIOD, 5, NOW).result == NOT_SHOWN
+    assert trust.approvals_answer(log, PERIOD, linking.Collector(), NOW).result == NOT_SHOWN
     record(log)
-    good = trust.approvals_answer(log, PERIOD, 5, NOW)
-    assert good.result == PARTLY and good.facts == [("AI log records in this project with a linked approval", "0 of 5")]
+    good = trust.approvals_answer(log, PERIOD, linking.Collector(), NOW)
+    assert good.result == PARTLY and "No action in these records needed" in good.summary and good.facts[0] == ("Actions that needed an approval", 0)
     log.path.write_text(log.path.read_text(encoding="utf-8").replace("approved", "denied"), encoding="utf-8")
-    bad = trust.approvals_answer(log, PERIOD, 5, NOW)
+    bad = trust.approvals_answer(log, PERIOD, linking.Collector(), NOW)
     assert bad.result == NOT_SHOWN and "cannot be relied on" in bad.summary and not bad.tables
 
 
@@ -246,7 +246,7 @@ def test_odd_approval_rows():
 
 def test_reasons_given_with_an_approval_stay_out(log):
     record(log, asked="PRIVATE QUESTION", source="PRIVATE SOURCE")
-    assert "PRIVATE" not in text_of(trust.approvals_answer(log, PERIOD, 1, NOW))
+    assert "PRIVATE" not in text_of(trust.approvals_answer(log, PERIOD, linking.Collector(), NOW))
 
 
 # ---- question 7
@@ -511,9 +511,9 @@ def test_build_puts_the_four_answers_together(tmp_path, pc, log):
     record(log)
     answers, prints, measures, days = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
     assert [a.number for a in answers] == [1, 2, 3, 7] and [a.result for a in answers] == [NOT_SHOWN, SHOWN, PARTLY, PARTLY]
-    assert dict(answers[2].facts) == {"AI log records in this project with a linked approval": "0 of 1"} and len(prints) == 1
+    assert dict(answers[2].facts)["Actions that needed an approval"] == 0 and len(prints) == 1
     assert days == {"2026-03-10": {"ai": 1, "chained": 2, "unchained": 0}}
-    assert measures == {"explained": 100.0, "linked": 0.0, "chained": 100.0, "silent": 0, "missing": 2}
+    assert measures == {"explained": 100.0, "linked": None, "chained": 100.0, "silent": 0, "missing": 2}
 
 
 def test_build_compares_commits_with_the_records(tmp_path, pc, log):
@@ -687,9 +687,9 @@ def test_share():
 
 
 def test_measure():
-    days = {"a": {"ai": 6, "started": 1, "program": 2, "unexplained": 1, "chained": 1, "unchained": 3}, "b": {}}
-    assert trend.measure(days, 3, 1, 2) == {"explained": 90.0, "linked": 50.0, "chained": 25.0, "silent": 1, "missing": 2}
-    assert trend.measure({}, 0, 0, 0) == {"explained": None, "linked": None, "chained": None, "silent": 0, "missing": 0}
+    days = {"a": {"ai": 6, "started": 1, "program": 2, "unexplained": 1, "chained": 1, "unchained": 3, "needed": 2, "approved": 1}, "b": {}}
+    assert trend.measure(days, 1, 2) == {"explained": 90.0, "linked": 50.0, "chained": 25.0, "silent": 1, "missing": 2}
+    assert trend.measure({}, 0, 0) == {"explained": None, "linked": None, "chained": None, "silent": 0, "missing": 0}
 
 
 M1 = {"explained": 50.0, "linked": 0.0, "chained": None, "silent": 1, "missing": 0}
@@ -724,9 +724,9 @@ def test_trend_tables():
     first = trend.tables([], M1, {}, "2026-03-12 09:00")
     assert len(first) == 1 and first[0]["columns"][1] == "Last report" and first[0]["rows"][0][1:] == ("none yet", "50%") and first[0]["rows"][2][2] == "nothing to measure"
     old = {"made": "2026-03-11 09:00-05:00", "measures": M1, "days": {"2026-03-10": {"ai": 9}, "2026-03-01": {"ai": 3, "unexplained": 1}, "x": 5}}
-    now = trend.tables([old], M2, {"2026-03-10": {"ai": 1, "started": 2, "program": 3, "unexplained": 2, "chained": 1, "unchained": 1}}, "2026-03-12 09:00")
+    now = trend.tables([old], M2, {"2026-03-10": {"ai": 1, "started": 2, "program": 3, "unexplained": 2, "chained": 1, "unchained": 1, "needed": 4, "approved": 1}}, "2026-03-12 09:00")
     assert now[0]["columns"][1] == "Last report (2026-03-11 09:00)" and [r[1:] for r in now[0]["rows"]][0::3] == [("50%", "99.5%"), ("1", "1")] and now[0]["rows"][4][1:] == ("0", "0")
-    assert now[1]["rows"] == [("2026-03-01", 3, 0, 0, 1, "75%", "nothing to measure"), ("2026-03-10", 1, 2, 3, 2, "75%", "50%")]
+    assert now[1]["rows"] == [("2026-03-01", 3, 0, 0, 1, "75%", "nothing to measure", "nothing to measure"), ("2026-03-10", 1, 2, 3, 2, "75%", "50%", "25%")]
     many = {f"2026-01-{d:02}": {"ai": 1} for d in range(1, 32)} | {"2026-02-01": {"ai": 1}}
     rows = trend.tables([], M1, many, "x")[1]["rows"]
     assert len(rows) == 31 and rows[0][0] == "2026-01-02" and rows[-1][0] == "2026-02-01"
@@ -745,3 +745,157 @@ def test_trend_on_the_page(project):
     html = report.page(project, PERIOD, sample(), "now", shown)
     assert ">Trend</h2>" in html and all(x in html for x in ("&lt;b&gt;", "&lt;i&gt;", "&lt;u&gt;", "&lt;s&gt;")) and "<u>" not in html and "<b>" not in html and "<s>" not in html
     assert "Trend" not in report.page(project, PERIOD, sample(), "now") and report.data(project, PERIOD, [], [], "now", shown)["trend"] == shown
+
+
+# ---- which actions need an approval
+
+NEEDS = linking.load_needs()
+
+
+@pytest.mark.parametrize("command, kinds", [
+    ("git push origin main", ["push"]), ("cd x\n  git push", ["push"]), ("git -C C:\\x push", ["push"]), ("cd x; git push", ["push"]), ("gh pr create -t x", ["push"]),
+    ("git pull", []), ("git commit -m 'then git push'", []), ("echo pushing", []), ("git stash push2", []),
+    ("Remove-Item C:\\Work\\x -Recurse -Force", ["delete"]), ("Remove-Item a.txt", []), ("rm -rf build", ["delete"]), ("rm a.txt", []), ("rmdir /s x", ["delete"]), ("shutil.rmtree(p)", ["delete"]),
+    ('$t="$env:TEMP\\clone"\ngit clone x $t\nRemove-Item -LiteralPath $t -Recurse -Force', []), ("Remove-Item $env:TEMP\\x -Recurse", []), ('$t="C:\\Work"\nRemove-Item $t -Recurse', ["delete"]),
+    ('$t="$env:TEMP\\a"; $u="C:\\Work"\nRemove-Item $u -Recurse', ["delete"]),
+    ("pip install x", ["install"]), ("C:\\Python314\\python.exe -m pip install --upgrade x", ["install"]), ("npm i x", ["install"]), ("npm run build", []), ("winget install x", ["install"]), ("pip list", []),
+    ("Set-Content $env:USERPROFILE\\.claude\\settings.json $x", ["settings"]), ('p=home/".claude"/"settings.json"\nos.replace(t,p)', ["settings"]), ("Get-Content .claude\\settings.json", []),
+    ("Set-ItemProperty HKCU:\\X -Name a", ["settings"]), ("git config --global a b", ["settings"]), ("git config user.name", []), ("setx A 1", ["settings"]),
+    ("Stop-Service x", ["service"]), ("Register-ScheduledTask x", ["service"]), ("Get-Service x", []), ("Stop-Process -Id 4", ["service"]), ("schtasks /create /tn x", ["service"]),
+    ("Invoke-RestMethod https://h -Method Post -Body $b", ["send"]), ("Invoke-RestMethod https://h -Headers $h", []), ("curl -X POST h -d @f ", ["send"]), ("curl https://h", []),
+    ("Start-Process x -Verb RunAs", ["admin"]), ("python -m ai_evidence C:\\x", ["records"]), ("& C:\\P\\python.exe -B -m ai_evidence $r", ["records"]), ("python -m ai_evidence.give --words x", []),
+    ('glob("ai-activity-*.jsonl")', ["records"]), ("dir ai-activity", []), ("git push; pip install x", ["push", "install"])])
+def test_what_needs_an_approval(command, kinds):
+    assert linking.needs_of(command, NEEDS) == kinds
+
+
+def test_tags():
+    assert linking.tags_of("# approval A-0007\ngit push") == ["A-0007"] and linking.tags_of("git push  #approval A-0007, A-0012") == ["A-0007", "A-0012"]
+    for wrong in ("approval A-0007", "# approval A-7", "# A-0007", "# approval\nA-0007"):
+        assert linking.tags_of(wrong) == []
+
+
+def at(minute, hour=12):
+    return datetime(2026, 3, 10, hour, minute).astimezone()
+
+
+def act(minute=0, needs=("push",), tags=("A-0001",), hour=12):
+    return linking.Action(at(minute, hour), "s", list(needs), list(tags), "2026-03-10")
+
+
+def ok(**more):
+    return {"id": "A-0001", "ts": at(0).isoformat(), "expires": at(30).isoformat(), "lasts": "limited", "decision": "approved", "strength": "reported", "covers": ["push"], "uses": 0, **more}
+
+
+@pytest.mark.parametrize("row_, action, state", [
+    (ok(), act(0), ""), (ok(), act(30), ""), (ok(), act(31), "expired"), (ok(), act(59, hour=11), "given after the action"),
+    (ok(decision="denied"), act(1), "the answer was no"), (ok(covers=["delete"]), act(1), "does not cover this"), (ok(covers=None), act(1), "does not cover this"),
+    (ok(), act(1, tags=()), "no approval number"), (ok(), act(1, tags=("A-0009",)), "unknown number"), (ok(expires="x"), act(1), "expired"), (ok(ts="x"), act(1), "given after the action"),
+    (ok(), act(1, needs=("push", "delete")), "does not cover this"), (ok(covers=["push", "delete"]), act(1, needs=("push", "delete")), ""),
+    (ok(lasts="standing"), act(1), "unknown number"), (ok(), act(1, tags=("A-0001", "A-0009")), "")])
+def test_one_action_against_one_approval(row_, action, state):
+    linking.resolve([action], [row_])
+    assert action.state == state and action.strength == ("" if state else "reported")
+
+
+def test_uses_count_in_time_order():
+    late, early, third = act(9), act(2), act(20)
+    linking.resolve([third, late, early], [ok(uses=2)])
+    assert [a.state for a in (early, late, third)] == ["", "", "used up"]
+
+
+def test_a_failed_match_uses_nothing_up():
+    other, right = act(1, needs=("delete",)), act(2)
+    linking.resolve([other, right], [ok(uses=1)])
+    assert other.state == "does not cover this" and right.state == ""
+
+
+def test_taken_back():
+    rows = [ok(), {"id": "A-0001", "ts": at(10).isoformat(), "lasts": "limited", "decision": "revoked"}]
+    before, after = act(9), act(10)
+    linking.resolve([before, after], rows)
+    assert before.state == "" and after.state == "taken back"
+    rows[1]["ts"], again = "bad", act(1)
+    linking.resolve([again], rows)
+    assert again.state == "taken back"
+
+
+def test_strength_is_that_of_the_weakest():
+    rows = [ok(strength="confirmed"), ok(id="A-0002", covers=["delete"], strength="seen"), ok(id="A-0003", covers=["send"], strength="odd")]
+    one, two, three = act(1), act(1, ("push", "delete"), ("A-0001", "A-0002")), act(1, ("push", "send"), ("A-0001", "A-0003"))
+    linking.resolve([one, two, three], rows)
+    assert [a.strength for a in (one, two, three)] == ["confirmed", "seen", "reported"]
+
+
+def test_one_action_logged_three_times_counts_once(tmp_path, project):
+    push = f"cd {HOME}\n# approval A-0001\ngit push"
+    rows = [row(push, source=s, ts=datetime(2026, 3, 10, 12, 0, sec).astimezone().isoformat()) for s, sec in (("proc", 0), ("ps7", 9), ("sysmon", 19), ("proc", 30))]
+    write_day(tmp_path, D1, rows + [row(push + " ", source="reported"), row("git push"), row(HOME + "\ngit push", actor="unknown", pid=9), row(HOME)])
+    actions = activity.tally(tmp_path, project, PERIOD).work.actions
+    assert len(actions) == 2 and actions[0].tags == ["A-0001"] and actions[0].needs == ["push"] and actions[0].day == "2026-03-10"
+
+
+def test_whole_way_from_the_owners_words_to_the_report(tmp_path, pc, log):
+    log._clock = lambda: at(0)
+    given = log.give("PRIVATE WORDS", ["push"], "Demo, main", 1)
+    assert given["id"] == "A-0001"
+    commands = [f"cd {HOME}\n# approval A-0001\ngit push", f"cd {HOME}\ngit push origin x", f"cd {HOME}\n# approval A-0001\npip install SECRETNAME"]
+    write_day(tmp_path / "act", D1, [dict(row(c), ts=at(5 + i).isoformat()) for i, c in enumerate(commands)])
+    answers, _p, measures, days = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
+    a = answers[2]
+    assert a.result == PARTLY and a.summary == "1 of 3 action(s) that needed an approval have a valid one on record."
+    assert dict(a.facts) == {"Actions that needed an approval": 3, "Of these, with a valid approval": 1, "Confirmed / seen / reported": "0 / 0 / 1"}
+    assert a.tables[0]["rows"] == [("Publish to a remote repository", 2, 1), ("Install or upgrade software", 1, 0)]
+    assert sorted(a.tables[1]["rows"]) == [("does not cover this", 1), ("no approval number", 1)]
+    assert a.tables[2]["rows"] == [("2026-03-10", "AI assistant", "A-0001", "approved", f"until {at(0, 13):%Y-%m-%d %H:%M}", "Demo, main")]
+    assert "PRIVATE" not in text_of(a) and "SECRET" not in text_of(a)
+    assert measures["linked"] == 33.3 and days["2026-03-10"]["needed"] == 3 and days["2026-03-10"]["approved"] == 1
+
+
+def results(log, *actions):
+    work = linking.Collector()
+    work.actions = list(actions)
+    return trust.approvals_answer(log, PERIOD, work, NOW)
+
+
+def test_results_of_question_three(log):
+    log._clock = lambda: at(0)
+    log.give("yes", ["push"], "s", 1)
+    assert results(log, act(1, tags=())).result == NOT_SHOWN
+    assert [t["title"] for t in results(approvals.ApprovalLog(log.folder / "none"), act(1)).tables] == ["What needed an approval", "Why the others are not linked"]
+    all_reported = results(log, act(1))
+    assert all_reported.result == PARTLY and [t["title"] for t in all_reported.tables] == ["What needed an approval", "Decisions"]
+    seen = [{**r, "strength": "seen"} for r in log.rows()]
+    log.rows, log.problem = lambda: seen, lambda: ""
+    assert results(log, act(1)).result == SHOWN and results(log, act(1), act(2, tags=())).result == PARTLY
+
+
+def test_a_damaged_approvals_log_links_nothing(log):
+    log._clock = lambda: at(0)
+    log.give("yes", ["push"], "s", 1)
+    log.path.write_text(log.path.read_text(encoding="utf-8").replace("yes", "yes!"), encoding="utf-8")
+    a = results(log, act(1))
+    assert a.result == NOT_SHOWN and dict(a.facts)["Of these, with a valid approval"] == 0 and "cannot be relied on" in a.summary
+
+
+def test_limited_rows_in_the_list(log):
+    log._clock = lambda: datetime(2026, 3, 1, 9).astimezone()
+    log.give("old", ["push"], "s", 1)
+    log._clock = lambda: at(0)
+    log.give("new", ["push"], "s", 1)
+    log.take_back("A-0002", "stop")
+    rows = trust.approval_rows([*log.rows(), {**log.rows()[1], "expires": ""}], PERIOD, NOW)
+    assert [(r[2], r[3], r[4]) for r in rows] == [("A-0002", "approved", "no end time"), ("A-0002", "revoked", "taken back"), ("A-0002", "approved", f"until {at(0, 13):%Y-%m-%d %H:%M}")]
+
+
+def test_give_command(log, capsys):
+    assert give.main(["--words", "ok push", "--covers", "push", "delete", "--scope", "x", "--hours", "1.5", "--uses", "2"], log) == 0
+    said = capsys.readouterr().out
+    assert said.startswith("A-0001 approved, covers delete, push, until 2026-03-11T10:30:00")
+    assert log.rows()[0]["words"] == "ok push" and log.rows()[0]["uses"] == 2 and log.rows()[0]["strength"] == "reported"
+    assert give.main(["--words", "no", "--covers", "push", "--scope", "x", "--denied"], log) == 0 and log.rows()[1]["decision"] == "denied"
+    assert give.main(["--take-back", "A-0001"], log) == 0 and "A-0001 revoked" in capsys.readouterr().out
+    assert give.main(["--take-back", "A-0099"], log) == 2 and give.main(["--words", "x", "--scope", "x"], log) == 2
+    assert "Nothing was written" in capsys.readouterr().out and len(log.rows()) == 3
+    with pytest.raises(SystemExit):
+        give.main(["--words", "x", "--covers", "everything", "--scope", "x"], log)

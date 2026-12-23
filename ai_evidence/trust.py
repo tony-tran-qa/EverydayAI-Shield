@@ -1,11 +1,13 @@
 """Question 3 (who approved it?) and question 7 (can the records be trusted, and how far back do they go?)."""
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 import logchain
 
+from . import linking
 from .activity import day_files, file_day
 from .model import NOT_SHOWN, PARTLY, SHOWN, Answer, day_list
 
@@ -29,7 +31,9 @@ def approval_rows(rows, period, now) -> list:
             continue
         key, standing = (r.get("app"), r.get("action")), r.get("lasts") == "standing"
         ends = _local(r.get("expires"))
-        if not standing:
+        if r.get("lasts") == "limited":
+            state = "taken back" if r.get("decision") == "revoked" else f"until {ends:%Y-%m-%d %H:%M}" if ends else "no end time"
+        elif not standing:
             state = "one session only"
         elif key in newest:
             state = "replaced"
@@ -39,24 +43,40 @@ def approval_rows(rows, period, now) -> list:
             state = "standing"
         if standing:
             newest.add(key)
-        if state in ("replaced", "expired", "one session only") and when.date() not in period:
+        if (not standing or state in ("replaced", "expired")) and when.date() not in period:
             continue                                     # it was over before the period, or its end cannot be placed in it
-        out.append((when.date().isoformat(), str(r.get("app")), str(r.get("action")), str(r.get("decision")), state, str(r.get("scope"))))
+        out.append((when.date().isoformat(), str(r.get("app")), str(r.get("id") or r.get("action")), str(r.get("decision")), state, str(r.get("scope"))))
     return out
 
 
-def approvals_answer(log, period, ai_records, now) -> Answer:
-    limits = ["An approval covers a program and a kind of action. No log links it to one single command yet, so this cannot say who approved a particular action.",
+def approvals_answer(log, period, work, now) -> Answer:
+    """`work` holds the actions that needed an approval; this fills in which of them had one."""
+    limits = ["Which actions need an approval is decided by fixed rules on the command text (needs.toml). Reading files and running tests need none.",
+              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield.",
               "Yes or no answers given inside an AI tool's own window are kept by that tool, not here."]
-    problem = log.problem()
+    problem, actions, titles = log.problem(), work.actions, {i: t for i, t, *_rest in work.needs}
+    linking.resolve(actions, [] if problem else log.rows())
+    linked = [a for a in actions if not a.state]
+    facts = [("Actions that needed an approval", len(actions)), ("Of these, with a valid approval", len(linked)),
+             ("Confirmed / seen / reported", " / ".join(str(sum(a.strength == s for a in linked)) for s in linking.STRENGTHS))]
+    tables = []
+    if actions:
+        kinds = Counter(k for a in actions for k in a.needs)
+        good = Counter(k for a in linked for k in a.needs)
+        tables.append({"title": "What needed an approval", "columns": ["Kind", "Actions", "With a valid approval"], "rows": [(titles[k], n, good[k]) for k, n in kinds.most_common()]})
+    reasons = Counter(a.state for a in actions if a.state)
+    if reasons:
+        tables.append({"title": "Why the others are not linked", "columns": ["Reason", "Actions"], "rows": reasons.most_common()})
     if problem:
-        return Answer(3, Q3, NOT_SHOWN, f"The approvals cannot be relied on: {problem}.", limits=limits)
+        return Answer(3, Q3, NOT_SHOWN, f"The approvals cannot be relied on: {problem}.", facts, tables, limits)
     rows = approval_rows(log.rows(), period, now)
-    if not rows:
-        return Answer(3, Q3, NOT_SHOWN, "No approval is on record for this period.", limits=limits)
-    return Answer(3, Q3, PARTLY, f"{len(rows)} decision(s) by the owner are on record, but they are not linked to single actions.",
-                  [("AI log records in this project with a linked approval", f"0 of {ai_records}")],
-                  [{"title": "Decisions", "columns": ["Date", "Program", "Action", "Decision", "State", "Scope"], "rows": rows}], limits)
+    if rows:
+        tables.append({"title": "Decisions", "columns": ["Date", "Program", "Action", "Decision", "State", "Scope"], "rows": rows})
+    if not actions:
+        return Answer(3, Q3, PARTLY if rows else NOT_SHOWN, "No action in these records needed an approval by the rules used here.", facts, tables, limits)
+    strong = all(a.strength != "reported" for a in linked)
+    return Answer(3, Q3, NOT_SHOWN if not linked else SHOWN if len(linked) == len(actions) and strong else PARTLY,
+                  f"{len(linked)} of {len(actions)} action(s) that needed an approval have a valid one on record.", facts, tables, limits)
 
 
 def trust_answer(folder, log, period, today) -> tuple:

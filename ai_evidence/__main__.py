@@ -38,8 +38,12 @@ def build(project, period, *, folder, gate, log, inventory, now, names=None) -> 
     silent = activity.silent_days(counted, activity.commit_days(project.folder), {date.fromisoformat(d) for d in extra["days"]})
     days = {d: {**counted.days.get(d, {}), "chained": extra["days"].get(d, (0, 0))[0], "unchained": extra["days"].get(d, (0, 0))[1]}
             for d in sorted({*counted.days, *extra["days"]})}
-    return [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period), silent),
-            trust.approvals_answer(log, period, counted.in_project, now), trusted], extra["prints"], trend.measure(days, 0, len(silent), extra["missing"]), days
+    answers = [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period), silent),
+            trust.approvals_answer(log, period, counted.work, now), trusted]
+    for action in counted.work.actions:
+        day = days[action.day]
+        day["needed"], day["approved"] = day.get("needed", 0) + 1, day.get("approved", 0) + (not action.state)
+    return answers, extra["prints"], trend.measure(days, len(silent), extra["missing"]), days
 
 
 def parse(argv, today) -> tuple:

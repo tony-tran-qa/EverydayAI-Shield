@@ -13,8 +13,8 @@ import logchain
 from . import VERSION
 
 FILE_NAME = "history.jsonl"
-DAY_FIELDS = ("ai", "started", "program", "unexplained", "chained", "unchained")
-MEASURES = (("explained", "Records in this project whose origin is known"), ("linked", "AI records with a linked approval"),
+DAY_FIELDS = ("ai", "started", "program", "unexplained", "chained", "unchained", "needed", "approved")
+MEASURES = (("explained", "Records in this project whose origin is known"), ("linked", "Actions that needed an approval and have one"),
             ("chained", "Records covered by the tamper check"), ("silent", "Days with commits but no AI record"), ("missing", "Days without records since the first one"))
 SHOWN_DAYS = 31
 
@@ -26,11 +26,11 @@ def share(part, whole):
     return 100.0 if part == whole else min(round(100 * part / whole, 1), 99.9)
 
 
-def measure(days: dict, linked: int, silent: int, missing: int) -> dict:
+def measure(days: dict, silent: int, missing: int) -> dict:
     """The five measures from {day: {DAY_FIELDS: count}}."""
     total = {k: sum(d.get(k, 0) for d in days.values()) for k in DAY_FIELDS}
     known = total["ai"] + total["started"] + total["program"]
-    return {"explained": share(known, known + total["unexplained"]), "linked": share(linked, total["ai"]),
+    return {"explained": share(known, known + total["unexplained"]), "linked": share(total["approved"], total["needed"]),
             "chained": share(total["chained"], total["chained"] + total["unchained"]), "silent": silent, "missing": missing}
 
 
@@ -85,8 +85,8 @@ def tables(earlier, measures, days, made) -> list:
     out = [{"title": "What to improve, then and now", "columns": ["Measure", head, "Now"], "rows": rows}]
     seen = list(all_days(earlier, days).items())[-SHOWN_DAYS:]
     if seen:
-        out.append({"title": "Day by day", "columns": ["Day", "By AI", "Started by AI", "Other programs", "Unexplained", "Origin known", "Tamper check"],
-                    "rows": [(day, *(d.get(k, 0) for k in DAY_FIELDS[:4]), *(_text(k, measure({day: d}, 0, 0, 0)[k]) for k in ("explained", "chained"))) for day, d in seen]})
+        out.append({"title": "Day by day", "columns": ["Day", "By AI", "Started by AI", "Other programs", "Unexplained", "Origin known", "Tamper check", "Approved"],
+                    "rows": [(day, *(d.get(k, 0) for k in DAY_FIELDS[:4]), *(_text(k, measure({day: d}, 0, 0)[k]) for k in ("explained", "chained", "linked"))) for day, d in seen]})
     return out
 
 

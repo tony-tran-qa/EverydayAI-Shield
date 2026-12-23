@@ -23,6 +23,16 @@ Questions 4 (what left the PC), 5 (what AI may touch), 6 (libraries AI added) an
 **Results.** *Shown*: every source was there and readable. *Partly shown*: something is missing, and the answer says what. *Not shown*: there is no usable record.
 No result says that anything complies with a law or standard.
 
+**Approvals.** Only some actions need one: publishing, deleting a folder, installing, changing settings, services and tasks, sending data out, administrator rights, and reading
+the owner's activity log. The rules are in `needs.toml`. When the owner says yes in a chat, the AI tool writes it down and gets a number:
+
+    python -m ai_evidence.give --words "Push without asking for 90 minutes" --covers push --scope "MyProject, branch main" --hours 1.5
+    python -m ai_evidence.give --take-back A-0007 --words "stop"
+
+It then puts the number in each command it covers, as a comment: `# approval A-0007`. The report links the two when the approval says yes, covers that kind of action, had started,
+had not ended and was not used up. An approval lasts 24 hours at most. These rows are evidence only: they never let a program do anything.
+A row written this way is *reported*, the weakest kind, because the one who acts also wrote it.
+
 **Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
 Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:
 
@@ -31,7 +41,7 @@ Programs it knows (Shield, the Handler) are counted under their own name. The re
 The name is kept in `names.json` in the report folder and shown as "named by the owner". The report never makes up a name by itself.
 
 **Trend.** Each run adds one line to `history.jsonl` in the report folder (about 100 to 150 bytes per day of the period). The page shows five measures, then and now, and the last 31 days:
-records whose origin is known, AI records with a linked approval, records covered by the tamper check, days with commits but no AI record, and days without records.
+records whose origin is known, actions that needed an approval and have one, records covered by the tamper check, days with commits but no AI record, and days without records.
 It compares with the newest report from an earlier day. Days whose log was deleted since stay in the trend. The lines are chained, so an edited history shows.
 
 **How a record is tied to the project.** Its command or parent must name the project folder in full, or the folder's name as a whole word (names under 6 letters need the full path).
@@ -45,6 +55,7 @@ questions behind an approval. The scope written in an approval is shown. Read th
 |---|---|
 | `model.py` | Answer, period, and how a text is matched to the project |
 | `origin.py` | Who started a record that names no actor, and the taught names |
+| `linking.py`, `needs.toml`, `give.py` | What needs an approval, the match with the approvals log, and the command that writes one down |
 | `trend.py` | The history file and the trend |
 | `inventory.py`, `activity.py`, `trust.py` | Questions 1, 2, and 3 and 7 |
 | `report.py`, `page.css` | The page (no script, nothing loaded from the internet) and the JSON file |
