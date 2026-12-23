@@ -1,0 +1,7 @@
+# Known dependency vulnerabilities that CI's pip-audit step is told to skip, and why that is safe.
+# One entry per line:   <ID>[, <ID>...] | <review by YYYY-MM-DD> | <reason: why it does not affect this app, and what ends the exception>
+# audit_ignore.py turns the entries that have not expired into pip-audit --ignore-vuln arguments. After the review-by date the entry is
+# no longer passed (pip-audit fails again) and tests/test_audit_ignore.py fails, so an exception cannot be forgotten. To renew one,
+# re-check the advisory and change the date; to end one, delete the line.
+
+CVE-2026-137940, GHSA-rr9w-vmjp-9cg9 | 2027-01-31 | Pillow ImageMath integer divide/modulo of INT32_MIN by -1 crashes the process (denial of service, medium). Fixed in Pillow 13.1.0, which is not on PyPI yet (latest is 13.0.0; Pillow's next quarterly release is 2027-01-02), so there is nothing to upgrade to. Shield uses Pillow only to draw its own tray and window icon (Image, ImageDraw, ImageTk); it never calls ImageMath and never decodes images from outside. Ends when 13.1.0 is released: raise Pillow>=13.1.0 in requirements.txt and delete this line.

@@ -35,7 +35,11 @@ jobs:
         run: ruff check --select E9,F63,F7,F82 .
 
       - name: Dependency vulnerability audit
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # Exceptions live in pip-audit-ignore.txt (reason + review-by date); audit_ignore.py passes only the unexpired ones.
+        run: |
+          $ignore = @(python audit_ignore.py)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip-audit -r requirements.txt --progress-spinner off @ignore
 
       - name: Run tests
         run: pytest tests/ -v --tb=short
