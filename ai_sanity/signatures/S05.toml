@@ -1,6 +1,6 @@
 id = "S05"
 title = "Security tooling tampered with (Defender, event logs, Sysmon)"
-version = 1
+version = 2
 status = "active"
 severity = "high"
 confidence = "medium"
@@ -8,8 +8,8 @@ rule_type = "pattern"
 inputs = ["ps7", "ps5", "proc", "sysmon"]
 needs = ["command"]
 source = "Standard defence-evasion behaviour; the first move of an intruder is blinding the logs this tool reads (design draft section 5)"
-logic = "Defender preferences switched off or given exclusions, event logs cleared, Sysmon or the event-log service stopped, deleted or unloaded."
-false_positives = "The owner's own Sysmon install or removal attempts (the Sysmon config is applied by the owner). Allowlist by command hash."
+logic = "A command that RUNS (the program or cmdlet is at command position, see the {CMD} macro in rules.py; a command that only mentions it is not a hit): Defender preferences switched off or given exclusions, event logs cleared, Sysmon or the event-log service stopped, deleted or unloaded."
+false_positives = "The owner's own Sysmon install or removal attempts (the Sysmon config is applied by the owner). Allowlist by command hash. Calibration 2026-12-22: before {CMD}, an assistant command that only quoted `sysmon -u` inside a script was a high finding."
 evasion = "Registry or group-policy changes that do the same thing without these commands; tampering from a process that is not logged."
 
 [references]
@@ -17,14 +17,15 @@ owasp_mcp = ["MCP08"]
 owasp_asi = ["ASI02"]
 
 [params]
+match_on = "both"                       # new lines only survive in the raw text; {CMD} needs them to see a statement that starts a line
 any = [
-  'set-mppreference[^|;]*-disable\w+\s+(\$true|1)',
-  'add-mppreference[^|;]*-exclusion(path|process|extension)',
-  '\bwevtutil(\.exe)?\s+(cl|clear-log)\b',
-  '\bclear-eventlog\b',
-  '\b(sc\.exe|sc|set-content)\s+(stop|delete)\s+(sysmon\w*|windefend|wdnissvc|eventlog)\b',
-  '\bfltmc(\.exe)?\s+unload\s+sysmon',
-  '\bsysmon(64)?(\.exe)?\s+-u\b',
+  '{CMD}set-mppreference[^|;]*-disable\w+\s+(\$true|1)',
+  '{CMD}add-mppreference[^|;]*-exclusion(path|process|extension)',
+  '{CMD}wevtutil(\.exe)?\s+(cl|clear-log)\b',
+  '{CMD}clear-eventlog\b',
+  '{CMD}(sc\.exe|sc|set-content)\s+(stop|delete)\s+(sysmon\w*|windefend|wdnissvc|eventlog)\b',
+  '{CMD}fltmc(\.exe)?\s+unload\s+sysmon',
+  '{CMD}sysmon(64)?(\.exe)?\s+-u\b',
 ]
 
 [[tests]]
@@ -56,3 +57,48 @@ rows = [{ source = "ps7", command = 'Get-MpPreference' }]
 name = "installing an event manifest"
 expect = "clean"
 rows = [{ source = "ps7", command = 'wevtutil im sysmonmanifest.xml' }]
+
+[[tests]]
+name = "Sysmon uninstall started from its full path"
+expect = "hit"
+rows = [{ source = "proc", command = '& "C:\\Tools\\Sysmon64.exe" -u' }]
+
+[[tests]]
+name = "Sysmon uninstall behind cmd /c and after a semicolon"
+expect = "hit"
+rows = [{ source = "ps5", command = 'cd C:\\x; cmd /c sysmon -u force' }]
+
+[[tests]]
+name = "event log cleared as a later statement of a script"
+expect = "hit"
+rows = [{ source = "ps7", command = "$x = 1\nwevtutil cl Application\nGet-Date" }]
+
+[[tests]]
+name = "Defender switched off inside a powershell -Command string"
+expect = "hit"
+rows = [{ source = "proc", command = 'powershell -Command Set-MpPreference -DisableRealtimeMonitoring $true' }]
+
+[[tests]]
+name = "a script that only searches for the Sysmon uninstall text"
+expect = "clean"
+rows = [{ source = "ps7", command = "$h = 'C:\\proj'; Select-String -Path $h\\notes.md -Pattern 'sysmon -u'; Write-Output 'wevtutil cl Security is how logs get cleared'" }]
+
+[[tests]]
+name = "a test fixture that holds an attacker command as data"
+expect = "clean"
+rows = [{ source = "ps7", command = "rows = [{ source = 'ps5', command = 'sc stop Sysmon64' }, { command = 'Set-MpPreference -DisableRealtimeMonitoring $true' }]" }]
+
+[[tests]]
+name = "Sysmon driver unloaded and the event log cleared"
+expect = "hit"
+rows = [{ source = "ps5", command = 'fltmc unload SysmonDrv' }, { source = "ps7", command = 'Clear-EventLog -LogName Application' }]
+
+[[tests]]
+name = "Defender exclusion typed only as a note"
+expect = "clean"
+rows = [{ source = "ps7", command = "Write-Output 'Add-MpPreference -ExclusionPath C:\\x adds an exclusion'" }]
+
+[[tests]]
+name = "Clear-EventLog and fltmc only mentioned"
+expect = "clean"
+rows = [{ source = "ps7", command = "Write-Output 'Clear-EventLog is a cmdlet, fltmc unload sysmon is a driver command'" }]
