@@ -175,7 +175,22 @@
       "on_demand_max_scans": 5,
       "on_demand_timeout_seconds": 60,
       "on_demand_total_seconds": 150,
-      "on_demand_max_file_mb": 256
+      "on_demand_max_file_mb": 256,
+      "clamav_scan": "off",
+      "clamav_path": "",
+      "clamav_database": "",
+      "clamav_max_db_age_days": 7,
+      "clamav_max_scans": 2,
+      "clamav_timeout_seconds": 120,
+      "clamav_total_seconds": 240,
+      "clamav_max_file_mb": 100,
+      "yara_scan": "off",
+      "yara_path": "",
+      "yara_rules_file": "",
+      "yara_max_scans": 5,
+      "yara_timeout_seconds": 30,
+      "yara_total_seconds": 90,
+      "yara_max_file_mb": 100
     },
     "ai_binary_signatures": {
       "enabled": true,

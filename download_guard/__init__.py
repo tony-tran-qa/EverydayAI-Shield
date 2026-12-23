@@ -6,10 +6,11 @@ own bad list. Parts: sources, enrichers, detectors, responders, store, pipeline,
 """
 from __future__ import annotations
 
-DOWNLOAD_GUARD_VERSION = "0.2.0"
+DOWNLOAD_GUARD_VERSION = "0.3.0"
 
 from .detectors import LocalHashList, TypeTriage, load_hash_list          # noqa: E402
-from .engines import EShieldOnDemand, locate_mpcmdrun, powershell_mode_probe, subprocess_runner    # noqa: E402
+from .engines import (ClamAvEngine, EShieldOnDemand, YaraEngine, locate_clamscan, locate_mpcmdrun, locate_yara,    # noqa: E402
+                      powershell_mode_probe, subprocess_runner)
 from .enrich import HashEnricher, MotwReader, SignatureEnricher, TypeSniffer, powershell_verifier    # noqa: E402
 from .model import FileEvent, Finding, Verdict                            # noqa: E402
 from .pipeline import Pipeline                                            # noqa: E402
@@ -20,4 +21,5 @@ from .store import JsonlStore                                             # noqa
 
 __all__ = ["DOWNLOAD_GUARD_VERSION", "FileEvent", "Finding", "Verdict", "Pipeline", "Policy", "load_policy", "FolderSource", "default_folders",
            "MotwReader", "TypeSniffer", "HashEnricher", "SignatureEnricher", "powershell_verifier", "TypeTriage", "LocalHashList",
-           "load_hash_list", "AlertOnly", "JsonlStore", "EShieldOnDemand", "locate_mpcmdrun", "powershell_mode_probe", "subprocess_runner"]
+           "load_hash_list", "AlertOnly", "JsonlStore", "EShieldOnDemand", "ClamAvEngine", "YaraEngine", "locate_mpcmdrun", "locate_clamscan", "locate_yara", "powershell_mode_probe",
+           "subprocess_runner"]

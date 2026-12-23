@@ -166,3 +166,37 @@ def test_a_clean_folder_passes_and_says_how_many_files_it_looked_at(tmp_path):
 def test_a_missing_watched_folder_is_a_warning_not_a_crash(tmp_path):
     r = cdg.run({"checks": {"download_guard": {"folders": [str(tmp_path / "nope")], "store_path": str(tmp_path / "s.jsonl"), "check_signatures": False}}})
     assert r.status == "WARN" and any(d.startswith("[~] folder not found") for d in r.details)
+
+
+def test_build_adds_clamav_and_yara_only_when_switched_on_and_reports_a_missing_program(tmp_path):
+    base = cdg.build(cfg(check_signatures=False), base=tmp_path)
+    assert [type(d).__name__ for d in base[0].detectors] == ["TypeTriage", "LocalHashList", "EShieldOnDemand"] and base[3] == []       # both off by default
+    clam_exe = tmp_path / "clamscan.exe"
+    clam_exe.write_text("x")
+    rules = tmp_path / "rules.yar"
+    rules.write_text("rule R { condition: false }")
+    yara_exe = tmp_path / "yara64.exe"
+    yara_exe.write_text("x")
+    (tmp_path / "allow.txt").write_text("b" * 64 + " my own tool\n", encoding="utf-8")
+    on = cdg.build(cfg(check_signatures=False, on_demand_scan="off", allow_hashes_file="allow.txt", clamav_scan="auto", clamav_path=str(clam_exe), clamav_database="db", clamav_max_db_age_days=3,
+                       clamav_max_scans=1, clamav_timeout_seconds=7, clamav_total_seconds=9, clamav_max_file_mb=2,
+                       yara_scan="auto", yara_path=str(yara_exe), yara_rules_file="rules.yar", yara_max_scans=4, yara_timeout_seconds=5,
+                       yara_total_seconds=8, yara_max_file_mb=3), base=tmp_path)
+    c, y = on[0].detectors[2], on[0].detectors[3]
+    assert on[3] == [] and (type(c).__name__, type(y).__name__) == ("ClamAvEngine", "YaraEngine")
+    assert (c.mode, c.max_scans, c.timeout, c.total, c.max_bytes, c.max_db_age_days, c.database) == ("auto", 1, 7.0, 9.0, 2 << 20, 3, str(tmp_path / "db"))
+    assert (y.mode, y.max_scans, y.timeout, y.total, y.max_bytes, y.rules_file) == ("auto", 4, 5.0, 8.0, 3 << 20, str(rules))
+    assert c._locate() == str(clam_exe) and y._locate() == str(yara_exe)
+    assert c.allow == {"b" * 64: "my own tool"} and y.allow == {"b" * 64: "my own tool"}          # a file on the allow list is not scanned by any engine
+    missing = cdg.build(cfg(check_signatures=False, on_demand_scan="off", clamav_scan="auto", clamav_path=str(tmp_path / "no.exe"),
+                            yara_scan="auto", yara_path="", yara_rules_file=""), base=tmp_path)[3]
+    text = " | ".join(missing)
+    assert "clamscan.exe was not found" in text and "YARA program was not found" in text and "rules file was not found" in text
+    no_rules = cdg.build(cfg(check_signatures=False, on_demand_scan="off", yara_scan="auto", yara_path=str(yara_exe), yara_rules_file="gone.yar"), base=tmp_path)[3]
+    assert " | ".join(no_rules) == "yara_scan is on but the rules file was not found (set yara_rules_file)"
+
+
+def test_the_shipped_defaults_keep_the_new_engines_off_and_a_problem_makes_the_card_warn():
+    assert cdg.DEFAULTS["clamav_scan"] == "off" and cdg.DEFAULTS["yara_scan"] == "off"
+    status = cdg.evaluate([], ["clamav_scan is on but clamscan.exe was not found (set clamav_path to its full path)"], [])[0]
+    assert status == "WARN"

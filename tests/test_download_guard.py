@@ -71,7 +71,7 @@ def test_record_has_no_file_contents_no_query_and_a_version():
 # ---- policy ----------------------------------------------------------------------------------------------------------------
 
 def test_shipped_policy_loads_clean_and_classifies_extensions():
-    assert POLICY.problems == [] and len(POLICY.rules) == 17
+    assert POLICY.problems == [] and len(POLICY.rules) == 21
     assert POLICY.class_of("EXE") == "executable" and POLICY.class_of(".ps1") == "script" and POLICY.class_of("iso") == "diskimage"
     assert POLICY.class_of("txt") is None and POLICY.class_of("") is None
     assert "crdownload" in POLICY.partial and "pdf" in POLICY.decoys
@@ -847,3 +847,253 @@ def test_on_demand_threat_flows_through_the_pipeline_as_a_high_verdict(tmp_path)
     verdict = pipe.run_once()[0]
     assert verdict.severity == "HIGH" and "E01" in {f.rule_id for f in verdict.effective}
     assert "E01" in json.dumps(store.recent(1)[0])
+
+
+# ---------------------------------------------------------------- engines: ClamAV and YARA (two more programs behind the same shape)
+CLAM_HIT = "C:\\dl\\a.exe: Win.Test.EICAR_HDB-1 FOUND\n"
+CLAM_CLEAN = "C:\\dl\\a.exe: OK\n"
+
+
+@pytest.mark.parametrize("code,text,expected", [
+    (1, CLAM_HIT, ("threat", "Win.Test.EICAR_HDB-1")),
+    (0, CLAM_CLEAN, ("clean", "")),
+    (0, "", ("clean", "")),
+    (1, "", ("unknown", "")),                                           # exit 1 alone is not a hit: an old database may also return nonzero
+    (2, CLAM_HIT, ("unknown", "")),                                     # an error code with a hit line is not trusted
+    (0, CLAM_HIT, ("unknown", "")),                                     # a clean code with a hit line contradicts itself
+    (2, "ERROR: database too old", ("unknown", "")),
+    (None, "", ("unknown", "")),
+    (1, "C:\\other\\b.exe: Win.Bad FOUND\n", ("unknown", "")),          # a hit line for some other file is not this file's
+    (1, "C:\\dl\\a.exe: " + "X" * 200 + " FOUND\n", ("threat", "X" * 80)),
+    (1, CLAM_HIT.lower().replace("found", "FOUND").replace("c:\\dl\\a.exe", "C:\\DL\\A.EXE"), ("threat", "win.test.eicar_hdb-1")),
+])
+def test_parse_clamscan_output(code, text, expected):
+    assert eng.parse_clamscan_output(code, text, "C:\\dl\\a.exe") == expected
+
+
+def test_parse_clamscan_output_text_none_is_safe_and_the_path_is_optional():
+    assert eng.parse_clamscan_output(0, None) == ("clean", "")
+    assert eng.parse_clamscan_output(1, "x.exe: Bad FOUND") == ("threat", "Bad")
+
+
+@pytest.mark.parametrize("code,text,expected", [
+    (0, "", ("clean", "")),
+    (0, "Evil_Rule C:\\dl\\a.exe\n", ("threat", "Evil_Rule")),
+    (0, "Rule_A C:\\dl\\a.exe\nRule_B C:\\dl\\a.exe\nRule_A C:\\dl\\a.exe\n", ("threat", "Rule_A, Rule_B")),
+    (1, "Evil_Rule C:\\dl\\a.exe\n", ("unknown", "")),                  # a nonzero code is an error, whatever the text says
+    (None, "", ("unknown", "")),
+    (0, "error: could not open file C:\\dl\\a.exe", ("clean", "")),      # the word 'error:' is not a rule name followed by the scanned path
+    (0, "Evil_Rule C:\\dl\\other.exe\n", ("clean", "")),                # a match line for another file is not this file's
+    (0, "Evil_Rule c:/DL/A.EXE\n", ("threat", "Evil_Rule")),             # same file, different case and slashes
+])
+def test_parse_yara_output(code, text, expected):
+    assert eng.parse_yara_output(code, text, "C:\\dl\\a.exe") == expected
+
+
+def test_parse_yara_output_names_are_capped_and_text_none_is_safe():
+    many = "".join(f"R{i} C:\\dl\\a.exe\n" for i in range(9))
+    kind, shown = eng.parse_yara_output(0, many, "C:\\dl\\a.exe")
+    assert kind == "threat" and shown == "R0, R1, R2, R3, R4 (+4 more)"
+    kind, shown = eng.parse_yara_output(0, "R" * 300 + " C:\\dl\\a.exe", "C:\\dl\\a.exe")
+    assert len(shown) == 120
+    assert eng.parse_yara_output(0, None, "x") == ("clean", "")
+
+
+def test_clamscan_command_is_a_list_with_fixed_options_first_and_the_path_last():
+    assert eng.clamscan_command("C:\\c\\clamscan.exe", "C:\\dl\\a b & c.exe") == [
+        "C:\\c\\clamscan.exe", "--stdout", "--no-summary", "--fail-if-cvd-older-than=7", "C:\\dl\\a b & c.exe"]
+    assert eng.clamscan_command("c", "p", max_db_age_days=0, database="D:\\db") == ["c", "--stdout", "--no-summary", "--database=D:\\db", "p"]
+    assert "--fail-if-cvd-older-than=30" in eng.clamscan_command("c", "p", max_db_age_days="30")
+
+
+def test_yara_command_never_loads_compiled_rules_and_keeps_the_path_as_one_argument():
+    argv = eng.yara_command("C:\\y\\yara64.exe", "C:\\r\\rules.yar", "C:\\dl\\x y.exe")
+    assert argv == ["C:\\y\\yara64.exe", "-w", "C:\\r\\rules.yar", "C:\\dl\\x y.exe"] and "-C" not in argv
+
+
+def test_locate_clamscan_uses_a_configured_absolute_path_or_the_program_folders_and_never_the_path_variable():
+    env = {"ProgramFiles": "/pf", "ProgramW6432": "/pw", "PATH": "/evil", "ProgramFiles(x86)": "/x86"}
+    present = {"/pw/ClamAV/clamscan.exe", "/evil/clamscan.exe", "C:\\mine\\clamscan.exe", "clamscan.exe"}
+    exists = lambda p: p.replace("\\", "/") in {x.replace("\\", "/") for x in present}         # noqa: E731
+    assert eng.locate_clamscan("", env, exists).replace("\\", "/") == "/pw/ClamAV/clamscan.exe"        # first folder missing, second found
+    assert eng.locate_clamscan("C:\\mine\\clamscan.exe", env, exists) == "C:\\mine\\clamscan.exe"
+    assert eng.locate_clamscan("clamscan.exe", env, exists) is None                  # relative: never searched on PATH
+    assert eng.locate_clamscan("C:\\gone\\clamscan.exe", env, exists) is None        # a wrong configured path does not fall back to another program
+    assert eng.locate_clamscan("", {"PATH": "/evil"}, exists) is None
+    assert eng.locate_clamscan("", env, lambda p: False) is None
+    assert eng.locate_clamscan("", {"ProgramFiles(x86)": "/x86"}, lambda p: p.replace("\\", "/") == "/x86/ClamAV/clamscan.exe").replace("\\", "/") == "/x86/ClamAV/clamscan.exe"
+
+
+def test_locate_yara_needs_an_absolute_existing_configured_path():
+    assert eng.locate_yara("C:\\y\\yara64.exe", None, lambda p: True) == "C:\\y\\yara64.exe"
+    assert eng.locate_yara("", None, lambda p: True) is None
+    assert eng.locate_yara("yara64.exe", None, lambda p: True) is None
+    assert eng.locate_yara("C:\\y\\yara64.exe", None, lambda p: False) is None
+
+
+def clam(run, exe="C:\\c\\clamscan.exe", mode="auto", clock=None, **kw):
+    return eng.ClamAvEngine(POLICY, run, lambda: exe, mode=mode, clock=clock or (lambda: 0.0), **kw)
+
+
+def yara(run, exe="C:\\y\\yara64.exe", rules="C:\\r\\rules.yar", mode="auto", clock=None, rules_exist=lambda p: True, **kw):
+    return eng.YaraEngine(POLICY, run, lambda: exe, rules, mode=mode, clock=clock or (lambda: 0.0), rules_exist=rules_exist, **kw)
+
+
+def test_clamav_hit_is_e03_high_with_the_signature_name_and_a_clean_file_gives_nothing():
+    run = FakeRun([(0, "C:\\dl\\a.exe: OK\n"), (1, "C:\\dl\\b.exe: Win.Test.EICAR_HDB-1 FOUND\n")])
+    out = scan(clam(run), [web_event("a.exe"), web_event("b.exe")])
+    assert out[0] == [] and [f.rule_id for f in out[1]] == ["E03"] and out[1][0].severity == "HIGH"
+    assert "ClamAV names it: Win.Test.EICAR_HDB-1." in out[1][0].detail
+    assert run.calls[0][0] == ["C:\\c\\clamscan.exe", "--stdout", "--no-summary", "--fail-if-cvd-older-than=7", "C:\\dl\\a.exe"] and run.calls[0][1] == 120.0
+
+
+def test_clamav_failure_or_old_database_is_e04_low_never_clean_and_never_raises():
+    out = scan(clam(FakeRun([(2, "ERROR: database too old"), (None, ""), (1, "")]), max_scans=5), [web_event("a.exe"), web_event("b.exe"), web_event("c.exe")])
+    assert [[f.rule_id for f in x] for x in out] == [["E04"], ["E04"], ["E04"]] and out[0][0].severity == "LOW"
+
+    def explode(argv, timeout):
+        raise RuntimeError("boom")
+    assert scan(clam(explode), [web_event("a.exe")]) == [[]]
+
+
+def test_yara_match_is_e05_medium_with_rule_names_and_failure_is_e06_low():
+    run = FakeRun([(0, ""), (0, "Susp_Packer C:\\dl\\b.exe\n"), (1, "error: rules file")])
+    out = scan(yara(run), [web_event("a.exe"), web_event("b.exe"), web_event("c.exe")])
+    assert out[0] == [] and [f.rule_id for f in out[1]] == ["E05"] and out[1][0].severity == "MEDIUM" and "Susp_Packer" in out[1][0].detail
+    assert [f.rule_id for f in out[2]] == ["E06"] and out[2][0].severity == "LOW"
+    assert run.calls[0][0] == ["C:\\y\\yara64.exe", "-w", "C:\\r\\rules.yar", "C:\\dl\\a.exe"] and run.calls[0][1] == 30.0
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_run_only_in_auto_mode(make):
+    for mode, runs in (("auto", 1), ("off", 0), ("always", 0), ("nonsense", 0), ("", 0)):
+        run = FakeRun([])
+        scan(make(run, mode=mode), [web_event("a.exe")])
+        assert len(run.calls) == runs, mode
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_do_nothing_when_the_program_is_missing_or_the_locator_fails(make):
+    run = FakeRun([])
+    assert scan(make(run, exe=None), [web_event("a.exe")]) == [[]] and run.calls == []
+
+    def bad():
+        raise OSError("x")
+    e = eng.ClamAvEngine(POLICY, run, bad) if make is clam else eng.YaraEngine(POLICY, run, bad, "C:\\r\\rules.yar")
+    assert scan(e, [web_event("a.exe")]) == [[]] and run.calls == []
+
+
+def test_yara_needs_an_absolute_rules_file_that_exists():
+    for rules, exists, runs in (("C:\\r\\rules.yar", True, 1), ("C:\\r\\rules.yar", False, 0), ("rules.yar", True, 0), ("", True, 0)):
+        run = FakeRun([])
+        scan(yara(run, rules=rules, rules_exist=lambda p, e=exists: e), [web_event("a.exe")])
+        assert len(run.calls) == runs, (rules, exists)
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_skip_files_they_should_not_scan_and_paths_that_look_like_options(make):
+    run = FakeRun([])
+    e = make(run, max_file_bytes=100, allow={"c" * 64: "ok"})
+    events = [web_event("notes.txt", ext="txt"),
+              dg.FileEvent("C:\\dl\\local.exe", 10, 1, {"has_mark": False, "ext": "exe"}),
+              web_event("big.exe", key_size=101),
+              web_event("known.exe", sha256="c" * 64),
+              dg.FileEvent("--database=C:\\evil", 10, 1, {"has_mark": True, "zone_id": 3, "ext": "exe"}),    # starts with '-': could be read as an option
+              web_event("disguised.pdf", ext="pdf", true_type="executable")]
+    out = scan(e, events)
+    assert [len(c) for c in out] == [0] * 6 and len(run.calls) == 1 and run.calls[0][0][-1].endswith("disguised.pdf")
+
+
+@pytest.mark.parametrize("make,limits", [(clam, {"max_scans": 2}), (yara, {"max_scans": 2})])
+def test_new_engines_budget_resets_each_poll_a_file_is_scanned_once_and_a_hit_is_remembered(make, limits):
+    run = FakeRun([])
+    e = make(run, **limits)
+    events = [web_event(f"f{i}.exe") for i in range(4)]
+    scan(e, events)
+    assert len(run.calls) == 2
+    scan(e, events)
+    assert len(run.calls) == 4
+    scan(e, events)
+    assert len(run.calls) == 4
+
+
+def test_new_engines_remembered_hit_is_reported_again_without_a_second_scan_and_memory_is_bounded():
+    run = FakeRun([(1, "C:\\dl\\a.exe: Bad.Sig FOUND\n")])
+    e = clam(run)
+    ev = web_event("a.exe")
+    assert [f.rule_id for f in scan(e, [ev])[0]] == ["E03"] and [f.rule_id for f in scan(e, [ev])[0]] == ["E03"] and len(run.calls) == 1
+    e2 = yara(FakeRun([]), max_remembered=3, max_scans=100)
+    scan(e2, [web_event(f"m{i}.exe") for i in range(10)])
+    assert len(e2._done) == 3
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_stop_when_the_time_for_one_poll_is_used_up(make):
+    now = [0.0]
+
+    def slow(argv, timeout):
+        now[0] += 100
+        return 0, ""
+    e = make(slow, clock=lambda: now[0], total_seconds=150, max_scans=10)
+    events = [web_event(f"f{i}.exe") for i in range(5)]
+    e.begin(events)
+    for ev in events:
+        e.inspect(ev)
+    assert now[0] == 200
+
+
+def test_clamav_passes_its_own_database_age_limit_and_database_folder_to_every_scan():
+    run = FakeRun([])
+    scan(clam(run, max_db_age_days=3, database="D:\\db"), [web_event("a.exe")])
+    assert run.calls[0][0] == ["C:\\c\\clamscan.exe", "--stdout", "--no-summary", "--fail-if-cvd-older-than=3", "--database=D:\\db", "C:\\dl\\a.exe"]
+
+
+def test_the_new_engines_use_their_own_defaults_small_budget_for_clamav():
+    c, y = clam(FakeRun([])), yara(FakeRun([]))
+    assert (c.max_scans, c.timeout, c.total, c.max_bytes, c.max_db_age_days) == (2, 120.0, 240.0, 100 << 20, 7)
+    assert (y.max_scans, y.timeout, y.total, y.max_bytes) == (5, 30.0, 90.0, 100 << 20)
+
+
+def test_the_shipped_severities_of_the_new_engine_rules():
+    sev = {r: POLICY.rule(r).severity for r in ("E03", "E04", "E05", "E06")}
+    assert sev == {"E03": "HIGH", "E04": "LOW", "E05": "MEDIUM", "E06": "LOW"}
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_limits_are_inclusive_a_file_of_exactly_the_size_limit_is_scanned_and_the_time_limit_stops_at_equal(make):
+    run = FakeRun([])
+    scan(make(run, max_file_bytes=100), [web_event("edge.exe", key_size=100), web_event("over.exe", key_size=101)])
+    assert len(run.calls) == 1 and run.calls[0][0][-1].endswith("edge.exe")
+    now = [0.0]
+
+    def slow(argv, timeout):
+        now[0] += 50
+        return 0, ""
+    calls = []
+    e = make(lambda argv, timeout: calls.append(1) or slow(argv, timeout), clock=lambda: now[0], total_seconds=100, max_scans=10)
+    events = [web_event(f"g{i}.exe") for i in range(4)]
+    e.begin(events)
+    for ev in events:
+        e.inspect(ev)
+    assert len(calls) == 2                    # after two scans exactly 100 s are used: the third does not start
+
+
+@pytest.mark.parametrize("make", [clam, yara])
+def test_new_engines_look_for_their_program_only_when_a_file_is_worth_scanning(make):
+    looked = []
+    run = FakeRun([])
+    if make is clam:
+        e = eng.ClamAvEngine(POLICY, run, lambda: looked.append(1) or "C:\\c\\clamscan.exe")
+    else:
+        e = eng.YaraEngine(POLICY, run, lambda: looked.append(1) or "C:\\y\\yara64.exe", "C:\\r\\rules.yar", rules_exist=lambda p: True)
+    scan(e, [web_event("notes.txt", ext="txt")])
+    assert looked == []
+    scan(e, [web_event("a.exe")])
+    assert looked == [1] and len(run.calls) == 1
+
+
+def test_a_second_engine_in_the_same_pipeline_does_not_share_memory_or_budget_with_the_first():
+    a, b = clam(FakeRun([])), yara(FakeRun([]))
+    ev = web_event("a.exe")
+    scan(a, [ev])
+    assert a._done and not b._done

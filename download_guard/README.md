@@ -27,7 +27,7 @@ FolderSource -> [MotwReader, TypeSniffer, HashEnricher, SignatureEnricher] -> [T
 | `sources.py` | `FolderSource` (polling, bounded, remembers what it saw) | add a source with `poll() -> list[FileEvent]`, for example one reading Sysmon event 15 |
 | `enrich.py` | The four enrichers | add a class with `begin(events)` and `enrich(event)` |
 | `detectors.py` | `TypeTriage` (rules T01-T10, S01-S03), `LocalHashList` (D01, D02) | add a class with `inspect(event) -> list[Finding]`; an optional engine (eShield On-Demand scan, ClamAV, YARA) is just another detector |
-| `engines.py` | `EShieldOnDemand` (rules E01, E02): scans a new web-marked program, archive or script with the Microsoft Defender command-line scanner, detection only | another engine (ClamAV, YARA) is one more class with `begin(events)` and `inspect(event)` |
+| `engines.py` | `EShieldOnDemand` (E01, E02: Microsoft Defender command-line scanner), `ClamAvEngine` (E03, E04) and `YaraEngine` (E05, E06), all detection only, sharing one budget base class | another engine is one more subclass of `_BudgetedEngine` (`_may_run`, `_prepare`, `_scan`) |
 | `responders.py` | `AlertOnly` (changes nothing) | a quarantine responder is a later, opt-in step: it would change files |
 | `store.py` | `JsonlStore` (size-rotated JSON lines) | a `SqliteStore` needs only `append`, `recent`, `keys` |
 | `pipeline.py` | Wires the parts; failures in one part never stop a scan | nothing to change |
@@ -37,7 +37,8 @@ FolderSource -> [MotwReader, TypeSniffer, HashEnricher, SignatureEnricher] -> [T
 T01 program from the web, T02 file is not what its name says, T03 double extension, T04 hidden text-direction character, T05 script, T06 shortcut,
 T07 disk image, T08 macro document, T09 risky type without a web mark, T10 download from a bare IP address, S01 unsigned program from the web,
 S02 broken or untrusted signature, S03 signed program (info), D01 your known-bad hash, D02 your allow list (silences the file).
-E01 the eShield On-Demand scan found a threat (HIGH), E02 it could not scan the file (LOW).
+E01 the eShield On-Demand scan found a threat (HIGH), E02 it could not scan the file (LOW), E03 ClamAV found a threat (HIGH), E04 ClamAV could not scan (LOW),
+E05 a YARA rule matches (MEDIUM), E06 YARA could not scan (LOW).
 
 ## eShield On-Demand
 
@@ -47,6 +48,26 @@ A scan of each new web-marked program, archive or script, run once per file with
 whether passive mode scans on demand, so this is not verified on a PC with another antivirus active), `off` never. Bounded per poll by
 `on_demand_max_scans` (5), `on_demand_timeout_seconds` (60 per file), `on_demand_total_seconds` (150) and `on_demand_max_file_mb` (256). The tray menu has a
 tick item "eShield On-Demand": on = the download guard is enabled and `on_demand_scan` is not `off`; unticking sets only `on_demand_scan` to `off`.
+## ClamAV and YARA (off by default; Shield installs neither)
+
+Two more engines, each a separate program that must already be on the PC, started with a fixed argument list (no shell) on the same kind of
+file as eShield On-Demand (web-marked programs, archives, scripts, macro documents). Detection only: nothing is removed or moved.
+
+| | ClamAV (`ClamAvEngine`, rules E03 HIGH, E04 LOW) | YARA (`YaraEngine`, rules E05 MEDIUM, E06 LOW) |
+|---|---|---|
+| Program | `clamscan.exe` (`clamav_path`; empty = the ClamAV folder under Program Files) | the YARA command-line program (`yara_path`, no default folder) |
+| Command | `clamscan --stdout --no-summary --fail-if-cvd-older-than=<days> [--database=<dir>] <file>` | `yara -w <rules file> <file>` |
+| Verdict | exit code 1 **and** a `<file>: <name> FOUND` line = threat; exit code 0 and no FOUND line = clean; anything else = could not scan (E04) | exit code 0 and a `<rule> <file>` line = match; exit code 0 and none = clean; any other exit code = could not scan (E06) |
+| Settings | `clamav_scan` (`off`/`auto`), `clamav_path`, `clamav_database`, `clamav_max_db_age_days` (7), `clamav_max_scans` (2 per poll), `clamav_timeout_seconds` (120), `clamav_total_seconds` (240), `clamav_max_file_mb` (100) | `yara_scan` (`off`/`auto`), `yara_path`, `yara_rules_file`, `yara_max_scans` (5), `yara_timeout_seconds` (30), `yara_total_seconds` (90), `yara_max_file_mb` (100) |
+
+Safety choices: the program is found only from an absolute configured path or (ClamAV) the Program Files folders, never from `PATH` or the current
+folder, so a program dropped into a download folder is never started; an old signature database makes ClamAV fail (E04), it can never read as
+clean; YARA rules are loaded in source form only (compiled rules from a third party can run code, per the YARA documentation); a file whose path
+starts with `-` is skipped so it cannot be read as an option; a setting that is on but whose program or rules file is missing is a WARN problem in
+the check, not a silent no-op. A file on `allow_hashes_file` is not scanned. Every ClamAV run loads the whole signature database, which is why its
+budget per poll is small (memory and time on this PC: not measured). The `FOUND` and rule-and-path output lines were taken from the programs' usual
+output, not from the manuals read; the first real run confirms them.
+
 Extension lists follow the types Outlook blocks by default plus the disk-image and shortcut types used to get around the web mark.
 
 Override from `config.local.json` (`checks -> download_guard -> policy`):

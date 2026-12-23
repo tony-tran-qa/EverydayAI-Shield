@@ -26,6 +26,13 @@ store_max_mb (5), store_backups (5), bad_hashes_file, allow_hashes_file, policy.
 eShield On-Demand (a scan of each new web-marked program, archive or script with the Microsoft Defender command-line scanner, detection only, nothing
 removed): on_demand_scan ("auto" = only while Defender is the active antivirus, "always" = also in passive mode, "off"), on_demand_max_scans (5 per poll),
 on_demand_timeout_seconds (60 per file), on_demand_total_seconds (150 per poll), on_demand_max_file_mb (256). The tray menu has a tick item for it.
+Two more engines, both OFF unless you switch them on, both a separate program that must already be installed (Shield installs nothing):
+ClamAV: clamav_scan ("off" or "auto"), clamav_path (full path of clamscan.exe; empty = the ClamAV folder under Program Files), clamav_database (folder of the
+signature database; empty = ClamAV's own default), clamav_max_db_age_days (7: an older database makes the scan fail, never pass), clamav_max_scans (2 per poll),
+clamav_timeout_seconds (120 per file), clamav_total_seconds (240 per poll), clamav_max_file_mb (100). Every run loads the whole signature database.
+YARA: yara_scan ("off" or "auto"), yara_path (full path of the yara command-line program; there is no default folder), yara_rules_file (one rules file in
+source form; compiled rules are never loaded; a relative path is relative to the Shield folder), yara_max_scans (5), yara_timeout_seconds (30),
+yara_total_seconds (90), yara_max_file_mb (100). A setting that is on but whose program or rules file cannot be found is reported as a WARN problem.
 
 Growth: the store holds only flagged files, about 0.5 KB each, rotated at store_max_mb with store_backups old files (about 30 MB at most).
 Work per scan is bounded by max_files, max_hash_mb_per_scan and signature_batch, and a file is looked at once unless it changes.
@@ -50,6 +57,10 @@ DEFAULTS = {
     "folders": [], "depth": 1, "max_files": 200, "max_age_days": 14, "settle_seconds": 10, "max_hash_mb_per_scan": 256, "max_hash_file_mb": 128,
     "check_signatures": True, "signature_batch": 20, "signature_timeout_seconds": 60, "alert_hours": 48,
     "on_demand_scan": "auto", "on_demand_max_scans": 5, "on_demand_timeout_seconds": 60, "on_demand_total_seconds": 150, "on_demand_max_file_mb": 256,
+    "clamav_scan": "off", "clamav_path": "", "clamav_database": "", "clamav_max_db_age_days": 7, "clamav_max_scans": 2, "clamav_timeout_seconds": 120,
+    "clamav_total_seconds": 240, "clamav_max_file_mb": 100,
+    "yara_scan": "off", "yara_path": "", "yara_rules_file": "", "yara_max_scans": 5, "yara_timeout_seconds": 30, "yara_total_seconds": 90,
+    "yara_max_file_mb": 100,
     "store_path": "logs/download_guard.jsonl", "store_max_mb": 5, "store_backups": 5, "bad_hashes_file": "", "allow_hashes_file": "", "policy": {},
 }
 REMEDIATION = ("Do not open the flagged file. If you did not expect it, delete it and check the site it came from; if you did, scan it with your "
@@ -87,6 +98,26 @@ def build(cfg: dict, env=None, verifier=None, base=BASE_DIR):
             policy, dg.subprocess_runner(run_hidden), lambda: dg.locate_mpcmdrun(env), dg.powershell_mode_probe(run_hidden), mode=cfg["on_demand_scan"],
             max_scans=int(cfg["on_demand_max_scans"]), timeout=float(cfg["on_demand_timeout_seconds"]), total_seconds=float(cfg["on_demand_total_seconds"]),
             max_file_bytes=int(cfg["on_demand_max_file_mb"]) << 20, allow=allow))
+    if cfg["clamav_scan"] == "auto":
+        clam_exe = lambda: dg.locate_clamscan(cfg["clamav_path"], env)                                              # noqa: E731
+        detectors.append(dg.ClamAvEngine(
+            policy, dg.subprocess_runner(run_hidden), clam_exe, mode="auto", max_db_age_days=int(cfg["clamav_max_db_age_days"]),
+            database=str(resolve(cfg["clamav_database"], base)) if cfg["clamav_database"] else "", max_scans=int(cfg["clamav_max_scans"]),
+            timeout=float(cfg["clamav_timeout_seconds"]), total_seconds=float(cfg["clamav_total_seconds"]),
+            max_file_bytes=int(cfg["clamav_max_file_mb"]) << 20, allow=allow))
+        if clam_exe() is None:
+            problems.append("clamav_scan is on but clamscan.exe was not found (set clamav_path to its full path)")
+    if cfg["yara_scan"] == "auto":
+        yara_exe = lambda: dg.locate_yara(cfg["yara_path"], env)                                                    # noqa: E731
+        rules = str(resolve(cfg["yara_rules_file"], base)) if cfg["yara_rules_file"] else ""
+        detectors.append(dg.YaraEngine(
+            policy, dg.subprocess_runner(run_hidden), yara_exe, rules, mode="auto", max_scans=int(cfg["yara_max_scans"]),
+            timeout=float(cfg["yara_timeout_seconds"]), total_seconds=float(cfg["yara_total_seconds"]),
+            max_file_bytes=int(cfg["yara_max_file_mb"]) << 20, allow=allow))
+        if yara_exe() is None:
+            problems.append("yara_scan is on but the YARA program was not found (set yara_path to its full path)")
+        if not rules or not os.path.isfile(rules):
+            problems.append("yara_scan is on but the rules file was not found (set yara_rules_file)")
     pipeline = dg.Pipeline(source, enrichers, detectors, dg.AlertOnly(), store, clock=_now)
     return pipeline, store, policy, problems, folders
 

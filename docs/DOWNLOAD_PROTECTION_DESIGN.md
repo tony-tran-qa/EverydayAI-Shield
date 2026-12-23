@@ -93,7 +93,7 @@ Rules carried over from the tool-building rules: no personal paths in code (defa
 | 1 | `check_download_gates`: read-only audit of SmartScreen, cloud protection / block at first sight, scan-downloads policy, ASR rule modes, attachment policy. Tests, mutants, README. | no (same pattern as `security_baseline`) |
 | 2 | `download_guard` package with `FolderSource`, `MotwReader`, `TypeSniffer`, `TypeTriage`, `LocalHashList`, `AlertOnly`, `JsonlStore`, and `check_download_guard`. Alert only. **Built 2026-12-23 (1.2.1.0), off by default.** | no new permission; reads your download folders locally |
 | 3 | `SysmonSource` for event 15; `FileCreateStreamHash` rule added to the Sysmon config files | you apply the config yourself |
-| 4 | Optional engines: Defender on-demand scan, ClamAV, YARA | installing ClamAV or yara-python is a new program on the PC |
+| 4 | Optional engines: Defender on-demand scan, ClamAV, YARA. **Built 2026-12-23: Defender on-demand (4a) and ClamAV and YARA as external programs (4b, off by default, tested with fakes only).** | installing ClamAV or YARA is a new program on the PC, and the first real run confirms the output formats |
 | 5 | Opt-in quarantine responder | yes, changes files |
 
 ## 8. Known unknowns (not verified)
