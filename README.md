@@ -39,6 +39,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ai_binary_signatures` | HIGH | A program an AI tool relies on (the assistants' own executables, node, python, git, the shells, ollama, any .exe an assistant's command named) has a changed signature, a changed signer, changed content with an unchanged version, or is unsigned. See [Binary signatures](#binary-signatures-are-the-programs-ai-tools-run-the-genuine-ones) |
 | `download_gates` | MEDIUM | A Windows protection that stops bad downloads and email attachments is switched off: the Mark of the Web policy (attachments no longer tagged), SmartScreen, and, while Defender is the active antivirus, its cloud protection, block at first sight, scanning of downloaded files and attachments. Attack surface reduction (ASR) rules are listed as notes. See [Download gates](#download-gates-are-the-protections-against-bad-downloads-switched-on) |
 | `download_guard` | HIGH (off by default) | A file that landed in a download folder looks wrong: a program or script from the web, a name that hides the real type, a disk image or macro document from the web, a broken digital signature. Alert only: nothing is blocked, moved or sent anywhere. See [Download guard](#download-guard-what-landed-in-your-download-folders-off-by-default) |
+| `python_packages` | MEDIUM (off by default) | A Python library Shield depends on changed by itself (upgraded, downgraded, added or removed since the last scan), is older than `requirements.txt` asks, or (optional audit) has a published vulnerability. Alert only: installs nothing. See [Python libraries](#python-libraries-did-a-dependency-change-or-get-a-known-vulnerability-off-by-default) |
 
 ---
 
@@ -202,6 +203,17 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - **Not a blocker:** a file that is already on disk was allowed in; run your antivirus on anything flagged. Quarantine is deliberately not built (it changes files; it would need your approval first).
 - Revert: set `"enabled": false`. Settings: `folders`, `depth`, `max_files`, `max_age_days`, `settle_seconds`, `max_hash_mb_per_scan`, `max_hash_file_mb`, `check_signatures`, `alert_hours`, `store_*`, `bad_hashes_file`, `allow_hashes_file`, `policy`.
 - Packaging: the rules file is read at start; a compiled build must include it (`--add-data "download_guard/policy.toml;download_guard"`).
+
+## Python libraries: did a dependency change or get a known vulnerability? (off by default)
+
+`python_packages` watches the Python libraries Shield itself relies on (the names in `requirements.txt` plus `extra_packages`, at most 100) in the interpreter that runs Shield. It is the early-warning half of dependency hygiene: Dependabot and the weekly CI run watch the repository, this check watches the libraries actually installed on this PC.
+
+- **Turn it on yourself:** set `"enabled": true` for `python_packages` in `config.local.json` (or in the check's settings). The first scan only records the installed versions (no warning).
+- **What it reports:** `WARN` when a watched library was upgraded, downgraded, installed or removed since the last scan, or is older than the minimum `requirements.txt` asks for. A downgrade or removal says "look closer" (updates normally go up). Press **Acknowledge** on the card to accept the change and return to `PASS`. Every change is also written to the log, one line each.
+- **Optional advisory audit (`"audit": "auto"`; default `"off"`):** runs `pip-audit` (you install it yourself; Shield installs nothing) against the installed libraries at most every `audit_interval_hours` (default 24). `pip-audit` sends library names and versions to pypi.org, so it is off by default. A vulnerability in a watched library is `FAIL` until you upgrade the library or list the ID in `pip-audit-ignore.txt` (same file and rules as CI: ID, review-by date, reason). The program is found only from `pip_audit_path` or `<Python>\Scripts\pip-audit.exe`, never from PATH.
+- **State:** `history\python_packages_state.json` (local, git-ignored): versions seen, waiting changes, acknowledgements, last audit. A corrupt file is renamed `.bad-<time>` and a fresh one started.
+- Revert: set `"enabled": false`. To start over, delete the state file.
+- Settings (config.json, `python_packages`): `requirements_file`, `extra_packages`, `state_file`, `audit`, `pip_audit_path`, `ignore_file`, `audit_interval_hours`, `audit_timeout_seconds`.
 
 ## Ollama exposure: expected status loopback only
 
@@ -521,6 +533,7 @@ EverydayAI-Shield/
 │   ├── check_ai_binary_signatures.py     # Authenticode signature + baseline of the programs AI tools run (read-only, nothing sent out)
 │   ├── check_download_gates.py           # Are SmartScreen, Mark of the Web, Defender cloud/download scanning and ASR rules on (read-only)
 │   ├── check_download_guard.py           # What landed in the download folders: web mark, type vs name, risky types, signature (read-only, off by default)
+│   ├── check_python_packages.py          # Installed Python libraries: changes, below-minimum, optional pip-audit (alert only, off by default)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log

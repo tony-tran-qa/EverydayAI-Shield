@@ -118,6 +118,19 @@
       "fail_after_minutes": 30,
       "state_file": "history\\claude_update_state.json"
     },
+    "python_packages": {
+      "enabled": false,
+      "severity": "MEDIUM",
+      "description": "Python libraries Shield depends on: WARN when one changes by itself or is older than requirements.txt asks, FAIL on a published vulnerability (optional audit). Alert only; installs nothing.",
+      "requirements_file": "requirements.txt",
+      "extra_packages": [],
+      "state_file": "history\\python_packages_state.json",
+      "audit": "off",
+      "pip_audit_path": "",
+      "ignore_file": "pip-audit-ignore.txt",
+      "audit_interval_hours": 24,
+      "audit_timeout_seconds": 120
+    },
     "ai_activity_chain": {
       "enabled": true,
       "severity": "HIGH",
