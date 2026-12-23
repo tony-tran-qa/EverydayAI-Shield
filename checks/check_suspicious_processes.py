@@ -7,7 +7,8 @@ Looks for:
 - Scheduled tasks created by AI tool processes
 - Registry Run keys added recently
 - Processes with unusual parent-child relationships
-- PowerShell with encoded commands (common obfuscation)
+- PowerShell with encoded commands (common obfuscation); the payload is decoded and judged. A command from a tool you accepted
+  (trusted_encoded_parents) whose only red flag is a web address is a WARN-RISK with the full decoded text, not a FAIL
 - curl/wget running outside expected dirs
 """
 
@@ -146,12 +147,14 @@ def find_encoded_commands(command_lines) -> list[str]:
 # Content that makes a decoded payload suspicious: download cradles, in-memory execution,
 # hidden windows, policy/AMSI bypass. Many legitimate tools (MCP shell wrappers, installers)
 # also use -EncodedCommand, so the payload is decoded and judged instead of flagged blindly.
-SUSPICIOUS_PAYLOAD = re.compile(
+HARD_PAYLOAD = re.compile(
     r"downloadstring|downloadfile|downloaddata|net\.webclient|invoke-webrequest|\biwr\b|\bcurl\b|"
     r"invoke-expression|\biex\b|frombase64string|start-bitstransfer|-w(?:indowstyle)?\s+hidden|"
-    r"amsi|bypass|reflection\.assembly|virtualalloc|https?://",
+    r"amsi|bypass|reflection\.assembly|virtualalloc",
     re.IGNORECASE,
 )
+URL_PAYLOAD = re.compile(r"https?://", re.IGNORECASE)         # a web address alone: suspicious, but not a download cradle by itself
+SUSPICIOUS_PAYLOAD = re.compile(HARD_PAYLOAD.pattern + "|" + URL_PAYLOAD.pattern, re.IGNORECASE)
 
 
 def decode_encoded_command(line: str) -> str | None:
@@ -177,7 +180,29 @@ def classify_encoded_command(line: str) -> tuple[bool, str]:
     if decoded is None:
         return True, "(could not decode)"
     preview = " ".join(decoded.split())[:90]
-    return bool(SUSPICIOUS_PAYLOAD.search(decoded)), preview
+    hit = SUSPICIOUS_PAYLOAD.search(decoded)
+    if hit:      # the preview is only the start of the command; say what made it suspicious, even when that is further in
+        preview += " [matched: " + " ".join(decoded[hit.start():hit.start() + 70].split()) + "]"
+    return bool(hit), preview
+
+
+# A detail line starting with this text is an encoded command from a tool you accepted, run() turns it into a WARN-RISK.
+RISK_PREFIX = "Accepted tool encoded command"
+
+
+def trusted_entry_for(source: str, decoded: str | None, trusted) -> dict | None:
+    """The config entry that accepts this command, or None. An entry is {"parent": "python.exe -m windows_mcp", "starts_with": "<start of the
+    decoded command>"}: BOTH must match (the parent text exactly, ignoring case, and the decoded command must begin with starts_with), so a
+    lookalike process or a command that does not start the way the tool's commands do is not accepted."""
+    if not decoded:
+        return None
+    for entry in trusted or []:
+        if not isinstance(entry, dict):
+            continue
+        parent, start = (entry.get("parent") or "").strip().lower(), entry.get("starts_with") or ""
+        if parent and start and source.strip().lower() == parent and decoded.lstrip().startswith(start):
+            return entry
+    return None
 
 
 def get_powershell_command_lines() -> list[str]:
@@ -200,7 +225,7 @@ def get_powershell_command_lines() -> list[str]:
     return [ln for ln in result.stdout.splitlines() if ln.strip()]
 
 
-def check_encoded_powershell() -> tuple[list[str], list[str]]:
+def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
     issues, details = [], []
     try:
         for line in find_encoded_commands(get_powershell_command_lines()):
@@ -209,7 +234,11 @@ def check_encoded_powershell() -> tuple[list[str], list[str]]:
                 source, _, line = line.partition("\t")
             suspicious, preview = classify_encoded_command(line)
             started = f" (started by {source[7:]})" if source else ""
-            if suspicious:
+            decoded = decode_encoded_command(line)
+            if suspicious and source and trusted_entry_for(source[7:], decoded, trusted) and not HARD_PAYLOAD.search(decoded):
+                # An accepted tool, and the only thing that made it suspicious is a web address: show it in full, as an accepted risk.
+                details.append(f"{RISK_PREFIX} ({source[7:]}) contains a web address, id {_payload_id(line)}, decoded: {' '.join(decoded.split())[:2000]}")
+            elif suspicious:
                 issues.append(f"Suspicious encoded PowerShell command running{started}, id {_payload_id(line)}, decoded: {preview}")
             else:
                 details.append(f"Encoded PowerShell with benign-looking payload (tool wrapper?): {preview}")
@@ -227,7 +256,8 @@ def run(config: dict) -> CheckResult:
     allowed_tasks = config.get("checks", {}).get(check_id, {}).get("allowed_tasks", [])
 
     # Run sub-checks
-    for fn in [lambda: check_scheduled_tasks(allowed_tasks), check_registry_run_keys, check_encoded_powershell]:
+    trusted = config.get("checks", {}).get(check_id, {}).get("trusted_encoded_parents", [])
+    for fn in [lambda: check_scheduled_tasks(allowed_tasks), check_registry_run_keys, lambda: check_encoded_powershell(trusted)]:
         issues, details = fn()
         all_issues.extend(issues)
         all_details.extend(details)
@@ -242,6 +272,18 @@ def run(config: dict) -> CheckResult:
                 "2. Clean registry Run keys: regedit → HKCU/HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n"
                 "3. Kill suspicious PowerShell: taskkill /IM powershell.exe /F (with caution)\n"
                 "4. Run a full scan with your antivirus (Windows Security > Virus & threat protection) immediately if persistence is detected"
+            )
+        )
+
+    risks = [d for d in all_details if d.startswith(RISK_PREFIX)]
+    if risks:
+        return CheckResult(
+            check_id=check_id, status="WARN-RISK", severity=severity,
+            message=f"{len(risks)} encoded PowerShell command(s) from an accepted tool contain a web address",
+            details=all_details,
+            remediation=(
+                "The tool is one you accepted (config: checks.suspicious_processes.trusted_encoded_parents), and nothing in the command is a download "
+                "cradle or an in-memory execution. Read the decoded text above; it is shown in full. If you did not ask for it, treat it as FAIL."
             )
         )
 

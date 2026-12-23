@@ -24,6 +24,7 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Detects AI-tool-spawned processes with suspicious network or file behavior",
+      "trusted_encoded_parents": [],
       "allowed_tasks": [
         {
           "name_prefix": "\\ClaudeMCP",

@@ -18,6 +18,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Fixed (release 1.2.1.0, PATCH)
 
+- **Suspicious Processes**: an encoded PowerShell command from a tool you accepted (`trusted_encoded_parents`, set in `config.local.json`; parent text and the start of the decoded command must both match) whose only red flag is a web address is now a WARN-RISK with the full decoded text, not a FAIL. A real cradle (download, `iex`, hidden window, bypass) from the same tool is still a FAIL. A FAIL now names what matched (`[matched: ...]`); before, the 90-character preview could hide it.
+
 - **Configure tab layout**: the Enabled box could be pushed out of its row when the window was narrow, because it was packed after a description that never wrapped. Each row is now a grid: severity, name, description (takes the spare width and wraps), Enabled (fixed last column). The scan interval and Save & Apply moved up onto the same line as the "Check Configuration" title, so they no longer sit in a column beside the list.
 - **Mouse wheel and keys on the Configure tab**: they did nothing there, because the Dashboard owned the only window-wide wheel and key bindings (Tk keeps one per event, so a second tab binding its own replaces the first). One `ScrollRouter` (`scroll_router.py`) now serves both tabs: events go to the canvas of the tab that is showing, only while its list is taller than the window, and Up/Down/Home/End are left to the scan interval box while it has the focus.
 
