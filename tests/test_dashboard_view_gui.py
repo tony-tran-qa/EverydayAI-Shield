@@ -226,3 +226,19 @@ def test_window_resize_with_folded_groups_keeps_header_widths(app, root):
         size(root, width, 600)
         for _s, _a, _c, h in headers(app):
             assert h.winfo_width() == app._dash_canvas.winfo_width()
+
+
+def test_rows_are_indented_under_their_group_header(app, root):
+    size(root, 1020, 700)
+    app._dash_collapsed = []
+    app._render_cards(app.engine.last_results)
+    root.update()
+    heads = {s: h for s, _a, _c, h in headers(app)}
+    for status, cid in (("FAIL", "a_fail"), ("WARN", "d_warn"), ("PASS", "f_pass")):
+        card = app.check_cards[cid]
+        row_badge = [w for w in walk(card) if w.winfo_class() == "Canvas"][0]
+        head_badge = [w for w in heads[status].winfo_children() if w.winfo_class() == "Canvas"][0]
+        assert row_badge.winfo_rootx() >= head_badge.winfo_rootx() + 16, (status, row_badge.winfo_rootx(), head_badge.winfo_rootx())
+        assert card.winfo_rootx() == heads[status].winfo_rootx()              # the row background still starts at the window edge
+        sev = [w for w in walk(card) if w.winfo_class() == "Label" and w.cget("text").startswith("[")][0]
+        assert sev.winfo_rootx() + sev.winfo_width() <= card.winfo_rootx() + card.winfo_width()

@@ -199,6 +199,17 @@ def _():
     for _s, _a, _c, h in headers():
         assert h.cget("bg") == shield.COLORS["bg_toolbar"] and h.pack_info()["fill"] == "x"
 
+@check("Dashboard view: the rows of a group are indented under its header (GROUP_INDENT), the group header is not")
+def _():
+    reset_view()
+    assert shield.GROUP_INDENT == 48
+    for card in app.check_cards.values():
+        body = card.winfo_children()[0]
+        assert body.pack_info()["padx"] in ((48, 0), "48 0", (48, 0.0)) or tuple(body.pack_info()["padx"]) == (48, 0), body.pack_info()["padx"]
+        assert card.pack_info()["padx"] == 0                                   # the row background still spans the full width
+    for _s, _a, _c, h in headers():
+        assert h.pack_info()["padx"] == 0
+
 @check("Dashboard view: inside a group the highest severity comes first")
 def _():
     reset_view()

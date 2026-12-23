@@ -70,6 +70,7 @@ TAB_NAMES = ["Dashboard", "Live Log", "Configure", "+ Add Check"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
+GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
 NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Open checks/ Folder)
 
 
@@ -741,7 +742,7 @@ def run(config: dict) -> CheckResult:
         card.pack(fill="x")
 
         body = tk.Frame(card, bg=BG_ROW, padx=16, pady=6)
-        body.pack(fill="x")
+        body.pack(fill="x", padx=(GROUP_INDENT, 0))     # rows sit under their group header's badge, not at the window edge
 
         # Header row
         hdr = tk.Frame(body, bg=BG_ROW)
