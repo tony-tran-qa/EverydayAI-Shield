@@ -123,7 +123,17 @@
       "severity": "HIGH",
       "description": "Reads the AI Activity log kept by EverydayAI-Handler and fails when a stored row was edited, removed, added by hand or cut off (hash chain, read-only); set activity_dir to the Handler's AI Activity folder",
       "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
-      "max_files": 35
+      "max_files": 200,
+      "max_cache_age_seconds": 21600
+    },
+    "ai_sanity": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Runs the ai_sanity signatures over the AI Activity log kept by EverydayAI-Handler (read-only): FAIL on a high-severity finding, WARN when it could not check everything; accept a finding in the Handler (AI Activity tab, Run sanity check); set activity_dir and allowlist_file to the Handler's folders",
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "allowlist_file": "%USERPROFILE%\\EverydayAI-Handler\\ai-sanity\\allowlist.txt",
+      "max_files": 3,
+      "max_cache_age_seconds": 900
     }
   },
   "allowed_processes": [

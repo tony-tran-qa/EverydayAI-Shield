@@ -21,7 +21,7 @@ DAY = "ai-activity-2026-01-10.jsonl"
 
 
 def config(folder, **extra):
-    return {"checks": {"ai_activity_chain": {"activity_dir": str(folder), **extra}}}
+    return {"checks": {"ai_activity_chain": {"activity_dir": str(folder), "max_cache_age_seconds": 0, **extra}}}   # 0: every scan reads everything
 
 
 def write(folder, n, start=0, name=DAY):
@@ -141,6 +141,115 @@ def test_the_check_never_writes_anything(tmp_path):
 
 
 def test_settings_default_and_can_be_overridden():
-    assert cc._cfg({})["max_files"] == 35 and cc._cfg({})["activity_dir"].endswith("ai-activity")
+    assert cc._cfg({})["max_files"] == 200 and cc._cfg({})["max_cache_age_seconds"] == 21600 and cc._cfg({})["activity_dir"].endswith("ai-activity")
     assert cc._cfg({"checks": {"ai_activity_chain": {"max_files": 5}}})["max_files"] == 5
     assert cc.run({"checks": {"ai_activity_chain": {"activity_dir": "C:\\no\\such\\folder\\x", "severity": "LOW"}}}).severity == "LOW"
+
+
+# ---- unchanged day files are not read again ---------------------------------------------------------------------------------
+
+import os  # noqa: E402
+
+
+def cached_config(folder, **extra):
+    return {"checks": {"ai_activity_chain": {"activity_dir": str(folder), "max_cache_age_seconds": 3600, **extra}}}
+
+
+class Counter:
+    """Counts the day files logchain really verifies."""
+    def __init__(self, monkeypatch):
+        self.names = []
+        real = logchain.verify_file
+        monkeypatch.setattr(logchain, "verify_file", lambda path, *a, **k: (self.names.append(Path(path).name), real(path, *a, **k))[1])
+
+
+def test_a_second_scan_reads_only_the_files_that_changed(tmp_path, monkeypatch):
+    write(tmp_path, 4, name="ai-activity-2026-01-10.jsonl")
+    write(tmp_path, 4, name="ai-activity-2026-01-11.jsonl")
+    counter = Counter(monkeypatch)
+    first = cc.run(cached_config(tmp_path))
+    assert first.status == "PASS" and sorted(counter.names) == ["ai-activity-2026-01-10.jsonl", "ai-activity-2026-01-11.jsonl"]
+    assert "2 read this scan, 0 unchanged" in first.details[0]
+    counter.names.clear()
+    second = cc.run(cached_config(tmp_path))
+    assert second.status == "PASS" and counter.names == [] and "0 read this scan, 2 unchanged" in second.details[0]
+    assert "8 chained row(s) in 2 file(s)" in second.message                      # same answer, no reading
+    write(tmp_path, 2, start=4, name="ai-activity-2026-01-11.jsonl")                # the Handler appends to today's file
+    counter.names.clear()
+    third = cc.run(cached_config(tmp_path))
+    assert third.status == "PASS" and counter.names == ["ai-activity-2026-01-11.jsonl"] and "10 chained row(s)" in third.message
+
+
+def test_an_edit_is_seen_even_when_the_file_was_cached(tmp_path):
+    write(tmp_path, 5)
+    assert cc.run(cached_config(tmp_path)).status == "PASS"
+    edit(tmp_path, "item2", "item9")                                               # same size; the modification time moves on
+    st = Path(tmp_path, DAY).stat()
+    os.utime(Path(tmp_path, DAY), ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    r = cc.run(cached_config(tmp_path))
+    assert r.status == "FAIL" and "changed" in "".join(r.details)
+
+
+def test_the_heads_file_changing_makes_a_cached_file_be_read_again(tmp_path, monkeypatch):
+    write(tmp_path, 5)
+    cc.run(cached_config(tmp_path))
+    heads = logchain.load_heads(tmp_path)
+    heads["files"][DAY]["head"] = "f" * 64                                         # the heads file now says the file ended with a row that is not there: a cut
+    logchain.save_heads(tmp_path, heads)
+    counter = Counter(monkeypatch)
+    r = cc.run(cached_config(tmp_path))
+    assert counter.names == [DAY] and r.status == "FAIL"
+
+
+def test_a_cached_result_is_not_trusted_past_the_cache_age(tmp_path, monkeypatch):
+    write(tmp_path, 5)
+    cache = {}
+    counter = Counter(monkeypatch)
+    folder = Path(tmp_path)
+    files = sorted(folder.glob(logchain.DEFAULT_PATTERN))
+    cc.verified_report(folder, files, 100, cache, now=1000.0)
+    cc.verified_report(folder, files, 100, cache, now=1050.0)
+    assert counter.names == [DAY]                                                  # second call was inside the age
+    cc.verified_report(folder, files, 100, cache, now=1101.0)
+    assert counter.names == [DAY, DAY]                                             # past the age: read again
+    cc.verified_report(folder, files, 0, cache, now=1102.0)
+    cc.verified_report(folder, files, 0, cache, now=1102.0)
+    assert counter.names == [DAY] * 4                                              # age 0: always read
+
+
+def test_a_file_that_leaves_the_window_leaves_the_cache(tmp_path):
+    write(tmp_path, 3, name="ai-activity-2026-01-10.jsonl")
+    write(tmp_path, 3, name="ai-activity-2026-01-11.jsonl")
+    cache, folder = {}, Path(tmp_path)
+    both = sorted(folder.glob(logchain.DEFAULT_PATTERN))
+    cc.verified_report(folder, both, 100, cache)
+    cc.verified_report(folder, both[1:], 100, cache)
+    assert sorted(cache[str(folder)]) == ["ai-activity-2026-01-11.jsonl"]
+
+
+def test_a_size_change_with_the_modification_time_put_back_is_seen(tmp_path):
+    write(tmp_path, 5)
+    assert cc.run(cached_config(tmp_path)).status == "PASS"
+    path = Path(tmp_path, DAY)
+    st = path.stat()
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"record_id": "x", "command": "added by hand"}) + "\n")      # a row with no chain value
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))                                  # timestamp put back: only the size gives it away
+    assert cc.run(cached_config(tmp_path)).status == "FAIL"
+
+
+def test_accepting_a_break_clears_a_cached_fail_without_the_file_changing(tmp_path):
+    write(tmp_path, 5)
+    edit(tmp_path, "item2", "item9")
+    assert cc.run(cached_config(tmp_path)).status == "FAIL"
+    assert logchain.accept(tmp_path, [Path(tmp_path, DAY)]) == 1                         # the day file itself is not touched
+    r = cc.run(cached_config(tmp_path))
+    assert r.status == "PASS" and "1 accepted break(s)" in r.details[0]
+
+
+def test_cache_age_zero_reads_every_file_on_every_scan(tmp_path, monkeypatch):
+    write(tmp_path, 3)
+    counter = Counter(monkeypatch)
+    cc.run(config(tmp_path))
+    cc.run(config(tmp_path))
+    assert counter.names == [DAY, DAY]

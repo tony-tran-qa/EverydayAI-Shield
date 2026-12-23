@@ -34,6 +34,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ollama_activity` | MEDIUM | Unexpected Ollama inference activity, VRAM anomalies while idle, outdated Ollama version |
 | `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
 | `ai_activity_chain` | HIGH | The AI Activity log kept by EverydayAI-Handler was edited, shortened or had rows added by hand (hash chain, read-only). See [AI Activity log chain](#ai-activity-log-chain-fails-on-an-edited-log) |
+| `ai_sanity` | HIGH | A signature found something in the AI Activity log (a tunnel started, a fetched script piped into a shell, an assistant's MCP config rewritten, security tooling switched off, a log source gone silent ...). See [AI sanity check](#ai-sanity-check-signatures-over-the-ai-activity-log) |
 
 ---
 
@@ -129,9 +130,24 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 
 - Read-only: it opens the newest `max_files` day files and the heads file and writes nothing. The chain code is `logchain.py`, the same file the Handler writes the chain with (kept identical by the shared-kit drift check).
 - Accepting a break: press **Accept breaks** in the Handler's AI Activity tab. The acceptance is stored in `chain-heads.json`, so this check passes again; a later, different change is a new break.
-- Cost per scan: not measured on the real folder. Estimate from a synthetic measurement (0.5 s to verify 20,000 rows): about 0.1 s per day file of 4,000 rows, so up to about 3 s for 35 files.
+- Cost per scan: a day file that has not changed (same size, same modification time, same heads entry) is not read again for `max_cache_age_seconds` (default 21600 = 6 hours; 0 = read everything every scan). The first scan after the Shield starts reads every day file in the window; after that a scan reads today's file and anything touched. Estimate from a synthetic measurement (0.5 s to verify 20,000 rows): about 0.1 s per day file of 4,000 rows, so the first scan over 180 day files is about 18 s and later scans well under a second. Not measured on the real folder or inside the running Shield. A file whose timestamp was set back by hand is re-read after at most the cache age.
 - Revert: set `"enabled": false` for `ai_activity_chain` in `config.json`.
-- Settings (config.json, `ai_activity_chain`): `activity_dir` (default `%USERPROFILE%\EverydayAI-Handler\ai-activity`, the Handler's default; set it to the folder the Handler's Activity folder setting points at, and do not commit that change), `max_files` (default 35), `severity`.
+- Settings (config.json, `ai_activity_chain`): `activity_dir` (default `%USERPROFILE%\EverydayAI-Handler\ai-activity`, the Handler's default; set it to the folder the Handler's Activity folder setting points at, and do not commit that change), `max_files` (default 200: the Handler's 180-day retention plus a margin), `max_cache_age_seconds` (default 21600), `severity`.
+
+## AI sanity check: signatures over the AI Activity log
+
+`ai_sanity` runs the shared `ai_sanity` package (a folder of the same name in this repository: Python files plus one TOML file per signature) over the day files that EverydayAI-Handler keeps, and turns the result into a `CheckResult`. The signatures are data, so adding or tuning one does not touch this check. See `ai_sanity\README.md` for the engine, the signature format and the compatibility contract.
+
+- Status: `FAIL` on a finding with severity high, or when a signature file no longer matches `signatures\MANIFEST.sha256`; `WARN` on medium/low findings or when the run could not look at everything ("NOT FULLY CHECKED": a signature had no rows from its input source, rows did not fit the record layout); `PASS` when every signature ran and none matched (accepted findings are counted); `SKIP` when the folder has no day files; `ERROR` when the engine could not run.
+- Each finding is one line in the details (`[!]` high, `[~]` other) and one row in the findings history. Repeats of the same command are grouped into one line with a count. A finding names the day file, row and record id; it never contains command text.
+- Accepting a finding: in the Handler, AI Activity tab, **Run sanity check**, select it, **Accept this command...** (needs a reason). The line goes to the Handler's allowlist; this check reads that file, read-only, so the next scan treats the command as accepted and counts it. Delete the line to stop accepting it. The Shield never writes the allowlist.
+- Read-only. A run over an unchanged folder is not repeated (the result is kept until a day file or the allowlist changes, or `max_cache_age_seconds`).
+- Cost per run, measured on Python 3.14 over 7 day files (14.5 MB, 21,333 rows): about 5.7 s of one core and 26 MB peak Python memory. Default `max_files` is 3, which is estimated at about 2.5 s per run. The Handler appends to today's file all day, so the run repeats about every scan interval (180 s): estimated 1 to 2 % of one core on average. Not measured inside the running Shield; the cached path costs 0.13 ms (fingerprint of the day files).
+- Evidence, not a lock: anything that can write the activity folder or the allowlist can hide an event. `ai_activity_chain` watches the log itself.
+- Revert: set `"enabled": false` for `ai_sanity` in `config.json`.
+- Settings (config.json, `ai_sanity`): `activity_dir` and `allowlist_file` (defaults are the Handler's own under `%USERPROFILE%\\EverydayAI-Handler`; set them to where the Handler's settings point, and do not commit that change), `max_files` (default 3), `max_cache_age_seconds` (default 900; 0 = run every scan), `severity`.
+- Packaging: pure Python plus the `ai_sanity\signatures` data folder; for PyInstaller add `--add-data "ai_sanity/signatures;ai_sanity/signatures"` (details in `ai_sanity\README.md`). The package has no settings file of its own.
+- Updating the package: change it in the UI style template, test it there, then copy the whole folder into the Handler and here. `check_ui_drift.py <app folder> --strict` (in the template) reports any difference. Never edit this copy.
 
 ## Ollama exposure: expected status loopback only
 
@@ -393,6 +409,7 @@ EverydayAI-Shield/
 ├── gui_theme.py                       # Colours, sizes and fonts of the form (shared EverydayAI kit, UI_STYLE_VERSION inside)
 ├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
 ├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)
+├── ai_sanity/                         # Signature engine and signatures (shared with EverydayAI-Handler; identical copy, see its README.md)
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
@@ -410,6 +427,7 @@ EverydayAI-Shield/
 │   ├── check_suspicious_processes.py     # Persistence mechanisms
 │   ├── check_browser_extension_audit.py  # Chrome/Edge extension risks
 │   ├── check_ai_activity_chain.py        # AI Activity log edited, cut or added to by hand (hash chain)
+│   ├── check_ai_sanity.py                # Signatures over the AI Activity log (tunnels, piped installers, MCP config changes ...)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log

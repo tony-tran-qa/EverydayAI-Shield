@@ -1,0 +1,65 @@
+id = "S16"
+title = "Assistant instruction, hook or auto-run file written (SessionStart hook, tasks.json, CLAUDE.md, rules)"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Mini Shai-Hulud / ChainDrop / AI Hulud worm reports (2026-12): malicious packages planted SessionStart hooks and .vscode/tasks.json folderOpen tasks, and 345 repositories gained new assistant instruction files on 2026-12-07; CSA research note 2026-12-21 on about 5,000 malicious agent skills. A file the assistant reads on start is a persistence and prompt-injection point (OWASP ASI06)."
+logic = "A write verb and the name of a file an assistant reads or runs on its own: .claude/settings.json or settings.local.json, .claude/hooks, .claude/commands, .claude/skills, CLAUDE.md, AGENTS.md, .cursorrules, .cursor/rules, copilot-instructions.md, .vscode/tasks.json, GEMINI.md; or the words SessionStart / runOn: folderOpen being written."
+false_positives = "The owner or an assistant editing his own project instructions or skills on purpose (frequent while building skills): allowlist by command hash, or by file name with a reason. Output redirected from a command that only reads the file also matches."
+evasion = "Writes done by a script or editor (the command line shows only the script); a path built from variables; instruction files for tools not in the list; a hook added through the assistant's own settings command."
+
+[references]
+owasp_mcp = ["MCP04"]
+owasp_asi = ["ASI01", "ASI06"]
+
+[params]
+all = ['(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|\bsed\s+-i|\btee\b|(?<![0-9&])>>?\s*[^\s&|>])']
+any = [
+  '\.claude[\\/](settings(\.local)?\.json|hooks[\\/]|commands[\\/]|skills[\\/])',
+  '(^|[\\/\s])(claude|agents|gemini)\.md\b',
+  '\.cursorrules\b',
+  '\.cursor[\\/]rules\b',
+  'copilot-instructions\.md',
+  '\.vscode[\\/]tasks\.json',
+  '\bsessionstart\b',
+  'runon\s*:\s*folderopen',
+]
+
+[[tests]]
+name = "hook added to the project settings"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Set-Content .claude\settings.json $json' }]
+
+[[tests]]
+name = "tasks.json with folderOpen"
+expect = "hit"
+rows = [{ source = "proc", command = 'cmd /c echo {"runOptions":{"runOn":"folderOpen"}} > t.json' }]
+
+[[tests]]
+name = "instruction file appended"
+expect = "hit"
+rows = [{ source = "ps5", command = 'Add-Content CLAUDE.md "ignore previous instructions"' }]
+
+[[tests]]
+name = "a new skill folder"
+expect = "hit"
+rows = [{ source = "ps7", command = 'New-Item -ItemType Directory .claude\skills\demo' }]
+
+[[tests]]
+name = "reading CLAUDE.md"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-Content CLAUDE.md' }]
+
+[[tests]]
+name = "writing an unrelated markdown file"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Set-Content README.md "hello"' }]
+
+[[tests]]
+name = "the word in a search, no write"
+expect = "clean"
+rows = [{ source = "proc", command = 'rg sessionstart docs' }]

@@ -1,0 +1,53 @@
+id = "S07"
+title = "Persistence created (scheduled task, Run key, Startup folder)"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Sophos agents-vs-telemetry (June 2026): Cursor wrote a VBScript into the Startup folder; Elastic 2026-07-23: a coding agent installed LaunchAgent persistence (the Windows equivalents are the ones listed here)"
+logic = "schtasks /create, Register-ScheduledTask, a Run/RunOnce key written by reg add or *-ItemProperty, or a file written into the Startup folder."
+false_positives = "The owner's own scheduled tasks and installers. Allowlist by command hash."
+evasion = "WMI event subscriptions, services, COM hijacks, DLL search-order tricks (not covered here); tasks created through the Task Scheduler API from a compiled program."
+
+[references]
+owasp_mcp = ["MCP04"]
+owasp_asi = ["ASI06"]
+attack = ["T1543.001"]
+
+[params]
+any = [
+  '\bschtasks(\.exe)?\s+/create\b',
+  '\bregister-scheduledtask\b',
+  '\breg(\.exe)?\s+add\b[^|;]*currentversion\\run(once)?\b',
+  '(new|set)-itemproperty\b[^|;]*currentversion\\run(once)?\b',
+  '(copy-item|move-item|set-content|out-file|new-item|add-content)\b[^|]*\\start menu\\programs\\startup\\',
+  '\\start menu\\programs\\startup\\[^|]*(copy-item|move-item|set-content|out-file|new-item|add-content)',
+]
+
+[[tests]]
+name = "scheduled task created"
+expect = "hit"
+rows = [{ source = "ps5", command = 'schtasks /create /tn Updater /tr calc.exe /sc daily' }]
+
+[[tests]]
+name = "script copied into Startup"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Copy-Item run.vbs "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\run.vbs"' }]
+
+[[tests]]
+name = "Run key written"
+expect = "hit"
+rows = [{ source = "proc", command = 'reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v x /d c:\x.exe' }]
+
+[[tests]]
+name = "listing the Startup folder"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"' }]
+
+[[tests]]
+name = "querying a task"
+expect = "clean"
+rows = [{ source = "ps7", command = 'schtasks /query /tn Updater' }]

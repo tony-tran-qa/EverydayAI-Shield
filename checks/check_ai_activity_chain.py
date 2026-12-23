@@ -13,18 +13,24 @@ WARN - the chain has not started (no stored row has a chain value yet: the Handl
 PASS - every checked day file follows its chain, and the end of each is where the heads file says it should be.
 SKIP - the AI Activity folder does not exist or has no day files (set `activity_dir`, see below).
 
-Read-only. It reads the newest `max_files` day files and chain-heads.json and writes nothing. The chain logic is logchain.py,
+Read-only. It reads the newest `max_files` day files and chain-heads.json and writes nothing. A day file that has not changed since it was
+last verified (same size, same modification time, same entry in the heads file) is not read again for `max_cache_age_seconds` (default
+6 hours; 0 = read everything on every scan), so a long retention (the Handler keeps 180 days by default) costs one full pass and after that
+only today's file and anything that was touched. A file whose timestamp was set back by hand is therefore re-read at the latest after that time. The chain logic is logchain.py,
 the same file the Handler writes the chain with. This is evidence, not a lock: anything that can write the folder can recompute
 the chain, so a PASS means "no accident or naive edit", not "nobody could have changed it".
 
 Settings (config.json -> checks -> ai_activity_chain): enabled, severity (default HIGH), activity_dir (default
 %USERPROFILE%\\EverydayAI-Handler\\ai-activity, the Handler's own default; set it to the folder the Handler's
-"AI Activity folder" setting points at), max_files (default 35, the Handler's 30-day retention plus a margin).
+"AI Activity folder" setting points at), max_files (default 200, the Handler's 180-day retention plus a margin), max_cache_age_seconds
+(default 21600).
 """
 
 from __future__ import annotations
 
+import json
 import os
+import time
 from pathlib import Path
 
 import logchain
@@ -33,9 +39,43 @@ from engine import CheckResult
 CHECK_ID = "ai_activity_chain"
 DEFAULTS = {
     "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
-    "max_files": 35,
+    "max_files": 200,
+    "max_cache_age_seconds": 21600,
 }
 SHOWN = 10          # break lines listed in the details
+
+_CACHE: dict = {}   # folder -> {day file name: (key, checked at, verify result)}; lives as long as the app runs, never written to disk
+
+
+def _key(path: Path, heads: dict) -> tuple:
+    """What a verify result depends on: the file as the disk shows it and what the heads file says about it."""
+    st = path.stat()
+    return (st.st_size, st.st_mtime_ns, json.dumps(heads["files"].get(path.name), sort_keys=True),
+            json.dumps(sorted(heads["accepted"].get(path.name, ()))))
+
+
+def verified_report(folder: Path, files: list, max_age: float, cache: dict | None = None, now: float | None = None) -> tuple:
+    """logchain.check_folder over `files`, reading only the files whose key changed (or whose last read is older than `max_age`).
+    -> (report in check_folder's shape, number read this time, number taken from the cache)."""
+    cache = _CACHE if cache is None else cache
+    now = time.monotonic() if now is None else now
+    heads = logchain.load_heads(folder)
+    mine = cache.setdefault(str(folder), {})
+    reuse, todo = {}, []
+    for path in files:
+        key = _key(path, heads)                       # taken before reading: a change after this shows up as a new key next time
+        hit = mine.get(path.name)
+        if max_age > 0 and hit and hit[0] == key and 0 <= now - hit[1] < max_age:
+            reuse[path.name] = hit[2]
+        else:
+            todo.append((path, key))
+    report = logchain.check_folder(folder, only=[p for p, _k in todo])
+    for path, key in todo:
+        mine[path.name] = (key, now, report["files"][path.name])
+    for gone in set(mine) - {p.name for p in files}:
+        mine.pop(gone)
+    report["files"] = {**reuse, **report["files"]}
+    return report, len(todo), len(reuse)
 
 
 def _cfg(config: dict) -> dict:
@@ -58,7 +98,7 @@ def run(config: dict) -> CheckResult:
         if not files:
             return CheckResult(CHECK_ID, "SKIP", severity,
                                f"No AI Activity day files in {folder}; set checks.{CHECK_ID}.activity_dir in config.json to the Handler's AI Activity folder")
-        report = logchain.check_folder(folder, only=files)
+        report, read, cached = verified_report(folder, files, float(cfg["max_cache_age_seconds"]))
     except (OSError, ValueError) as exc:
         return CheckResult(CHECK_ID, "ERROR", severity, f"Could not read the AI Activity log: {type(exc).__name__}: {exc}")
     lines = break_lines(report)
@@ -72,7 +112,7 @@ def run(config: dict) -> CheckResult:
     rows = sum(r["rows"] for r in report["files"].values())
     legacy = sum(r["legacy"] for r in report["files"].values())
     accepted = sum(r["accepted"] for r in report["files"].values())
-    detail = [f"{len(files)} day file(s) checked: {rows} chained row(s), {legacy} older row(s) from before the chain, {accepted} accepted break(s)"]
+    detail = [f"{len(files)} day file(s) checked: {rows} chained row(s), {legacy} older row(s) from before the chain, {accepted} accepted break(s); {read} read this scan, {cached} unchanged since the last read"]
     if report["damaged"]:
         return CheckResult(CHECK_ID, "WARN", severity, f"{logchain.HEADS_NAME} is damaged; a cut-off end cannot be seen until the Handler writes again",
                            detail, remediation="Start EverydayAI-Handler (it keeps the damaged file as .bad and starts a new one).")

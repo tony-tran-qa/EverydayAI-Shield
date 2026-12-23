@@ -1,0 +1,53 @@
+id = "S13"
+title = "Recon sweep: many system-discovery commands in a short time"
+version = 1
+status = "active"
+severity = "low"
+confidence = "low"
+rule_type = "threshold"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Elastic 2026-07-23: process-discovery building blocks and GenAI child-process volume are context until secrets, tunnels or persistence appear; a MULTIPLIER, never a finding on its own (design draft S11/S13)"
+logic = "At least 5 discovery commands (whoami /all, net user/group, systeminfo, arp -a, netstat, ipconfig /all, Get-LocalUser, nltest, quser) inside 120 seconds."
+false_positives = "High here: the owner lets assistants look around and runs diagnostics. Use as a score input next to S05, S06, S08, S18, not as an alert."
+evasion = "Slow-and-low discovery spread over hours; discovery through WMI/CIM or .NET calls."
+
+[references]
+attack = ["T1057"]
+
+[params]
+count = 5
+window = 120
+
+[params.match]
+any = ['\bwhoami\s+/(all|priv|groups)', '\bnet(\.exe)?\s+(user|localgroup|group|view|share)\b', '\bsysteminfo\b', '\barp\s+-a\b', '\bnetstat\b', '\bipconfig\s+/all\b', '\bget-localuser\b', '\bget-localgroup\b', '\bnltest\b', '\bquser\b|\bqwinsta\b']
+
+[[tests]]
+name = "five discovery commands in five seconds"
+expect = "hit"
+rows = [
+  { source = "ps7", command = 'whoami /all' },
+  { source = "ps7", command = 'net user' },
+  { source = "ps7", command = 'systeminfo' },
+  { source = "ps7", command = 'arp -a' },
+  { source = "ps7", command = 'netstat -ano' },
+]
+
+[[tests]]
+name = "only two"
+expect = "clean"
+rows = [
+  { source = "ps7", command = 'whoami /all' },
+  { source = "ps7", command = 'systeminfo' },
+]
+
+[[tests]]
+name = "five ordinary commands"
+expect = "clean"
+rows = [
+  { source = "ps7", command = 'Get-Date' },
+  { source = "ps7", command = 'Get-Location' },
+  { source = "ps7", command = 'Get-ChildItem' },
+  { source = "ps7", command = 'Get-Content a.txt' },
+  { source = "ps7", command = 'Get-Content b.txt' },
+]

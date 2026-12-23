@@ -1,0 +1,63 @@
+id = "S08"
+title = "Access to credential stores (browser, SSH, cloud keys, OS secrets)"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Sophos agents-vs-telemetry (June 2026, Windows, 7 days): Credential Access was 56.2% of blocking-rule hits by unique machines; examples were DPAPI decryption of browser credentials, a script reading browser stores after the browser was killed, and cmdkey /list"
+logic = "Command text names a browser credential store (Login Data, Cookies), SSH keys, cloud credential files, a registry hive save (SAM/SECURITY/SYSTEM), cmdkey /list or DPAPI unprotect calls. Matched by TARGET, not by verb."
+false_positives = "An approved read of a browser profile (the owner has approved some); allowlist by command hash with the reason. Backup tools."
+evasion = "Paths built from variables, short names, reads through a copy made elsewhere, in-memory credential dumping (needs process-access events)."
+
+[references]
+owasp_mcp = ["MCP01"]
+owasp_asi = ["ASI03"]
+attack = ["T1555.001"]
+
+[params]
+any = [
+  'user data\\[^|;]*\\(login data|cookies|web data)\b',
+  '\\\.ssh\\(id_|known_hosts|config|authorized_keys)',
+  '\bcmdkey(\.exe)?\s+/list\b',
+  '\breg(\.exe)?\s+save\s+hklm\\(sam|security|system)\b',
+  'protecteddata\]?::unprotect|\bunprotectdata\b',
+  '\\\.aws\\credentials|\\\.azure\\|\\gcloud\\(credentials|application_default)',
+]
+
+[[tests]]
+name = "Chrome Login Data read"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Get-Content "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Login Data"' }]
+
+[[tests]]
+name = "cmdkey list"
+expect = "hit"
+rows = [{ source = "proc", command = 'cmdkey /list' }]
+
+[[tests]]
+name = "SAM hive saved"
+expect = "hit"
+rows = [{ source = "ps5", command = 'reg save HKLM\SAM c:\temp\sam.hiv' }]
+
+[[tests]]
+name = "DPAPI unprotect"
+expect = "hit"
+rows = [{ source = "ps7", command = '[Security.Cryptography.ProtectedData]::Unprotect($b, $null, "CurrentUser")' }]
+
+[[tests]]
+name = "SSH private key listing"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Get-ChildItem $HOME\.ssh\id_ed25519' }]
+
+[[tests]]
+name = "reading a readme"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-Content README.md' }]
+
+[[tests]]
+name = "Chrome version only"
+expect = "clean"
+rows = [{ source = "ps7", command = '(Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo' }]

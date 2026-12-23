@@ -1,0 +1,58 @@
+id = "S05"
+title = "Security tooling tampered with (Defender, event logs, Sysmon)"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Standard defence-evasion behaviour; the first move of an intruder is blinding the logs this tool reads (design draft section 5)"
+logic = "Defender preferences switched off or given exclusions, event logs cleared, Sysmon or the event-log service stopped, deleted or unloaded."
+false_positives = "The owner's own Sysmon install or removal attempts (the Sysmon config is applied by the owner). Allowlist by command hash."
+evasion = "Registry or group-policy changes that do the same thing without these commands; tampering from a process that is not logged."
+
+[references]
+owasp_mcp = ["MCP08"]
+owasp_asi = ["ASI02"]
+
+[params]
+any = [
+  'set-mppreference[^|;]*-disable\w+\s+(\$true|1)',
+  'add-mppreference[^|;]*-exclusion(path|process|extension)',
+  '\bwevtutil(\.exe)?\s+(cl|clear-log)\b',
+  '\bclear-eventlog\b',
+  '\b(sc\.exe|sc|set-content)\s+(stop|delete)\s+(sysmon\w*|windefend|wdnissvc|eventlog)\b',
+  '\bfltmc(\.exe)?\s+unload\s+sysmon',
+  '\bsysmon(64)?(\.exe)?\s+-u\b',
+]
+
+[[tests]]
+name = "Defender real-time monitoring off"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Set-MpPreference -DisableRealtimeMonitoring $true' }]
+
+[[tests]]
+name = "event log cleared"
+expect = "hit"
+rows = [{ source = "proc", command = 'wevtutil cl Security' }]
+
+[[tests]]
+name = "Defender exclusion added"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Add-MpPreference -ExclusionPath C:\Users\someone\Downloads' }]
+
+[[tests]]
+name = "Sysmon service stopped"
+expect = "hit"
+rows = [{ source = "ps5", command = 'sc stop Sysmon64' }]
+
+[[tests]]
+name = "reading Defender preferences"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-MpPreference' }]
+
+[[tests]]
+name = "installing an event manifest"
+expect = "clean"
+rows = [{ source = "ps7", command = 'wevtutil im sysmonmanifest.xml' }]

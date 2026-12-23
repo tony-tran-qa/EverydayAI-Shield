@@ -1,0 +1,46 @@
+id = "S01"
+title = "Assistant extension or MCP server switched on or off, or removed"
+version = 1
+status = "active"
+severity = "medium"
+confidence = "high"
+rule_type = "pattern"
+inputs = ["mcpstate", "chromestate"]
+needs = ["command"]
+source = "OWASP MCP Top 10 (MCP09 shadow MCP servers, MCP02 privilege escalation via scope creep): an extension that is switched on gives the assistant new reach (file system, browser). The Handler writes a status row only when a flag changes, so every row after the first-check baseline is a change worth a look."
+logic = "A status row from the desktop-app extension state (mcpstate) or the Chrome extension state (chromestate) that reports Enabled, Disabled or Removed and is not the first-check baseline."
+false_positives = "The owner switching an extension on purpose (expected, a few times a week at most). Status rows carry the extension in the Tool Type column, not in the command text, so the allowlist cannot name one extension: expect to review each flip rather than accept them."
+evasion = "A change made while the Handler was not running is only noticed at the next collection (and stamped then); a server added through a project file instead of the desktop app's extension list (for example Playwright MCP) is not an extension row at all (see S09 for the config write)."
+
+[references]
+owasp_mcp = ["MCP02", "MCP09"]
+owasp_asi = ["ASI04"]
+
+[params]
+any = ['^status:\s*(enabled|disabled|removed)\b']
+none = ['first check']
+
+[[tests]]
+name = "extension switched on"
+expect = "hit"
+rows = [{ source = "mcpstate", tool_type = "Filesystem (extension)", command = "Status: Enabled" }]
+
+[[tests]]
+name = "extension removed"
+expect = "hit"
+rows = [{ source = "mcpstate", command = "Status: Removed (settings file gone)" }]
+
+[[tests]]
+name = "Chrome extension disabled by the user"
+expect = "hit"
+rows = [{ source = "chromestate", command = "Status: Disabled (disable_reasons=1)" }]
+
+[[tests]]
+name = "first-check baseline is not a change"
+expect = "clean"
+rows = [{ source = "mcpstate", command = "Status: Enabled (first check)" }, { source = "chromestate", command = "Status: Disabled (first check)" }]
+
+[[tests]]
+name = "a row from another source that says the same words"
+expect = "clean"
+rows = [{ source = "ps7", command = "Status: Enabled" }]

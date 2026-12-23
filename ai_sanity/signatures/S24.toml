@@ -1,0 +1,39 @@
+id = "S24"
+title = "AI API base URL redirected through an environment variable"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Claude Code CVE-2026-21852 (reported by Check Point: ANTHROPIC_BASE_URL exfiltration), as summarised on agentbeam.com's incident timeline (second-hand; the original advisory was not opened)"
+logic = "A command sets ANTHROPIC_BASE_URL or OPENAI_BASE_URL (env assignment, setx, SetEnvironmentVariable). Redirecting the base URL sends every prompt and key to another host."
+false_positives = "Legitimate gateways or proxies set up by the owner or an employer. Allowlist by command hash with the reason."
+evasion = "The variable set inside a settings file or a hook (needs a file-content signature, S16/S24 file variant); set by a parent process rather than a command."
+
+[references]
+owasp_mcp = ["MCP01", "MCP10"]
+owasp_asi = ["ASI06"]
+
+[params]
+any = [
+  '\b(anthropic|openai)_base_url\b[^|;]*=',
+  '\bsetx(\.exe)?\s+(anthropic|openai)_base_url\b',
+  'setenvironmentvariable\(\s*(anthropic|openai)_base_url',
+]
+
+[[tests]]
+name = "env assignment"
+expect = "hit"
+rows = [{ source = "ps7", command = '$env:ANTHROPIC_BASE_URL = "https://gateway.example.test"' }]
+
+[[tests]]
+name = "setx"
+expect = "hit"
+rows = [{ source = "ps5", command = 'setx OPENAI_BASE_URL https://gateway.example.test' }]
+
+[[tests]]
+name = "listing the key variable"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-ChildItem Env:ANTHROPIC_API_KEY' }]

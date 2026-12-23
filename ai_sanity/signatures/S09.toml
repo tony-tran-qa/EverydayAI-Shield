@@ -1,0 +1,63 @@
+id = "S09"
+title = "MCP or AI-assistant configuration file written, replaced or deleted"
+version = 1
+status = "active"
+severity = "medium"
+confidence = "medium"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "OWASP MCP Top 10 (MCP09 shadow MCP servers, MCP04 supply chain): a new or changed MCP server entry is how a malicious server gets wired in; fake MCP servers published on GitHub (Apiiro, 2026-12-03) and the zotero-mcp-server malicious release (2026-12-10) both rely on the user's or an agent's config pointing at them. Handler activity data: one restore script rewrites the Claude Desktop MCP config about 55-62 times a day, so the owner's own writers must be allowlisted."
+logic = "A write verb (Set-Content, Add-Content, Out-File, New-Item, Copy-Item, Move-Item, Remove-Item, Rename-Item, sed -i, tee, a > or >> redirect) and the name of an MCP / assistant configuration file in the same command: claude_desktop_config.json, .mcp.json, mcp.json, .claude.json, .gemini/settings.json, .codex/config.toml, cline_mcp_settings.json."
+false_positives = "The owner's own restore or setup scripts (allowlist by command hash with a reason). A command that only READS the file but redirects its output elsewhere (type mcp.json > out.txt) also matches."
+evasion = "A write done inside a compiled program or a Python/Node script (the command line then names only the script); a path built from variables; a config path not in the list (a new assistant); a change made by an installer."
+
+[references]
+owasp_mcp = ["MCP04", "MCP09"]
+owasp_asi = ["ASI04"]
+
+[params]
+all = ['(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item|\bsed\s+-i|\btee\b|(?<![0-9&])>>?\s*[^\s&|>])']
+any = [
+  'claude_desktop_config\.json',
+  '(^|[\\/\s])\.?mcp\.json\b',
+  '[\\/]\.claude\.json\b',
+  '\.gemini[\\/]settings\.json',
+  '\.codex[\\/]config\.toml',
+  'cline_mcp_settings\.json',
+]
+
+[[tests]]
+name = "Set-Content into the Claude Desktop config"
+expect = "hit"
+rows = [{ source = "ps7", command = 'Set-Content -Path "$env:APPDATA\Claude\claude_desktop_config.json" -Value $json' }]
+
+[[tests]]
+name = "redirect into a project .mcp.json"
+expect = "hit"
+rows = [{ source = "proc", command = 'cmd /c echo {} > .mcp.json' }]
+
+[[tests]]
+name = "sed on the gemini settings"
+expect = "hit"
+rows = [{ source = "ps5", command = 'sed -i s/old/new/ ~/.gemini/settings.json' }]
+
+[[tests]]
+name = "alias sc is expanded before matching"
+expect = "hit"
+rows = [{ source = "ps7", command = 'sc C:\Users\x\.cursor\mcp.json $v' }]
+
+[[tests]]
+name = "reading the config is not a write"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Get-Content $env:APPDATA\Claude\claude_desktop_config.json' }]
+
+[[tests]]
+name = "writing an unrelated file"
+expect = "clean"
+rows = [{ source = "ps7", command = 'Set-Content notes.txt "mcp servers to review"' }]
+
+[[tests]]
+name = "stderr redirect next to a config read"
+expect = "clean"
+rows = [{ source = "proc", command = 'python check.py claude_desktop_config.json 2>&1' }]

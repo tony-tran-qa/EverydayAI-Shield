@@ -1,0 +1,46 @@
+id = "S17"
+title = "Package run straight from a registry without a pinned version"
+version = 1
+status = "active"
+severity = "medium"
+confidence = "low"
+rule_type = "pattern"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "zotero-mcp-server malicious release 2026-12-10 (stolen maintainer credentials, >10,000 weekly downloads); fake MCP servers on GitHub that run a stealer before the first tool call (Apiiro, reported 2026-12-03); Sigma examples for npx/uvx/bunx -y and mcp; CSA MCP supply-chain notes"
+logic = "npx/bunx/pnpm dlx with -y/--yes, or uvx, with no @x.y.z or ==x version. An unpinned runner installs whatever the registry serves today, which is how a compromised release reaches an MCP client."
+false_positives = "Common and legitimate. The owner's Playwright MCP is launched this way. Allowlist by package@version; pinning the version in the config clears the finding."
+evasion = "Package fetched by a script or a lock file rather than a visible runner command; version pinned to a tag that was moved."
+
+[references]
+owasp_mcp = ["MCP04", "MCP09"]
+owasp_asi = ["ASI04"]
+
+[params]
+any = ['\b(npx|bunx)(\.cmd|\.exe)?\s+(-\S+\s+)*(-y|--yes)\b', '\bpnpm dlx\b', '\buvx(\.exe)?\s']
+none = ['@\d+\.\d+\.\d+', '==\d']
+
+[[tests]]
+name = "npx -y unpinned"
+expect = "hit"
+rows = [{ source = "ps7", command = 'npx -y @modelcontextprotocol/server-filesystem C:\work' }]
+
+[[tests]]
+name = "uvx unpinned"
+expect = "hit"
+rows = [{ source = "proc", command = 'uvx mcp-server-fetch' }]
+
+[[tests]]
+name = "npx -y with @latest"
+expect = "hit"
+rows = [{ source = "ps7", command = 'npx -y @playwright/mcp@latest' }]
+
+[[tests]]
+name = "npx -y pinned"
+expect = "clean"
+rows = [{ source = "ps7", command = 'npx -y @playwright/mcp@0.0.41' }]
+
+[[tests]]
+name = "npm test"
+expect = "clean"
+rows = [{ source = "ps7", command = 'npm test' }]
