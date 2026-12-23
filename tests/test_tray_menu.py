@@ -40,8 +40,10 @@ def fake_app(shield, config, saves=None):
 def test_the_menu_has_the_new_rows_in_order_with_separators(shield):
     tray = shield.TrayIcon(types.SimpleNamespace(on_demand_enabled=lambda: True))
     spec = tray.menu_spec()
-    assert [r[0] for r in spec] == ["Open Dashboard", "Run Scan Now", None, "eShield On-Demand", None, "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
-    assert all(r[1] is None for r in spec if r[0] is None) and all(callable(r[1]) for r in spec if r[0])
+    assert [r[0] for r in spec] == ["Open Dashboard", "Run Scan Now", None, "eShield On-Demand", None, "Help", None, "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
+    help_rows = next(r[1] for r in spec if r[0] == "Help")
+    assert [r[0] for r in help_rows] == ["About EverydayAI-Shield", "Open README"] and all(callable(r[1]) for r in help_rows)
+    assert all(r[1] is None for r in spec if r[0] is None) and all(callable(r[1]) for r in spec if r[0] and r[0] != "Help")
     checked = [r for r in spec if r[2]]
     assert [r[0] for r in checked] == ["eShield On-Demand"] and checked[0][2](None) is True
 
@@ -49,11 +51,13 @@ def test_the_menu_has_the_new_rows_in_order_with_separators(shield):
 def test_every_menu_action_reaches_the_app(shield):
     calls = []
     app = types.SimpleNamespace(show_window=lambda: calls.append("open"), run_scan_now=lambda: calls.append("scan"),
-                                toggle_on_demand=lambda: calls.append("toggle"), restart_app=lambda: calls.append("restart"),
+                                toggle_on_demand=lambda: calls.append("toggle"), show_about=lambda: calls.append("about"), open_readme=lambda: calls.append("readme"), restart_app=lambda: calls.append("restart"),
                                 quit_app=lambda: calls.append("quit"), on_demand_enabled=lambda: False)
-    for _label, action, _c in [r for r in shield.TrayIcon(app).menu_spec() if r[0]]:
+    for _label, action, _c in [r for r in shield.TrayIcon(app).menu_spec() if r[0] and r[0] != "Help"]:
         action()
-    assert calls == ["open", "scan", "toggle", "restart", "quit"]
+    for _label, action, _c in next(r[1] for r in shield.TrayIcon(app).menu_spec() if r[0] == "Help"):
+        action()
+    assert calls == ["open", "scan", "toggle", "restart", "quit", "about", "readme"]
 
 
 def test_refresh_menu_never_raises(shield):
@@ -130,3 +134,27 @@ def test_restart_in_a_packaged_build_says_it_is_not_available(shield, monkeypatc
     app = fake_app(shield, {})
     app.restart_app()
     assert app.quit_calls == [] and any("not available in a packaged build" in l for l in app.logger.lines)
+
+
+def test_help_menu_builds_as_a_real_pystray_submenu(shield):
+    pystray = pytest.importorskip("pystray")
+    app = types.SimpleNamespace(on_demand_enabled=lambda: False)
+    shield.pystray = pystray
+    items = shield.TrayIcon(app)._menu_items(shield.TrayIcon(app).menu_spec())
+    texts = [i.text if i is not pystray.Menu.SEPARATOR else "-" for i in items]
+    assert texts == ["Open Dashboard", "Run Scan Now", "-", "eShield On-Demand", "-", "Help", "-", "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
+    sub_items = list(items[texts.index("Help")].submenu.items)
+    assert [i.text for i in sub_items] == ["About EverydayAI-Shield", "Open README"]
+    assert items[0].default is True and items[texts.index("eShield On-Demand")].checked is not None
+
+
+def test_open_readme_opens_the_file_in_the_program_folder_or_logs_when_it_is_missing(shield, monkeypatch, tmp_path):
+    opened = []
+    monkeypatch.setattr(shield.os, "startfile", lambda p: opened.append(p), raising=False)
+    app = types.SimpleNamespace(logger=Log())
+    app.open_readme = types.MethodType(shield.EverydayAIShieldApp.open_readme, app)
+    app.open_readme()
+    assert opened == [str(shield.BASE_DIR / "README.md")]
+    monkeypatch.setattr(shield, "BASE_DIR", tmp_path)
+    app.open_readme()
+    assert len(opened) == 1 and any("README.md was not found" in l for l in app.logger.lines)

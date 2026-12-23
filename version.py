@@ -12,6 +12,7 @@ Stdlib only, no side effects on import, so a packaging script can read it with: 
 from __future__ import annotations
 
 APP_NAME = "EverydayAI-Shield"
+AUTHOR = "Tony Tran"          # shown in the About box
 __version__ = "1.2.1.0"
 
 

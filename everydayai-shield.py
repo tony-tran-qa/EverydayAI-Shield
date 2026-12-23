@@ -32,6 +32,8 @@ import ack_all
 import version
 import restart
 import on_demand_setting
+import about
+import build_info
 from gui_widgets import RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
@@ -174,20 +176,33 @@ class TrayIcon:
         if not TRAY_AVAILABLE:
             return
         img = create_tray_image("gray")
-        menu = pystray.Menu(*[
-            pystray.Menu.SEPARATOR if label is None else
-            pystray.MenuItem(label, action, default=(label == "Open Dashboard"), **({"checked": checked} if checked else {}))
-            for label, action, checked in self.menu_spec()])
+        menu = pystray.Menu(*self._menu_items(self.menu_spec()))
         self.icon = pystray.Icon("EverydayAI-Shield", img, "EverydayAI-Shield — Initializing", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
 
+    def _menu_items(self, rows):
+        """pystray items for the rows of menu_spec; an action that is a list of rows is a submenu."""
+        items = []
+        for label, action, checked in rows:
+            if label is None:
+                items.append(pystray.Menu.SEPARATOR)
+            elif isinstance(action, list):
+                items.append(pystray.MenuItem(label, pystray.Menu(*self._menu_items(action))))
+            else:
+                items.append(pystray.MenuItem(label, action, default=(label == "Open Dashboard"),
+                                              **({"checked": checked} if checked else {})))
+        return items
+
     def menu_spec(self):
-        """The right-click menu as (label, action, checked) rows; a label of None is a separator, `checked` is None for a plain item."""
+        """The right-click menu as (label, action, checked) rows; a label of None is a separator, `checked` is None for a plain item,
+        and an action that is a list of rows is a submenu (Help, as in other programs)."""
         return [
             ("Open Dashboard", self._open, None),
             ("Run Scan Now", self._scan_now, None),
             (None, None, None),
             ("eShield On-Demand", self._toggle_on_demand, lambda item: self.app.on_demand_enabled()),
+            (None, None, None),
+            ("Help", [("About EverydayAI-Shield", self._about, None), ("Open README", self._open_readme, None)], None),
             (None, None, None),
             ("Restart EverydayAI-Shield", self._restart, None),
             ("Quit EverydayAI-Shield", self._quit, None),
@@ -218,6 +233,12 @@ class TrayIcon:
 
     def _toggle_on_demand(self):
         self.app.toggle_on_demand()
+
+    def _about(self):
+        self.app.show_about()
+
+    def _open_readme(self):
+        self.app.open_readme()
 
     def _restart(self):
         self.app.restart_app()
@@ -274,6 +295,7 @@ class EverydayAIShieldApp:
         self._build_header()
         self._build_tabs()
         self._build_status_bar()
+        self.root.bind("<F1>", self._show_about)
 
     def _build_header(self):
         header = tk.Frame(self.root, bg=BG_SURFACE, pady=12)
@@ -552,6 +574,13 @@ def run(config: dict) -> CheckResult:
             font=("Segoe UI", 8), fg=COLORS["text_hint"], bg=BG_SURFACE)
         self.status_bar_lbl.pack(side="left", padx=10)
 
+        self.about_lbl = tk.Label(bar, text="About (F1)", font=("Segoe UI", 8, "underline"), cursor="hand2",
+                                  fg=COLORS["text_hint"], bg=BG_SURFACE)
+        self.about_lbl.pack(side="right", padx=10)
+        self.about_lbl.bind("<Button-1>", self._show_about)
+        self.about_lbl.bind("<Enter>", lambda e: self.about_lbl.configure(fg=COLORS["text_muted"]))
+        self.about_lbl.bind("<Leave>", lambda e: self.about_lbl.configure(fg=COLORS["text_hint"]))
+
         if not TRAY_AVAILABLE:
             tk.Label(bar, text="⚠ pystray/Pillow not installed — tray icon disabled",
                      font=("Segoe UI", 8), fg=STATUS_COLORS["WARN"], bg=BG_SURFACE).pack(side="right", padx=10)
@@ -828,6 +857,85 @@ def run(config: dict) -> CheckResult:
             self.root.withdraw()
         else:
             self.quit_app()
+
+    def show_about(self):
+        """Tray item: open the About box on the window's own thread."""
+        self.root.after(0, self._show_about)
+
+    def open_readme(self):
+        """Help > Open README: the README in the program folder, in the program Windows uses for .md files."""
+        readme = BASE_DIR / "README.md"
+        if readme.exists():
+            os.startfile(str(readme))
+        else:
+            self.logger.warning("Help: README.md was not found in the program folder")
+
+    def _show_about(self, event=None):
+        """About box: product, version, source version (git commit), author, where help is. One box at a time."""
+        win = getattr(self, "_about_win", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.deiconify()
+                win.lift()
+                win.focus_force()
+                return
+        except tk.TclError:
+            pass
+        rows = about.about_rows(version, build_info.source_version(BASE_DIR))
+        win = self._about_win = tk.Toplevel(self.root)
+        win.title(f"About {version.APP_NAME}")
+        win.configure(bg=BG_MAIN)
+        win.resizable(False, False)
+        try:
+            win.iconbitmap(str(ICON_ICO))
+        except tk.TclError:
+            pass  # icon file missing: keep the default Tk icon
+        body = tk.Frame(win, bg=BG_MAIN, padx=28, pady=22)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=version.APP_NAME, font=FONT_TITLE, fg="#fff", bg=BG_MAIN).pack(anchor="w")
+        tk.Label(body, text=f"{about.TAGLINE}  v{version.__version__}", font=FONT_LABEL,
+                 fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", pady=(0, 14))
+        grid = tk.Frame(body, bg=BG_MAIN)
+        grid.pack(anchor="w")
+        for r, (label, value) in enumerate(rows):
+            tk.Label(grid, text=label, font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN,
+                     anchor="nw").grid(row=r, column=0, sticky="nw", padx=(0, 18), pady=3)
+            tk.Label(grid, text=value, font=FONT_BODY, fg="#fff", bg=BG_MAIN, anchor="w", justify="left",
+                     wraplength=420).grid(row=r, column=1, sticky="w", pady=3)
+        note = tk.Label(body, text="", font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN)
+        buttons = tk.Frame(body, bg=BG_MAIN)
+        buttons.pack(anchor="w", pady=(16, 0))
+        RoundButton(buttons, "Copy details", lambda: self._copy_about(rows, note), bg=ACCENT, fg="#fff",
+                    font=FONT_HEAD, height=30, padx=18).pack(side="left")
+        RoundButton(buttons, "Close", win.destroy, bg=NEUTRAL_BTN, fg="#fff",
+                    font=FONT_HEAD, height=30, padx=18).pack(side="left", padx=(8, 0))
+        note.pack(anchor="w", pady=(8, 0))
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+        self._center_on_root(win)
+        win.focus_force()
+
+    def _copy_about(self, rows, note):
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(about.as_text(rows))
+            note.configure(text="Copied to the clipboard.")
+        except tk.TclError:
+            note.configure(text="Could not copy to the clipboard.")
+
+    def _center_on_root(self, win):
+        """Centre a dialog over the main window, or on the screen while the main window is hidden in the tray."""
+        try:
+            win.update_idletasks()
+            w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            if self.root.winfo_viewable():
+                x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
+                y = self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2
+            else:
+                x, y = (win.winfo_screenwidth() - w) // 2, (win.winfo_screenheight() - h) // 2
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        except tk.TclError:
+            pass
 
     def on_demand_enabled(self) -> bool:
         """The tray tick for eShield On-Demand: the download guard is on and its on-demand scan is not off."""

@@ -46,6 +46,7 @@ VALID = {
                        "selectforeground", "setgrid", "spacing1", "spacing2", "spacing3", "startline", "state", "tabs", "tabstyle",
                        "undo", "wrap", "xscrollcommand", "yscrollcommand"},
     "Tk": _COMMON | {"menu", "screen", "use", "class"},
+    "Toplevel": _COMMON | {"menu", "screen", "use", "class", "colormap", "container", "visual"},
     "Scrollbar": {"class", "command", "cursor", "orient", "style", "takefocus"},
 }
 POLY = {"fill", "outline", "smooth", "width", "tags", "state", "joinstyle", "splinesteps", "dash", "stipple"}
@@ -56,7 +57,7 @@ PACK = {"side", "fill", "expand", "padx", "pady", "ipadx", "ipady", "anchor", "b
 GRID = {"row", "column", "rowspan", "columnspan", "sticky", "padx", "pady", "ipadx", "ipady", "in_", "in"}
 SEQS = re.compile(r"^<(?:(?:Control|Shift|Alt|Double|Triple)-)*(Enter|Leave|FocusIn|FocusOut|Configure|Motion|MouseWheel|"
                   r"ButtonPress-[1-5]|ButtonRelease-[1-5]|Button-[1-5]|Return|space|Left|Right|Up|Down|Home|End|Prior|Next|"
-                  r"Escape|Tab|BackSpace|Delete|Key|Destroy|Map|Unmap|B1-Motion|KeyPress-[A-Za-z0-9]+)>$")
+                  r"F1|Escape|Tab|BackSpace|Delete|Key|Destroy|Map|Unmap|B1-Motion|KeyPress-[A-Za-z0-9]+)>$")
 
 _ids = itertools.count(1)
 
@@ -159,6 +160,11 @@ class Misc:
     def winfo_reqwidth(self): return int(self.opts.get("width", 100) or 100)
     def winfo_reqheight(self): return int(self.opts.get("height", 30) or 30)
     def winfo_toplevel(self): return _root_of(self)
+    def winfo_viewable(self): return 0 if getattr(_root_of(self), "withdrawn", False) else 1
+    def winfo_rootx(self): return 0
+    def winfo_rooty(self): return 0
+    def winfo_screenwidth(self): return 1920
+    def winfo_screenheight(self): return 1080
     def update(self): pass
     def update_idletasks(self): pass
     def focus_set(self): self._tcl(); self.focused = True
@@ -211,6 +217,24 @@ class Tk(Misc):
 
 def _root_of(w):
     return Tk._instance
+
+class Toplevel(Misc):
+    kind = "Toplevel"
+    def __init__(self, master=None, cnf=None, **kw):
+        super().__init__(master, cnf, **kw)
+        self.titled = self.geom = self.proto = self.icon = None
+        self.resizable_xy, self.withdrawn = (True, True), False
+    def title(self, t=None): self._tcl(); self.titled = t or self.titled; return self.titled
+    def geometry(self, g=None):
+        self._tcl()
+        if g is not None and not re.match(r"^(\d+x\d+)?([+-]\d+[+-]\d+)?$", g): raise TclError('bad geometry specifier "%s"' % g)
+        self.geom = g or self.geom; return self.geom
+    def resizable(self, w=None, h=None): self._tcl(); self.resizable_xy = (bool(w), bool(h))
+    def iconbitmap(self, path=None, default=None): self._tcl(); self.icon = path
+    def protocol(self, name, fn=None): self._tcl(); self.proto = (name, fn)
+    def withdraw(self): self._tcl(); self.withdrawn = True
+    def deiconify(self): self._tcl(); self.withdrawn = False
+    def focus_force(self): self._tcl(); self.focused = True
 
 class Frame(Misc): kind = "Frame"
 class Label(Misc): kind = "Label"
@@ -316,7 +340,7 @@ class FontObj:
 
 def install():
     tkmod = types.ModuleType("tkinter")
-    for c in (Tk, Frame, Label, Button, Checkbutton, Spinbox, Canvas, Text, BooleanVar, IntVar, StringVar, Misc, TclError):
+    for c in (Tk, Toplevel, Frame, Label, Button, Checkbutton, Spinbox, Canvas, Text, BooleanVar, IntVar, StringVar, Misc, TclError):
         setattr(tkmod, c.__name__, c)
     tkmod.END = "end"
     fontmod = types.ModuleType("tkinter.font"); fontmod.Font = FontObj

@@ -250,6 +250,10 @@ The engine loops every minute and a scan takes minutes, so the check never scans
 
 **Limit shown by that example.** Version matching only sees a program while it is running and answering on a port. The `PASS` after the 2026.3.1 update was recorded with PyCharm closed, so it says nothing about PyCharm itself; that installed version was confirmed from the product's own `product-info.json`. Rescan with the program open to check it.
 
+## About and help
+
+Right-click the tray icon and choose **Help > About EverydayAI-Shield** (the Help submenu also has **Open README**), click **About (F1)** in the status bar, or press **F1**. The box shows the product, the version (`version.py`), the **source version** (the git commit and branch of the folder the program runs from, for example `2f72e20 (main)`), the author and where the help is (this README and `docs\`; the log is `logs\everydayai-shield.log`). **Copy details** copies the rows to the clipboard. The commit is read from the `.git` folder without starting git and shows the last commit, not edits you have not committed yet. A packaged build without a `.git` folder reads `build_info.json` next to the program (`{"commit": "<40 hex>", "branch": "main"}`), which the packaging step writes; with neither, the row says "not available".
+
 ## Accepted tools that run encoded PowerShell (`suspicious_processes`)
 
 Many tools start PowerShell with `-EncodedCommand`. The check decodes each payload and judges the text: a download cradle, in-memory execution, a hidden window or a bypass is a FAIL. A web address alone is also suspicious (FAIL) unless the command comes from a tool you accepted. To accept one, add an entry to `checks.suspicious_processes.trusted_encoded_parents` in your **`config.local.json`** (not the tracked file): `{"parent": "python.exe -m windows_mcp", "starts_with": "<the first characters of that tool's decoded commands>"}`. Both must match: the parent text exactly (ignoring case) and the start of the decoded command. For such a command the only red flag allowed is a web address, and it then shows as a **WARN-RISK** with the full decoded text (up to 2000 characters); anything else in it stays a FAIL. A suspicious finding now names what matched, for example `[matched: https://...]`, because the preview shows only the first 90 characters.
@@ -485,6 +489,8 @@ EverydayAI-Shield/
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
 ├── scroll_router.py                   # Mouse wheel and keys scroll the tab that is showing (one set of window-wide bindings)
+├── about.py                           # Text of the About box (rows and the copy text), no window code
+├── build_info.py                      # Source version: git commit and branch read from .git (or build_info.json), never starts git
 ├── gui_theme.py                       # Colours, sizes and fonts of the form (shared EverydayAI kit, UI_STYLE_VERSION inside)
 ├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
 ├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)

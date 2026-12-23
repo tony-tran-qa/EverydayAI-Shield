@@ -317,6 +317,30 @@ def _():
     spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]; n = len(saved); spin.invoke(); assert len(saved) == n + 1
     app._select_tab("Dashboard")
 
+@check("About: opens from the status bar, F1 and the tray call; one box only; shows name, version, source version, author; Copy and Close and Escape work")
+def _():
+    import version
+    link = [w for w in walk(app.root) if w.winfo_class() == "Label" and w.cget("text").startswith("About")][0]
+    assert link.cget("cursor") == "hand2" and link.pack_info()["side"] == "right"
+    fire(link, "<Button-1>")
+    boxes = [w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert len(boxes) == 1 and boxes[0].titled == "About " + version.APP_NAME and boxes[0].resizable_xy == (False, False)
+    shown = labels(boxes[0])
+    for needed in (version.APP_NAME, version.__version__, version.AUTHOR, "Source version", "Author", "Version", "Product"):
+        assert any(needed in t for t in shown), (needed, shown)
+    src = [t for t in shown if "(" in t and ")" in t and ("main" in t or "detached" in t or "not available" in t)]
+    assert src, shown                                                              # the source version row says a commit or "not available"
+    fire(link, "<Button-1>"); app.root.bindings["<F1>"](ev())
+    assert len([w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel"]) == 1      # still one box
+    note = [w for w in walk(boxes[0]) if w.winfo_class() == "Label" and w.cget("text") == ""][0]
+    app.root.clipboard = []; app.root.clipboard_clear = lambda: app.root.clipboard.clear(); app.root.clipboard_append = lambda t: app.root.clipboard.append(t)
+    click(rb(boxes[0], "Copy details")[0])
+    assert note.cget("text").startswith("Copied") and "Author: " + version.AUTHOR in app.root.clipboard[0] and "Version: " + version.__version__ in app.root.clipboard[0]
+    click(rb(boxes[0], "Close")[0]); assert boxes[0]._destroyed
+    app.show_about(); boxes = [w for w in app.root.winfo_children() if w.winfo_class() == "Toplevel"]
+    assert len(boxes) == 1 and not boxes[0]._destroyed                              # the tray route opens it again
+    fire(boxes[0], "<Escape>"); assert boxes[0]._destroyed
+
 @check("Live Log tab: log lines appear, colour tags exist, Clear empties, Open Log File opens or says none")
 def _():
     app._select_tab("Live Log")
