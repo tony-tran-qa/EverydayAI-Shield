@@ -19,19 +19,39 @@ STRENGTHS = ("confirmed", "seen", "reported")
 _START = r"(?:^|[;&|({]\s*|\n\s*)"
 _TAG = re.compile(r"(?m)#[ \t]*approval[ \t]+((?:A-\d{4,}[ ,]*)+)")
 _NUMBER = re.compile(r"A-\d{4,}")
+_TEMP = re.compile(r"\$\{?env:te?mp\b|gettemppath\(\)")
+_SET = re.compile(r"\$(\w+)[ \t]*=(?!=)[ \t]*([^\n;]+)")
+_REMOVE = re.compile(r"\bremove-item\b[^\n;|]*")
 
 
 def load_needs(path=RULES) -> list:
-    """[(id, title, [patterns], [exceptions])]"""
+    """[(id, title, [patterns], skip deletes in the temporary folder)]"""
     def build(patterns):
         return [re.compile(p.replace("{start}", _START), re.M) for p in patterns]
     with open(path, "rb") as fh:
-        return [(n["id"], n["title"], build(n["any"]), build(n.get("unless", ()))) for n in tomllib.load(fh)["need"]]
+        return [(n["id"], n["title"], build(n["any"]), bool(n.get("skip_temp"))) for n in tomllib.load(fh)["need"]]
+
+
+def without_temp_deletes(text: str) -> str:
+    """The command without each Remove-Item whose every target is in the temporary folder. A variable counts as temporary only when it is
+    never set to anything else. When in doubt the delete stays, so it counts."""
+    values: dict = {}
+    for name, value in _SET.findall(text):
+        values.setdefault(name, []).append(bool(_TEMP.search(value)))
+    temp = {name for name, all_temp in values.items() if all(all_temp)}
+
+    def judge(m):
+        rest = _TEMP.sub("", m[0])
+        names = re.findall(r"\$\{?(\w+)", rest)
+        safe = (rest != m[0] or names) and all(n in temp or n in ("true", "false") for n in names) and not re.search(r"[a-z]:[\\/]|\.\.|,", rest)
+        return "" if safe else m[0]
+    return _REMOVE.sub(judge, text)
 
 
 def needs_of(command: str, needs) -> list:
     text = command.lower()
-    return [i for i, _t, patterns, unless in needs if any(p.search(text) for p in patterns) and not any(p.search(text) for p in unless)]
+    trimmed = without_temp_deletes(text)
+    return [i for i, _t, patterns, skip_temp in needs if any(p.search(trimmed if skip_temp else text) for p in patterns)]
 
 
 def tags_of(command: str) -> list:
