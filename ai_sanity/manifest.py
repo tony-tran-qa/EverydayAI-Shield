@@ -13,12 +13,18 @@ from pathlib import Path
 MANIFEST_NAME = "MANIFEST.sha256"
 
 
+def normalized(raw: bytes) -> bytes:
+    """The bytes that are hashed: CRLF line endings count as LF, so the same signature file has the same hash whether a checkout (git with
+    autocrlf on Windows, a zip, an editor) wrote it with LF or CRLF. Any other change to the file still changes the hash."""
+    return raw.replace(b"\r\n", b"\n")
+
+
+def sha256_bytes(raw: bytes) -> str:
+    return hashlib.sha256(normalized(raw)).hexdigest()
+
+
 def sha256_of(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_bytes(Path(path).read_bytes())
 
 
 def build(folder) -> str:

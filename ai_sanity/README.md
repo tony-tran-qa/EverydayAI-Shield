@@ -1,6 +1,6 @@
 # ai_sanity - the AI/LLM sanity-check engine (shared by EverydayAI-Handler and EverydayAI-Shield)
 
-Version 0.3.1 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
+Version 0.3.2 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
 
 **What it does.** Reads the AI Activity records (what AI tools ran on this PC), runs a set of *signatures* (data files that each describe one
 suspicious pattern, with the source it came from), and reports *findings* that point at a file, line and record id. It never runs, opens
@@ -125,6 +125,7 @@ still reported under `suppressed` with its reason, so accepted risks stay visibl
 
 ## Changes
 
+* **0.3.2** (fix, no contract change): the hashes of the signature files (the manifest and the `sha256` in each signature) are taken after CRLF is read as LF. A fresh clone with git's autocrlf on Windows wrote the signature files with CRLF and every manifest check failed; now the same file has the same hash either way, and any other change still changes it. Projects that use git also set `*.toml` and `*.sha256` to `eol=lf` in `.gitattributes`.
 * **0.3.1** (data, no contract change): S05 version 2 uses `{CMD}` (match_on both). Calibration: on 2026-12-22 an assistant command that only quoted `sysmon -u` inside a script was a high finding; it is now clean, while a real Sysmon uninstall (plain, behind a path, `cmd /c`, after `;`), a cleared event log and Defender switched off still hit.
 * **0.3.0** (feature, no contract change): `{CMD}` pattern macro (see "Writing a signature"); S18 version 2 uses it. Calibration: on 2026-12-22 an assistant command that only quoted `cloudflared tunnel` in a test script was a high finding; it is now clean, and a real launch (plain, behind a path, `cmd /c`, `Start-Process`, after `;`, at the start of a line) still hits. Signature files and callers from 0.2.x load unchanged.
 * **0.2.0** (feature, no contract change): `runner.py` (`run_folder`, `folder_fingerprint`); the command line uses it; README app table updated. Compatible with 0.1.x callers (nothing removed).

@@ -11,3 +11,7 @@
 *.json text eol=lf
 *.yml text eol=lf
 *.md text eol=lf
+
+# Signature files are hashed (ai_sanity/signatures/MANIFEST.sha256): keep them LF in every checkout
+*.toml text eol=lf
+*.sha256 text eol=lf

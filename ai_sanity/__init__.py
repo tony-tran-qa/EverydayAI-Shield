@@ -8,6 +8,6 @@ Compatibility contract (change one of these and every app that carries a copy mu
   SIGNATURE_SCHEMA  the layout of a signature file (signatures/Snn.toml). A new optional key is compatible.
   AI_SANITY_VERSION the version of the code. MAJOR = a contract changed, MINOR = a feature, PATCH = a fix.
 """
-AI_SANITY_VERSION = "0.3.1"
+AI_SANITY_VERSION = "0.3.2"
 RECORD_CONTRACT = 1
 SIGNATURE_SCHEMA = 1

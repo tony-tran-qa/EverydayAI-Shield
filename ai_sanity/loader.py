@@ -40,8 +40,7 @@ def load_signatures(folder=DEFAULT_FOLDER) -> LoadResult:
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
             result.problems.append(f"{path.name}: cannot be read ({type(exc).__name__})")
             continue
-        import hashlib
-        sig, problems = build(data, path.name, hashlib.sha256(raw).hexdigest(), RULE_TYPES)
+        sig, problems = build(data, path.name, manifest.sha256_bytes(raw), RULE_TYPES)
         result.problems.extend(problems)
         if sig is None:
             continue
