@@ -36,6 +36,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ai_activity_chain` | HIGH | The AI Activity log kept by EverydayAI-Handler was edited, shortened or had rows added by hand (hash chain, read-only). See [AI Activity log chain](#ai-activity-log-chain-fails-on-an-edited-log) |
 | `ai_sanity` | HIGH | A signature found something in the AI Activity log (a tunnel started, a fetched script piped into a shell, an assistant's MCP config rewritten, security tooling switched off, a log source gone silent ...). See [AI sanity check](#ai-sanity-check-signatures-over-the-ai-activity-log) |
 | `security_baseline` | HIGH | Nothing is actively protecting this PC (Defender passive or off and no other antivirus on), Defender Tamper Protection off, old Defender signatures, a product reporting itself out of date, a Windows Firewall profile off. See [Security baseline](#security-baseline-is-something-actually-protecting-this-pc) |
+| `ai_binary_signatures` | HIGH | A program an AI tool relies on (the assistants' own executables, node, python, git, the shells, ollama, any .exe an assistant's command named) has a changed signature, a changed signer, changed content with an unchanged version, or is unsigned. See [Binary signatures](#binary-signatures-are-the-programs-ai-tools-run-the-genuine-ones) |
 
 ---
 
@@ -160,6 +161,19 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - How: one hidden PowerShell call with a fixed script (`Get-MpComputerStatus`, `Get-NetFirewallProfile`, and the Security Center `AntiVirusProduct` / `FirewallProduct` classes). It only reads, prints JSON and sends nothing anywhere; a test fails if the script ever contains a changing verb. The Security Center `productState` number is decoded as a hint only (community-documented, not an official contract); Defender's own cmdlet is authoritative for Defender.
 - Cost: one PowerShell start per refresh, the answer is kept in memory for `max_cache_age_seconds` (default 900). Not measured inside the running Shield.
 - Revert: set `"enabled": false` for `security_baseline` in `config.json`. Settings: `severity`, `max_signature_age_days` (3), `max_cache_age_seconds` (900), `query_timeout_seconds` (60).
+
+## Binary signatures: are the programs AI tools run the genuine ones?
+
+`ai_binary_signatures` checks the programs themselves, not what they do: is `node.exe`, `python.exe`, `git.exe`, the shells, `ollama.exe`, the assistants' own `claude.exe` still the signed, unchanged program it was? A replaced interpreter is the supply-chain case an AI tool would run without noticing.
+
+- **Which programs:** the names in `watch` found on PATH and in `extra_dirs`, plus up to `max_log_paths` existing `.exe` paths that an assistant's own commands named in the newest AI Activity day files (the log stores shell command lines, not the path of each program, so only paths written out in a command can be found; a bare `node` is covered by the watch list instead).
+- **How:** Windows itself (`Get-AuthenticodeSignature`, `Get-FileHash`, one hidden PowerShell call for the files whose size or modification time changed). Paths travel to PowerShell in an environment variable, never inside the command text. Nothing is sent anywhere: no VirusTotal, no hash lookup. Windows may contact the certificate authority to check revocation when it verifies a signature, as for any signed program; that is the operating system's behaviour.
+- **FAIL:** the signature no longer matches the file (changed after signing); a watched program whose signature is not trusted; a watched program that differs from the approved baseline in a way an update does not explain (the signer changed, or the content changed while the version did not).
+- **WARN:** a watched program is unsigned or could not be verified; no baseline approved yet; a program in the baseline is gone, or changed with a new version (re-approve after you checked it was your update); a program an assistant's command named is not trusted. Unsigned programs named only in the log (your own tools) are counted, not warned about.
+- **Baseline:** `baseline\binary_baseline.json` (git-ignored, like the MCP baseline), written only by `python approve_binary_baseline.py` (`--dry-run` shows, `--yes` skips the prompt). It records only programs Windows reports as validly signed. A scan never writes it.
+- Cost: the first scan reads every program once (hashing large executables takes a moment); later scans reread only a file that changed, or after `max_cache_age_seconds` (default 6 hours). Not measured inside the running Shield.
+- Evidence, not a lock: the baseline file can be edited by anything that can write the Shield folder, and a signed program can still be malicious. A PASS means "signed by a trusted publisher and unchanged since you approved it".
+- Revert: set `"enabled": false` for `ai_binary_signatures` in `config.json`. Settings: `severity`, `watch`, `extra_dirs`, `use_activity_log`, `activity_dir`, `max_files`, `max_log_paths`, `max_programs`, `max_cache_age_seconds`, `query_timeout_seconds`; optional top-level `binary_baseline_path`.
 
 ## Ollama exposure: expected status loopback only
 
@@ -413,6 +427,7 @@ EverydayAI-Shield/
 ├── engine.py                # CheckResult model, CheckRegistry, ScanEngine, Logger
 ├── config.json              # All configuration
 ├── approve_mcp_baseline.py  # Explicitly writes the MCP baseline (never run by the scan)
+├── approve_binary_baseline.py  # Explicitly writes the binary-signature baseline (never run by the scan)
 ├── requirements.txt
 ├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
@@ -441,6 +456,7 @@ EverydayAI-Shield/
 │   ├── check_ai_activity_chain.py        # AI Activity log edited, cut or added to by hand (hash chain)
 │   ├── check_ai_sanity.py                # Signatures over the AI Activity log (tunnels, piped installers, MCP config changes ...)
 │   ├── check_security_baseline.py        # Is an antivirus actively on, Defender tamper/signatures, firewall profiles (read-only)
+│   ├── check_ai_binary_signatures.py     # Authenticode signature + baseline of the programs AI tools run (read-only, nothing sent out)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log

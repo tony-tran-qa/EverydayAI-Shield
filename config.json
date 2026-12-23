@@ -142,6 +142,20 @@
       "max_signature_age_days": 3,
       "max_cache_age_seconds": 900,
       "query_timeout_seconds": 60
+    },
+    "ai_binary_signatures": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Checks, read-only and without sending anything off this PC, that the programs AI tools rely on (the assistants' own executables, node, python, git, the shells, ollama, and any .exe an assistant's command named in the AI Activity log) are validly signed (Windows Authenticode) and match an approved baseline (approve_binary_baseline.py): FAIL on a changed signature, a changed signer, or changed content with the same version; WARN on unsigned or unverifiable programs, no approved baseline yet, or an update to re-approve.",
+      "watch": ["claude.exe", "node.exe", "python.exe", "git.exe", "pwsh.exe", "powershell.exe", "wsl.exe", "cmd.exe", "ollama.exe"],
+      "extra_dirs": ["%USERPROFILE%\\.local\\bin", "%LOCALAPPDATA%\\AnthropicClaude"],
+      "use_activity_log": true,
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "max_files": 2,
+      "max_log_paths": 15,
+      "max_programs": 40,
+      "max_cache_age_seconds": 21600,
+      "query_timeout_seconds": 120
     }
   },
   "allowed_processes": [
