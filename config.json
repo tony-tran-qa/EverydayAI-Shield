@@ -117,6 +117,13 @@
       "attempt_pattern": "going down for update",
       "fail_after_minutes": 30,
       "state_file": "history\\claude_update_state.json"
+    },
+    "ai_activity_chain": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Reads the AI Activity log kept by EverydayAI-Handler and fails when a stored row was edited, removed, added by hand or cut off (hash chain, read-only); set activity_dir to the Handler's AI Activity folder",
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "max_files": 35
     }
   },
   "allowed_processes": [

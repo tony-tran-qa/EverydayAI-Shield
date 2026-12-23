@@ -33,6 +33,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
 | `ollama_activity` | MEDIUM | Unexpected Ollama inference activity, VRAM anomalies while idle, outdated Ollama version |
 | `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
+| `ai_activity_chain` | HIGH | The AI Activity log kept by EverydayAI-Handler was edited, shortened or had rows added by hand (hash chain, read-only). See [AI Activity log chain](#ai-activity-log-chain-fails-on-an-edited-log) |
 
 ---
 
@@ -121,6 +122,16 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - Tracking and traceability: `history\claude_update_state.json` (local, git-ignored) keeps the version seen, the versions list, open deployment targets, waiting items and every acknowledgement with its time. Each detection and each Acknowledge is a line in the Shield log. The check never changes anything on the PC.
 - Revert: set `"enabled": false` for `claude_desktop_update` in `config.json`. To start over, delete the state file (the next run records the current version again).
 - Settings (config.json, `claude_desktop_update`): `package_name`, `log_path`, `attempt_pattern`, `fail_after_minutes`, `state_file`.
+
+## AI Activity log chain: FAILS on an edited log
+
+`ai_activity_chain` reads the day files of the AI Activity log that EverydayAI-Handler keeps (`ai-activity-YYYY-MM-DD.jsonl` and `chain-heads.json`) and checks that every stored row still follows the row before it. It is `FAIL` when a row was edited, removed or added by hand, a line is unreadable, the end of a day file was cut off, or a day file is gone and the Handler's own clean-up did not delete it; `WARN` when no row has a chain value yet (the Handler has not run since it got the feature) or `chain-heads.json` is damaged; `SKIP` when the folder has no day files. It is evidence, not a lock: anything that can write that folder can recompute the chain.
+
+- Read-only: it opens the newest `max_files` day files and the heads file and writes nothing. The chain code is `logchain.py`, the same file the Handler writes the chain with (kept identical by the shared-kit drift check).
+- Accepting a break: press **Accept breaks** in the Handler's AI Activity tab. The acceptance is stored in `chain-heads.json`, so this check passes again; a later, different change is a new break.
+- Cost per scan: not measured on the real folder. Estimate from a synthetic measurement (0.5 s to verify 20,000 rows): about 0.1 s per day file of 4,000 rows, so up to about 3 s for 35 files.
+- Revert: set `"enabled": false` for `ai_activity_chain` in `config.json`.
+- Settings (config.json, `ai_activity_chain`): `activity_dir` (default `%USERPROFILE%\EverydayAI-Handler\ai-activity`, the Handler's default; set it to the folder the Handler's Activity folder setting points at, and do not commit that change), `max_files` (default 35), `severity`.
 
 ## Ollama exposure: expected status loopback only
 
@@ -381,6 +392,7 @@ EverydayAI-Shield/
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
 ├── gui_theme.py                       # Colours, sizes and fonts of the form (shared EverydayAI kit, UI_STYLE_VERSION inside)
 ├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
+├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
@@ -397,6 +409,7 @@ EverydayAI-Shield/
 │   ├── check_network_beaconing.py        # AI process outbound connections
 │   ├── check_suspicious_processes.py     # Persistence mechanisms
 │   ├── check_browser_extension_audit.py  # Chrome/Edge extension risks
+│   ├── check_ai_activity_chain.py        # AI Activity log edited, cut or added to by hand (hash chain)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log

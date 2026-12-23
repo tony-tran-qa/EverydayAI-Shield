@@ -60,3 +60,6 @@ EverydayAI-Shield_Technical_Doc.docx
 
 # Local design reference (target screenshot, style prompt, sample code)
 /design/
+
+# Local feature improvement plan (working notes, kept here but not pushed)
+docs/EverydayAI_Feature_Improvement_Plan_*.md
