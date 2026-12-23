@@ -514,6 +514,7 @@ EverydayAI-Shield/
 ├── check_runner.py          # Runs one check inside a time limit
 ├── finding.py               # A result's findings as data (kind, exact target, stable id)
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
+├── gate/                    # Agent gate: judges an AI agent's tool call before it runs; watches and logs only (see gate/README.md)
 ├── config_layers.py         # config.json + git-ignored config.local.json, merged on load, split on save
 ├── version.py               # The one place the version number is written (MAJOR.MINOR.PATCH.BUILD); the status bar reads it
 ├── config.json              # All generic configuration (committed)

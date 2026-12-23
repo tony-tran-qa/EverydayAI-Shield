@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Agent gate** (`gate/`): looks at an AI coding agent's tool call before it runs (package without a fixed version, very new package, web script into a shell, delete of a whole drive or user folder, protection switched off, credential files, changes to the agent's own settings). It only writes a local log; blocking and package age look-ups each need the owner's approval in the approvals log. Not connected to any agent until you add the hook (see `gate/README.md`).
+- **AI Sanity 0.4.1**: signature files carry detection data only.
 - **Time limit per check** (`check_runner.py`): a check that takes too long is reported as ERROR and the other checks carry on; it is not started again until it has ended. Default 180 seconds (`download_guard` 900), or `time_limit_seconds` in the check's settings. Time the PC spends asleep does not count. The log names the three slowest checks of each scan.
 - **Findings as data** (`finding.py`): every result also carries its findings as objects with a stable id. `mcp_injection_exposure` names the exact server entry or rule. The text, the window and the findings history are unchanged; if objects and text ever differ, the text is used.
 - **Approvals log** (`approvals.py`): permissions the owner gives or takes back for an EverydayAI program are kept in `%USERPROFILE%\EverydayAI\approvals\approvals.jsonl`, hash-chained, never sent anywhere. A missing, edited or unreadable log means no permission. `python approvals.py` lists it. No feature uses it yet.

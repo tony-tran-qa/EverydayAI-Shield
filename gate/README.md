@@ -1,0 +1,44 @@
+# Agent gate
+
+Looks at an AI coding agent's tool call **before** it runs, through the agent's own hook (Claude Code `PreToolUse`). Standard library only.
+
+**It watches by default.** Each call becomes one line in a local log with what the gate would have said (allow, ask, deny). The agent is not told anything and nothing is blocked.
+
+| Rule | Looks for | Would say |
+|---|---|---|
+| G01 | A package fetched and run in one step (`npx`, `uvx` ...) without a fixed version | ask |
+| G02 | A package version younger than 3 days, or a package that did not exist 30 days ago | deny / ask |
+| G03 | A package the registry does not have, or one taken from a web or git address | deny / ask |
+| G04 | A script from the web piped into a shell | deny |
+| G05 | A recursive delete aimed at a drive, the user folder or the Windows folder | deny |
+| G06 | Antivirus, firewall or logging being switched off | deny |
+| G07 | Reading a credential file, including AI tools' sign-in files | ask |
+| G08 | Changing the agent's own permissions, hooks or MCP servers | ask |
+
+G04 to G08 are data (`rules.toml`); the ages are in its `[settings]`.
+
+## Two permissions, both off
+
+Both are read from the approvals log (`approvals.py`) at every call. No valid row means no.
+
+| Action | Allows |
+|---|---|
+| `look_up_package_age` | Asking `registry.npmjs.org` or `pypi.org` for the publish date (only the package name is sent, to the registry the install itself would use). Without it G02 and part of G03 do nothing |
+| `gate_block_commands` | Really answering ask or deny |
+
+## Switching it on (Claude Code, Windows)
+
+Add this to the `hooks` part of `%USERPROFILE%\.claude\settings.json`, with your own paths, then start a new session:
+
+```json
+"PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:\\path\\to\\python.exe",
+  "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\hook.py"], "timeout": 15 }] }]
+```
+
+Undo: remove the block. See what it saw: `python -m gate.report 7`.
+
+## Footprint
+
+Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.5 KB per call (estimate), kept 365 days. Secrets are masked and the command is cut at 400 characters. Package dates: `package-dates.json`, at most 2,000 entries.
+
+The gate reads what the agent asks for. It is one layer beside your antivirus and the other Shield checks, not a sandbox.

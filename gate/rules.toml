@@ -1,0 +1,46 @@
+# Rules of the agent gate. "tools" are the agent's tool names ("*" for all). "field" says which text is looked at:
+# command (what a shell would run) or path (the file a tool reads or changes). "verdict" is what the gate would say once blocking is allowed.
+
+[settings]
+min_version_age_days = 3        # a hijacked release is usually found and pulled within days
+min_package_age_days = 30       # a package that did not exist last month
+
+[[rule]]
+id = "G04"
+title = "Script from the web goes straight into a shell"
+verdict = "deny"
+tools = ["Bash", "PowerShell"]
+field = "command"
+pattern = '(?:\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b)|(?:\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)\b[^\n]*\|\s*(?:iex|invoke-expression)\b)|(?:\b(?:iex|invoke-expression)\b[^\n]*\b(?:iwr|irm|downloadstring|invoke-webrequest|invoke-restmethod)\b)'
+
+[[rule]]
+id = "G05"
+title = "Recursive delete aimed at a drive, the user folder or the Windows folder"
+verdict = "deny"
+tools = ["Bash", "PowerShell"]
+field = "command"
+pattern = '''(?:\brm\s+(?=[^;&|\n]*-\w*r)|\b(?:remove-item|ri|rmdir|rd)\s+(?=[^;&|\n]*(?:-r|/s)))(?:[^;&|\n]*\s)?["']?(?:[a-z]:[\\/]?|/|~|/[a-z]|\$home|\$env:userprofile|%userprofile%|[a-z]:[\\/](?:users(?:[\\/][^\\/\s"']+)?|windows))[\\/]?\*?["']?(?=\s|$|[;&|])'''
+
+[[rule]]
+id = "G06"
+title = "Protection is being switched off"
+verdict = "deny"
+tools = ["Bash", "PowerShell"]
+field = "command"
+pattern = '\bset-mppreference\b[^\n]*-(?:disable\w+\s+(?:\$true|1)|exclusion\w+)|\badd-mppreference\b[^\n]*-exclusion|\bnetsh\s+advfirewall\s+set\s+\w+\s+state\s+off|\bset-netfirewallprofile\b[^\n]*-enabled\s+(?:\$?false|0)|\bwevtutil(?:\.exe)?\s+cl\b|\bclear-eventlog\b|\bsysmon(?:64)?(?:\.exe)?\s+-u\b'
+
+[[rule]]
+id = "G07"
+title = "Reads an AI tool's sign-in file or another credential file"
+verdict = "ask"
+tools = ["*"]
+field = "both"
+pattern = '[\\/]\.claude[\\/]\.credentials\.json|[\\/]\.codex[\\/]auth\.json|[\\/]\.aws[\\/]credentials\b|[\\/]\.ssh[\\/]id_\w+(?!\w*\.pub)\b|[\\/]\.git-credentials\b'
+
+[[rule]]
+id = "G08"
+title = "Changes the agent's own permissions, hooks or MCP servers"
+verdict = "ask"
+tools = ["Edit", "Write", "MultiEdit"]
+field = "path"
+pattern = '[\\/]\.claude[\\/]settings(?:\.local)?\.json$|[\\/]\.claude\.json$|(?:^|[\\/])\.mcp\.json$|claude_desktop_config\.json$'
