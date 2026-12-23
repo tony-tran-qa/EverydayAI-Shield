@@ -91,10 +91,10 @@ def valid_filter(value, groups) -> str:
     return value if value in filter_values(groups) else FILTER_ALL
 
 
-def normalize_collapsed(value) -> list:
-    """A saved list of folded statuses -> a clean list. Anything that is not a list of text falls back to the default."""
+def normalize_collapsed(value, default=DEFAULT_COLLAPSED) -> list:
+    """A saved list of folded groups -> a clean list. Anything that is not a list of text falls back to the default."""
     if not isinstance(value, (list, tuple)):
-        return list(DEFAULT_COLLAPSED)
+        return list(default)
     seen = []
     for item in value:
         if isinstance(item, str) and item and item not in seen:
@@ -102,38 +102,39 @@ def normalize_collapsed(value) -> list:
     return seen[:20]
 
 
-def read_collapsed(config) -> list:
-    own = (config or {}).get(SETTING_KEY) if isinstance(config, dict) else None
+def read_collapsed(config, key: str = SETTING_KEY, default=DEFAULT_COLLAPSED) -> list:
+    own = (config or {}).get(key) if isinstance(config, dict) else None
     if not isinstance(own, dict) or "collapsed" not in own:
-        return list(DEFAULT_COLLAPSED)
-    return normalize_collapsed(own["collapsed"])
+        return list(default)
+    return normalize_collapsed(own["collapsed"], default)
 
 
-def read_filter(config) -> str:
+def read_filter(config, key: str = SETTING_KEY) -> str:
     """The saved filter text, or "Show All" when there is none or it is not text. Whether it still exists is decided by valid_filter()."""
-    own = (config or {}).get(SETTING_KEY) if isinstance(config, dict) else None
+    own = (config or {}).get(key) if isinstance(config, dict) else None
     value = own.get("filter") if isinstance(own, dict) else None
     return value if isinstance(value, str) and value.strip() else FILTER_ALL
 
 
-def with_setting(local: dict, key: str, value) -> dict:
-    """A copy of the local settings layer with one dashboard_view value set. Other keys, also unknown ones, are kept as they are."""
+def with_setting(local: dict, key: str, value, section: str = SETTING_KEY) -> dict:
+    """A copy of the local settings layer with one value of a view section (dashboard_view by default) set.
+    Other keys, also unknown ones, are kept as they are."""
     out = dict(local)
-    own = out.get(SETTING_KEY)
-    out[SETTING_KEY] = {**(own if isinstance(own, dict) else {}), key: value}
+    own = out.get(section)
+    out[section] = {**(own if isinstance(own, dict) else {}), key: value}
     return out
 
 
-def with_collapsed(local: dict, collapsed) -> dict:
-    return with_setting(local, "collapsed", normalize_collapsed(list(collapsed)))
+def with_collapsed(local: dict, collapsed, section: str = SETTING_KEY) -> dict:
+    return with_setting(local, "collapsed", normalize_collapsed(list(collapsed)), section)
 
 
-def save_collapsed_local(config_path, collapsed, *, read_json=None, write_json=None) -> tuple:
-    return _save_local(config_path, lambda local: with_collapsed(local, collapsed), read_json, write_json)
+def save_collapsed_local(config_path, collapsed, *, section: str = SETTING_KEY, read_json=None, write_json=None) -> tuple:
+    return _save_local(config_path, lambda local: with_collapsed(local, collapsed, section), read_json, write_json)
 
 
-def save_filter_local(config_path, value, *, read_json=None, write_json=None) -> tuple:
-    return _save_local(config_path, lambda local: with_setting(local, "filter", str(value)[:40]), read_json, write_json)
+def save_filter_local(config_path, value, *, section: str = SETTING_KEY, read_json=None, write_json=None) -> tuple:
+    return _save_local(config_path, lambda local: with_setting(local, "filter", str(value)[:40], section), read_json, write_json)
 
 
 def _save_local(config_path, change, read_json, write_json) -> tuple:

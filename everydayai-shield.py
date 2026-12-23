@@ -32,6 +32,7 @@ import ack_all
 import version
 import restart
 import on_demand_setting
+import config_view
 import dashboard_view
 import about
 import build_info
@@ -524,6 +525,12 @@ class EverydayAIShieldApp:
                  text="Toggle checks on/off. Changes take effect on next scan.",
                  font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
 
+        # The switches live in variables that outlive the rows: the rows are redrawn when the view changes, the switches keep their value.
+        checks_cfg = self.config.get("checks", {})
+        self._check_vars = {check_id: tk.BooleanVar(value=cfg.get("enabled", True)) for check_id, cfg in checks_cfg.items()}
+        self._cfg_groups = config_view.group(config_view.entries_from(checks_cfg))
+        self._build_config_view_bar()
+
         # Scrollable list; the slim scrollbar shows only while the rows are taller than the window (as on the Dashboard)
         scroll_canvas = tk.Canvas(self.cfg_frame, bg=BG_MAIN, highlightthickness=0, yscrollincrement=30)
         vsb = AutoScrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview,
@@ -537,39 +544,164 @@ class EverydayAIShieldApp:
         scroll_canvas.pack(side="left", fill="both", expand=True)
         vsb.attach(side="right", fill="y")
         self._scroll_router().register("Configure", scroll_canvas)
+        self._cfg_canvas, self._cfg_inner = scroll_canvas, inner
+        self._render_config_rows()
 
-        self._check_vars = {}
-        checks_cfg = self.config.get("checks", {})
+    def _build_config_view_bar(self):
+        """Show: filter (drop-down), a search box and the count line, in a slim bar above the check list (as on the Dashboard)."""
+        bar_bg = COLORS["bg_toolbar"]
+        self._cfg_filter = tk.StringVar(value=config_view.valid_filter(
+            dashboard_view.read_filter(self.config, config_view.SETTING_KEY), self._cfg_groups))
+        self._cfg_filter_last = self._cfg_filter.get()
+        self._cfg_collapsed = dashboard_view.read_collapsed(self.config, config_view.SETTING_KEY, config_view.DEFAULT_COLLAPSED)
+        self._cfg_query = tk.StringVar(value="")
+        self._cfg_shown = []
+        self._cfg_notes, self._cfg_names = {}, {}
+        bar = tk.Frame(self.cfg_frame, bg=bar_bg, padx=16, pady=6)
+        bar.pack(fill="x")
+        tk.Label(bar, text="Show:", font=FONT_LABEL, fg=COLORS["text_muted"], bg=bar_bg).pack(side="left")
+        self._cfg_menu = tk.Menu(self.root, tearoff=0, bg=COLORS["bg_input"], fg=COLORS["text_primary"],
+                                 activebackground=COLORS["bg_select"], activeforeground=COLORS["text_primary"],
+                                 selectcolor=COLORS["text_primary"], bd=0, font=FONT_LABEL)
+        Dropdown(bar, self._cfg_filter, self._cfg_menu, config_view.filter_values(self._cfg_groups),
+                 bg=COLORS["bg_input"], fg=COLORS["text_primary"], font=FONT_LABEL,
+                 border=COLORS["input_border"], height=HEADER_CONTROL_H).pack(side="left", padx=(8, 0))
+        tk.Label(bar, text="Search:", font=FONT_LABEL, fg=COLORS["text_muted"], bg=bar_bg).pack(side="left", padx=(16, 0))
+        self._cfg_search = tk.Entry(bar, textvariable=self._cfg_query, width=22, font=FONT_BODY, bg=COLORS["bg_input"],
+                                    fg=COLORS["text_primary"], insertbackground=COLORS["text_primary"], relief="flat",
+                                    highlightthickness=1, highlightbackground=COLORS["input_border"], highlightcolor=ACCENT)
+        self._cfg_search.pack(side="left", padx=(8, 0), ipady=3)
+        self._cfg_search.bind("<Escape>", lambda e: self._cfg_query.set(""))
+        self._cfg_query.trace_add("write", lambda *_: self._on_cfg_view_change())
+        self._cfg_summary = tk.Label(bar, text="", font=FONT_LABEL, fg=COLORS["text_muted"], bg=bar_bg)
+        self._cfg_summary.pack(side="right")
+        tk.Frame(self.cfg_frame, bg=COLORS["divider"], height=1).pack(fill="x")
 
-        for check_id, cfg in checks_cfg.items():
-            # One grid row per check: severity | name | description (takes the spare width and wraps) | Enabled.
-            # The description is the only column that gives way, so the Enabled box cannot be pushed out of the row.
-            row = tk.Frame(inner, bg=BG_CARD, pady=8, padx=12)
-            row.pack(fill="x", padx=12, pady=4)
-            row.grid_columnconfigure(2, weight=1)
+    def _cfg_enabled(self):
+        """check_id -> True/False as the switches show now (the file is only written when a switch is clicked)."""
+        return {check_id: var.get() for check_id, var in self._check_vars.items()}
 
-            var = tk.BooleanVar(value=cfg.get("enabled", True))
-            self._check_vars[check_id] = var
+    def _on_cfg_filter(self):
+        new = self._cfg_filter.get()
+        if new != self._cfg_filter_last:
+            self.logger.info(f"Configure view: filter {self._cfg_filter_last} -> {new}")
+            self._cfg_filter_last = new
+            saved, why = dashboard_view.save_filter_local(CONFIG_PATH, new, section=config_view.SETTING_KEY)
+            if not saved:
+                self.logger.warning(f"Configure view: the filter was not saved ({why})")
+        self._on_cfg_view_change()
 
-            sev = cfg.get("severity", "MEDIUM")
-            sev_color = SEVERITY.get(sev, COLORS["text_primary"])
+    def _on_cfg_view_change(self):
+        """A new filter or search text: redraw from the top. (The search text is not saved or logged.)"""
+        self._render_config_rows()
+        self._cfg_canvas.yview_moveto(0)
 
-            tk.Label(row, text=f"[{sev}]", font=FONT_LABEL,
-                     fg=sev_color, bg=BG_CARD, width=9, anchor="w").grid(row=0, column=0, sticky="nw")
+    def _toggle_cfg_group(self, severity):
+        """Fold or open one severity group; the choice is saved (settings survive a restart)."""
+        before = self._cfg_collapsed
+        self._cfg_collapsed = dashboard_view.normalize_collapsed(dashboard_view.toggled(before, severity))
+        self.logger.info(f"Configure view: folded groups {before} -> {self._cfg_collapsed}")
+        saved, why = dashboard_view.save_collapsed_local(CONFIG_PATH, self._cfg_collapsed, section=config_view.SETTING_KEY)
+        if not saved:
+            self.logger.warning(f"Configure view: the folded groups were not saved ({why})")
+        top = self._cfg_canvas.yview()[0]
+        self._render_config_rows()
+        self.root.update_idletasks()
+        self._cfg_canvas.yview_moveto(top)
 
-            tk.Label(row, text=check_id, font=FONT_HEAD,
-                     fg="#fff", bg=BG_CARD, anchor="w").grid(row=0, column=1, sticky="nw", padx=(4, 0))
+    def _on_check_toggled(self, check_id):
+        """A switch was clicked: save it, then bring the counts, the drop-down and the greyed name up to date. The row stays where it is
+        (it does not vanish from an Enabled or Disabled view under the mouse); the next change of view redraws the list."""
+        self._save_config_changes()
+        self._refresh_config_counts()
+        name = self._cfg_names.get(check_id)
+        if name is not None:
+            name.configure(fg="#fff" if self._check_vars[check_id].get() else COLORS["text_muted"])
 
-            desc = tk.Label(row, text=cfg.get("description", ""), font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD,
-                            anchor="w", justify="left", wraplength=240)
-            desc.grid(row=0, column=2, sticky="we", padx=12)
-            desc.bind("<Configure>", lambda e, lbl=desc: lbl.configure(wraplength=max(120, e.width - 4)))
+    def _refresh_config_counts(self):
+        enabled = self._cfg_enabled()
+        self._cfg_summary.configure(text=config_view.summary(self._cfg_groups, enabled, self._cfg_shown, self._cfg_filter.get(),
+                                                             self._cfg_query.get()))
+        menu = self._cfg_menu
+        menu.delete(0, "end")
+        labels = config_view.filter_labels(self._cfg_groups, enabled)
+        for n, value in enumerate(config_view.filter_values(self._cfg_groups)):
+            if n == 3:
+                menu.add_separator()
+            menu.add_radiobutton(label=labels[value], variable=self._cfg_filter, value=value, command=self._on_cfg_filter)
+        for group in self._cfg_groups:
+            note = self._cfg_notes.get(group.severity)
+            if note is not None:
+                note.configure(text=config_view.group_note(group, enabled))
 
-            cb = tk.Checkbutton(row, variable=var, bg=BG_CARD,
-                                activebackground=BG_CARD, fg="#fff",
-                                selectcolor=BG_MAIN, text="Enabled",
-                                font=FONT_LABEL, command=self._save_config_changes)
-            cb.grid(row=0, column=3, sticky="ne")
+    def _render_config_rows(self):
+        """Draw the groups and rows that the filter and the search text allow. The Enabled boxes keep their variables."""
+        for w in self._cfg_inner.winfo_children():
+            w.destroy()
+        self._cfg_notes, self._cfg_names = {}, {}
+        selected, query = self._cfg_filter.get(), self._cfg_query.get()
+        shown = config_view.visible(self._cfg_groups, self._cfg_enabled(), selected, query, self._cfg_collapsed)
+        self._cfg_shown = shown
+        foldable = not config_view.forced_open(selected, query)
+        if not shown:
+            tk.Label(self._cfg_inner, text=config_view.empty_text(selected, query), font=FONT_BODY, fg=COLORS["text_muted"],
+                     bg=BG_MAIN).pack(anchor="w", padx=16, pady=16)
+        name_width = min(36, max([len(e.check_id) for g in self._cfg_groups for e in g.items] + [10]))
+        for group, expanded in shown:
+            self._render_cfg_group_header(group, expanded, foldable)
+            if expanded:
+                for entry in group.items:
+                    self._render_cfg_row(entry, name_width)
+        self._refresh_config_counts()
+
+    def _render_cfg_group_header(self, group, expanded, foldable):
+        """One line per severity: fold arrow, the severity badge (a raised button when it folds) and how many checks it holds."""
+        bg = COLORS["bg_toolbar"]
+        row = tk.Frame(self._cfg_inner, bg=bg, padx=16, pady=5, highlightthickness=1, highlightbackground=bg, highlightcolor=ACCENT)
+        row.pack(fill="x")
+        arrow = tk.Label(row, text=("▾" if expanded else "▸") if foldable else " ", font=FONT_LABEL, fg=COLORS["text_muted"],
+                         bg=bg, width=2)
+        arrow.pack(side="left")
+        color = SEVERITY.get(group.severity, COLORS["text_muted"])
+        fill, border = config_view.tint(color, bg, 0.16), config_view.tint(color, bg, 0.6)
+        if foldable:
+            badge = GroupButton(row, group.severity, lambda s=group.severity: self._toggle_cfg_group(s), bg=fill, fg=color,
+                                border=border, highlight=shade(border, 1.3), font=FONT_BADGE, height=22, padx=10, min_width=72)
+        else:
+            badge = RoundBadge(row, group.severity, bg=fill, fg=color, border=border, font=FONT_BADGE, height=22, padx=10,
+                               min_width=72)
+        badge.pack(side="left")
+        note = tk.Label(row, text=config_view.group_note(group, self._cfg_enabled()), font=FONT_LABEL, fg=COLORS["text_muted"], bg=bg)
+        note.pack(side="left", padx=(10, 0))
+        self._cfg_notes[group.severity] = note
+        if foldable:
+            for w in (row, arrow, note):
+                w.configure(cursor="hand2")
+                w.bind("<Button-1>", lambda e, s=group.severity: self._toggle_cfg_group(s))
+            row.configure(takefocus=1)
+            for key in ("<Return>", "<space>"):
+                row.bind(key, lambda e, s=group.severity: self._toggle_cfg_group(s))
+        tk.Frame(self._cfg_inner, bg=COLORS["divider"], height=1).pack(fill="x")
+
+    def _render_cfg_row(self, entry, name_width):
+        """One grid row per check: name | description (takes the spare width and wraps) | Enabled.
+        The description is the only column that gives way, so the Enabled box cannot be pushed out of the row."""
+        check_id = entry.check_id
+        row = tk.Frame(self._cfg_inner, bg=BG_CARD, pady=8, padx=12)
+        row.pack(fill="x", padx=(GROUP_INDENT, 12), pady=3)
+        row.grid_columnconfigure(1, weight=1)
+        var = self._check_vars[check_id]
+        name = tk.Label(row, text=check_id, font=FONT_HEAD, fg="#fff" if var.get() else COLORS["text_muted"], bg=BG_CARD,
+                        width=name_width, anchor="w")
+        name.grid(row=0, column=0, sticky="nw")
+        self._cfg_names[check_id] = name
+        desc = tk.Label(row, text=entry.description, font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD,
+                        anchor="w", justify="left", wraplength=240)
+        desc.grid(row=0, column=1, sticky="we", padx=12)
+        desc.bind("<Configure>", lambda e, lbl=desc: lbl.configure(wraplength=max(120, e.width - 4)))
+        cb = tk.Checkbutton(row, variable=var, bg=BG_CARD, activebackground=BG_CARD, fg="#fff", selectcolor=BG_MAIN,
+                            text="Enabled", font=FONT_LABEL, command=lambda c=check_id: self._on_check_toggled(c))
+        cb.grid(row=0, column=2, sticky="ne")
 
     def _build_add_check_tab(self):
         tk.Label(self.add_frame, text="Add a Custom Check",

@@ -111,6 +111,16 @@ The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ER
 - **Not affected:** the status badge in the header, the tray icon and `Ack-All` always use every result, whatever is shown. A scan redraws the list and keeps your filter and folded groups.
 - Revert: open every group and choose `Show All` (or delete the `dashboard_view` block in `config.local.json`). Rules and logic: `dashboard_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
+## Configure tab: grouped by severity
+
+The Configure tab lists the checks in **groups by severity**, worst first: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` (an unknown severity goes last). Each group has a header with a severity badge and "n checks, m enabled"; inside a group the checks are sorted by name, indented under the badge. A disabled check has a greyed name. Each row keeps its **Enabled** box, and the scan interval and **Save & Apply** stay on the title line.
+
+- **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
+- **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
+- **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
+- **Count line:** `21 checks, 19 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
+
 ## Acknowledge All
 
 The **Ack-All** button (far right of the header, next to the status badge, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
@@ -509,6 +519,7 @@ EverydayAI-Shield/
 ├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
+├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)
 ├── dashboard_view.py                  # Dashboard grouping by status, the Show: filter values, folded groups (pure logic, no window code)
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
 ├── scroll_router.py                   # Mouse wheel and keys scroll the tab that is showing (one set of window-wide bindings)

@@ -38,6 +38,11 @@ VALID = {
                           "from", "increment", "insertbackground", "invalidcommand", "invcmd", "justify", "readonlybackground",
                           "repeatdelay", "repeatinterval", "selectbackground", "selectforeground", "state", "textvariable", "to",
                           "validate", "validatecommand", "vcmd", "values", "wrap", "xscrollcommand"},
+    "Entry": {"background", "bd", "bg", "borderwidth", "cursor", "disabledbackground", "disabledforeground", "exportselection", "fg",
+              "font", "foreground", "highlightbackground", "highlightcolor", "highlightthickness", "insertbackground",
+              "insertborderwidth", "insertofftime", "insertontime", "insertwidth", "invalidcommand", "invcmd", "justify",
+              "readonlybackground", "relief", "selectbackground", "selectborderwidth", "selectforeground", "show", "state",
+              "takefocus", "textvariable", "validate", "validatecommand", "vcmd", "width", "xscrollcommand"},     # no padx/pady/height here
     "Canvas": _COMMON | {"closeenough", "confine", "insertbackground", "offset", "scrollregion", "selectbackground", "selectforeground",
                          "state", "xscrollcommand", "xscrollincrement", "yscrollcommand", "yscrollincrement", "insertborderwidth",
                          "insertofftime", "insertontime", "insertwidth", "selectborderwidth"},
@@ -256,6 +261,19 @@ class Checkbutton(Misc):
 class Spinbox(Misc):
     kind = "Spinbox"
     def invoke(self, element="buttonup"): return self.invoke_command()
+class Entry(Misc):
+    kind = "Entry"
+    def get(self):
+        var = self.opts.get("textvariable")
+        return var.get() if var is not None else getattr(self, "_text", "")
+    def delete(self, a, b=None):
+        var = self.opts.get("textvariable")
+        if var is not None: var.set("")
+        else: self._text = ""
+    def insert(self, idx, s):
+        var = self.opts.get("textvariable")
+        if var is not None: var.set(var.get() + s)
+        else: self._text = getattr(self, "_text", "") + s
 class Canvas(Misc):
     kind = "Canvas"
     def __init__(self, master=None, cnf=None, **kw):
@@ -384,7 +402,7 @@ class FontObj:
 
 def install():
     tkmod = types.ModuleType("tkinter")
-    for c in (Tk, Toplevel, Frame, Label, Button, Checkbutton, Spinbox, Canvas, Text, Menu, BooleanVar, IntVar, StringVar, Misc, TclError):
+    for c in (Tk, Toplevel, Frame, Label, Button, Checkbutton, Spinbox, Entry, Canvas, Text, Menu, BooleanVar, IntVar, StringVar, Misc, TclError):
         setattr(tkmod, c.__name__, c)
     tkmod.END = "end"
     fontmod = types.ModuleType("tkinter.font"); fontmod.Font = FontObj

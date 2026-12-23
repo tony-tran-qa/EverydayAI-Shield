@@ -72,7 +72,10 @@ cap = Cap()
 logger = logging.getLogger("EverydayAI-Shield"); logger.setLevel(logging.DEBUG); logger.addHandler(cap)
 config = {"scan_interval_seconds": 180, "log_retention_days": 30, "dashboard_view": {"collapsed": []},   # every group open, so the row tests below see every card
           "checks": {"claude_code_permissions": {"enabled": True, "severity": "HIGH", "description": "perms"},
-                     "claude_desktop_update": {"enabled": True, "severity": "MEDIUM", "description": "update"}}}
+                     "claude_desktop_update": {"enabled": True, "severity": "MEDIUM", "description": "update"},
+                     "env_secrets_exposure": {"enabled": True, "severity": "CRITICAL", "description": "API keys in the environment"},
+                     "clipboard_exfil": {"enabled": False, "severity": "MEDIUM", "description": "sensitive text on the clipboard"},
+                     "network_beaconing": {"enabled": True, "severity": "LOW", "description": "regular outbound calls"}}}
 shield.TrayIcon = FakeTray; shield.CheckRegistry = FakeRegistry; shield.ScanEngine = FakeEngine
 shield.load_config = lambda p: config; shield.setup_logger = lambda *a, **k: logger
 shield.save_config = lambda c, p: saved.append(json.loads(json.dumps(c)))
@@ -490,7 +493,7 @@ def _():
 @check("scrolling: on the Configure tab the same wheel and keys scroll the Configure list, not the Dashboard's, and not out of the interval box")
 def _():
     dash = app._dash_canvas
-    conf = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton)][0]
+    conf = app._cfg_canvas
     spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]
     app._select_tab("Configure")
     dash._view = (0.0, 0.5); conf._view = (0.0, 1.0); dash.scrolled = []; conf.scrolled = []
@@ -510,8 +513,8 @@ def _():
     assert "Check Configuration" in texts and "Scan interval (seconds):" in texts, texts
     assert any(isinstance(w, shield.RoundButton) for w in head.pack_slaves()) and any(w.winfo_class() == "Spinbox" for w in head.pack_slaves())
     boxes = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Checkbutton"]
-    assert boxes and all(b.grid_info()["column"] == 3 and b.master.winfo_manager() == "pack" for b in boxes)
-    assert all(b.master._cols[2]["weight"] == 1 for b in boxes)           # the description column takes the spare width
+    assert boxes and all(b.grid_info()["column"] == 2 and b.master.winfo_manager() == "pack" for b in boxes)
+    assert all(b.master._cols[1]["weight"] == 1 for b in boxes)           # the description column takes the spare width
     try:
         shield.tk.Frame(boxes[0].master).pack(); raise AssertionError("mixing pack and grid in one parent must be refused")
     except shield.tk.TclError:
@@ -521,14 +524,129 @@ def _():
 def _():
     app._select_tab("Configure")
     boxes = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Checkbutton"]
-    assert len(boxes) == 2
-    n = len(saved); boxes[0].invoke()
+    assert len(boxes) == 5
+    box = [b for b in boxes if b.opts["variable"] is app._check_vars["claude_code_permissions"]][0]
+    n = len(saved); box.invoke()
     assert len(saved) == n + 1 and saved[-1]["checks"]["claude_code_permissions"]["enabled"] is False
-    boxes[0].invoke(); assert saved[-1]["checks"]["claude_code_permissions"]["enabled"] is True
+    box.invoke(); assert saved[-1]["checks"]["claude_code_permissions"]["enabled"] is True
     app._interval_var.set(300); click(rb(app.cfg_frame, "Save & Apply")[0])
     assert saved[-1]["scan_interval_seconds"] == 300 and app.engine.interval == 300 and "INFO: Config saved" in cap.lines
     spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]; n = len(saved); spin.invoke(); assert len(saved) == n + 1
     app._select_tab("Dashboard")
+
+# ---- Configure view: checks grouped by severity, Show filter, search (config_view.py)
+import config_view as cview
+def cfg_rows(): return [w for w in walk(app._cfg_inner) if w.winfo_class() == "Checkbutton"]
+def cfg_names(): return [w.cget("text") for w in walk(app._cfg_inner) if w.winfo_class() == "Label" and w.cget("text") in config["checks"]]
+def cfg_headers():
+    """(severity, arrow, note, header frame) per group header, in order."""
+    out = []
+    for f in app._cfg_inner.pack_slaves():
+        kids = f.pack_slaves() if f.winfo_class() == "Frame" else []
+        badges = [k for k in kids if isinstance(k, (shield.RoundBadge, shield.RoundButton))]
+        if badges: out.append((badges[0].cget("text"), kids[0].cget("text"), kids[-1].cget("text"), f))
+    return out
+def cfg_reset(collapsed=(), filt="Show All", query=""):
+    app._cfg_collapsed = list(collapsed); app._cfg_filter.set(filt); app._cfg_filter_last = filt; app._cfg_query.set(""); app._cfg_query.set(query)
+    app._render_config_rows(); local_file.unlink(missing_ok=True)
+def cfg_pick(label):
+    i = [i for i, e in enumerate(app._cfg_menu.entries) if e.get("label", "").startswith(label)][0]; app._cfg_menu.invoke(i)
+
+@check("Configure view: slim bar (Show drop-down, search box, count line) and a 1px line sit between the hint and the list")
+def _():
+    app._select_tab("Configure"); cfg_reset()
+    s = app.cfg_frame.pack_slaves()
+    bar, line = s[2], s[3]
+    assert s[0].winfo_class() == "Frame" and bar.winfo_class() == "Frame" and bar.pack_info()["fill"] == "x"
+    assert line.winfo_class() == "Frame" and line.cget("height") == 1 and s.index(app._cfg_canvas) == 4
+    kinds = [type(w).__name__ for w in bar.pack_slaves()]
+    assert "Dropdown" in kinds and "Entry" in kinds and app._cfg_summary.master is bar and app._cfg_search.master is bar
+    assert app._cfg_summary.cget("text") == "5 checks, 4 enabled"
+
+@check("Configure view: checks are grouped CRITICAL, HIGH, MEDIUM, LOW, sorted by name, with a raised fold button and 'n checks, m enabled'")
+def _():
+    cfg_reset(); h = cfg_headers()
+    assert [(a, b, c) for a, b, c, _f in h] == [("CRITICAL", "▾", "1 check, 1 enabled"), ("HIGH", "▾", "1 check, 1 enabled"),
+                                                ("MEDIUM", "▾", "2 checks, 1 enabled"), ("LOW", "▾", "1 check, 1 enabled")]
+    assert all(isinstance(k, shield.GroupButton) for f in (x[3] for x in h) for k in f.pack_slaves() if isinstance(k, shield.RoundButton))
+    assert cfg_names() == ["env_secrets_exposure", "claude_code_permissions", "claude_desktop_update", "clipboard_exfil", "network_beaconing"]
+    row = cfg_rows()[0].master
+    assert row.winfo_manager() == "pack" and str(row.pack_info()["padx"]) in (f"({shield.GROUP_INDENT}, 12)", f"{shield.GROUP_INDENT} 12")
+
+@check("Configure view: a disabled check has a greyed name; clicking a switch saves, updates the counts and the menu, and keeps the row")
+def _():
+    cfg_reset()
+    names = {w.cget("text"): w for w in walk(app._cfg_inner) if w.winfo_class() == "Label" and w.cget("text") in config["checks"]}
+    assert names["clipboard_exfil"].cget("fg") == shield.COLORS["text_muted"] and names["network_beaconing"].cget("fg") == "#fff"
+    box = [b for b in cfg_rows() if b.opts["variable"] is app._check_vars["network_beaconing"]][0]
+    n = len(saved); box.invoke()
+    assert len(saved) == n + 1 and saved[-1]["checks"]["network_beaconing"]["enabled"] is False
+    assert names["network_beaconing"].cget("fg") == shield.COLORS["text_muted"]
+    assert app._cfg_summary.cget("text") == "5 checks, 3 enabled" and len(cfg_rows()) == 5
+    assert [h[2] for h in cfg_headers()][-1] == "1 check, 0 enabled"
+    labels_ = [e.get("label") for e in app._cfg_menu.entries]
+    assert "Enabled (3)" in labels_ and "Disabled (2)" in labels_
+    box.invoke(); assert app._cfg_summary.cget("text") == "5 checks, 4 enabled"
+
+@check("Configure view: clicking a header folds or opens the group, keeps the others, logs it and saves it in config.local.json only")
+def _():
+    cfg_reset(); n = len(cap.lines)
+    head = cfg_headers()[1][3]; fire(head, "<Button-1>")
+    assert app._cfg_collapsed == ["HIGH"] and "claude_code_permissions" not in cfg_names() and len(cfg_rows()) == 4
+    assert cfg_headers()[1][1] == "▸" and cfg_headers()[0][1] == "▾"
+    assert [l for l in cap.lines[n:] if "folded" in l] == ["INFO: Configure view: folded groups [] -> ['HIGH']"]
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"config_view": {"collapsed": ["HIGH"]}}
+    assert not (Path(tmp) / "config.json").exists()
+    fire(cfg_headers()[2][3], "<Return>"); assert app._cfg_collapsed == ["HIGH", "MEDIUM"]
+    assert json.loads(local_file.read_text(encoding="utf-8"))["config_view"]["collapsed"] == ["HIGH", "MEDIUM"]
+    fire(cfg_headers()[1][3], "<space>"); assert app._cfg_collapsed == ["MEDIUM"] and "claude_code_permissions" in cfg_names()
+    assert app._cfg_summary.cget("text") == "5 checks, 4 enabled"                  # a folded group still counts
+    local_file.unlink()
+
+@check("Configure view: the drop-down lists Show All, Enabled, Disabled, then each severity with its count")
+def _():
+    cfg_reset(); m = app._cfg_menu
+    assert [e.get("label") for e in m.entries if e["type"] != "separator"] == [
+        "Show All (5)", "Enabled (4)", "Disabled (1)", "CRITICAL (1)", "HIGH (1)", "MEDIUM (2)", "LOW (1)"]
+    assert m.entries[3]["type"] == "separator" and all(e["variable"] is app._cfg_filter for e in m.entries if e["type"] == "radiobutton")
+
+@check("Configure view: Enabled and Disabled filters list the matching checks, are logged and remembered beside config.json")
+def _():
+    cfg_reset(); n = len(cap.lines)
+    cfg_pick("Disabled")
+    assert cfg_names() == ["clipboard_exfil"] and [h[0] for h in cfg_headers()] == ["MEDIUM"]
+    assert [l for l in cap.lines[n:] if "filter" in l] == ["INFO: Configure view: filter Show All -> Disabled"]
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"config_view": {"filter": "Disabled"}}
+    assert app._cfg_summary.cget("text") == "5 checks, 4 enabled  |  showing 1" and cfg_headers()[0][1] == "▾"     # folding still possible
+    cfg_pick("Enabled"); assert len(cfg_rows()) == 4 and "clipboard_exfil" not in cfg_names()
+    cfg_pick("Show All"); assert len(cfg_rows()) == 5 and "showing" not in app._cfg_summary.cget("text")
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"config_view": {"filter": "Show All"}}
+    local_file.unlink()
+
+@check("Configure view: choosing one severity shows only that group, open, with a flat badge; a folded group opens")
+def _():
+    cfg_reset(["MEDIUM"]); cfg_pick("MEDIUM")
+    h = cfg_headers(); assert [(a, b) for a, b, _c, _f in h] == [("MEDIUM", " ")]
+    assert not any(isinstance(k, shield.GroupButton) for k in h[0][3].pack_slaves()) and h[0][3].bindings.get("<Button-1>") is None
+    assert cfg_names() == ["claude_desktop_update", "clipboard_exfil"] and app._cfg_collapsed == ["MEDIUM"]
+    local_file.unlink(missing_ok=True)
+
+@check("Configure view: the search box narrows by name or description, any case, opens folded groups, and says so when nothing matches")
+def _():
+    cfg_reset(["HIGH"]); app._cfg_query.set("PERMS")
+    assert cfg_names() == ["claude_code_permissions"] and cfg_headers()[0][1] == " "
+    assert app._cfg_summary.cget("text") == "5 checks, 4 enabled  |  showing 1"
+    app._cfg_query.set("clipboard"); assert cfg_names() == ["clipboard_exfil"]
+    app._cfg_query.set("zzz"); assert cfg_names() == [] and 'No checks match "zzz".' in labels(app._cfg_inner)
+    app._cfg_search.bindings["<Escape>"](ev()); assert app._cfg_query.get() == "" and len(cfg_rows()) == 4 and cfg_headers()[1][1] == "▸"
+    assert not local_file.exists()                                                    # the search text is never saved
+
+@check("Configure view: Save & Apply and the interval still save; the view settings are not part of the saved checks")
+def _():
+    cfg_reset(["LOW"], "Enabled"); app._interval_var.set(240); click(rb(app.cfg_frame, "Save & Apply")[0])
+    assert saved[-1]["scan_interval_seconds"] == 240 and set(saved[-1]["checks"]) == set(config["checks"])
+    assert all(saved[-1]["checks"][c]["enabled"] == v.get() for c, v in app._check_vars.items())
+    app._interval_var.set(300); click(rb(app.cfg_frame, "Save & Apply")[0]); cfg_reset(); app._select_tab("Dashboard")
 
 @check("About: opens from the status bar, F1 and the tray call; one box only; shows name, version, source version, author; Copy and Close and Escape work")
 def _():
@@ -598,11 +716,29 @@ def _():
     finally:
         config["dashboard_view"] = {"collapsed": []}
 
+@check("Configure view: a new start comes back with the last filter and folded groups; a bad saved filter falls back to Show All")
+def _():
+    config["config_view"] = {"collapsed": ["LOW", 5, "LOW"], "filter": "Disabled"}
+    try:
+        a = shield.EverydayAIShieldApp()
+        assert a._cfg_filter.get() == "Disabled" and a._cfg_collapsed == ["LOW"]
+        assert [w.cget("text") for w in walk(a._cfg_inner) if w.winfo_class() == "Label" and w.cget("text") in config["checks"]] == ["clipboard_exfil"]
+        config["config_view"] = {"filter": "NOPE", "collapsed": "x"}
+        b = shield.EverydayAIShieldApp()
+        assert b._cfg_filter.get() == "Show All" and b._cfg_collapsed == [] and len(b._check_vars) == 5
+        config["config_view"] = {"filter": 42}
+        assert shield.EverydayAIShieldApp()._cfg_filter.get() == "Show All"
+    finally:
+        config.pop("config_view", None)
+
 @check("redraw is stable: repeated renders do not leak widgets")
 def _():
     root2 = shield.EverydayAIShieldApp(); n0 = len(list(walk(root2.cards_frame)))
     for _ in range(4): root2._render_cards(root2.engine.last_results)
     assert len(list(walk(root2.cards_frame))) == n0
+    c0 = len(list(walk(root2._cfg_inner)))
+    for _ in range(4): root2._render_config_rows()
+    assert len(list(walk(root2._cfg_inner))) == c0
 
 @check("logo image path: header uses the icon image when it loads")
 def _():
