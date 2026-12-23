@@ -46,7 +46,7 @@ def build(shield, root, width=1000, height=700, tab="Configure", config=None):
     frame.pack(fill="both", expand=True)
     shield.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.json"      # the view settings are saved beside this path: never the real one
     app = types.SimpleNamespace(root=root, cfg_frame=frame, config=config or {"checks": CHECKS, "scan_interval_seconds": 180},
-                                _save_config_changes=lambda: None, _active_tab=tab, logger=logging.getLogger("cfgtab-test"))
+                                _save_config_changes=lambda: None, _reload_checks=lambda: None, _active_tab=tab, logger=logging.getLogger("cfgtab-test"))
     for name in METHODS:
         setattr(app, name, types.MethodType(getattr(cls, name), app))
     cls._build_config_tab(app)
@@ -66,10 +66,25 @@ def canvases(app):
     return [w for w in walk(app.cfg_frame) if type(w) is tk.Canvas]
 
 
+def button(app, text):
+    found = {w.cget("text"): w for w in walk(app.cfg_frame) if type(w).__name__ == "RoundButton"}
+    assert sorted(found) == ["Save & Apply", "↺ Reload All Checks"]
+    return found[text]
+
+
 def save_button(app):
-    found = [w for w in walk(app.cfg_frame) if type(w).__name__ == "RoundButton"]
-    assert len(found) == 1                       # Save & Apply is the only button on this tab
-    return found[0]
+    return button(app, "Save & Apply")
+
+
+@pytest.mark.parametrize("width", [560, 700, 1180])
+def test_reload_sits_right_of_the_note_and_is_never_cut_off(shield, root, width):
+    app = build(shield, root, width=width)
+    reload_all = button(app, "↺ Reload All Checks")
+    note = next(w for w in walk(app.cfg_frame) if w.winfo_class() == "Label" and w.cget("text").startswith("Toggle checks"))
+    assert reload_all.winfo_ismapped() and note.winfo_rootx() + note.winfo_width() <= reload_all.winfo_rootx()
+    assert note.winfo_width() >= note.winfo_reqwidth()
+    assert reload_all.winfo_rootx() + reload_all.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+    assert reload_all.winfo_rooty() >= save_button(app).winfo_rooty() + save_button(app).winfo_height()
 
 
 @pytest.mark.parametrize("width", [560, 700, 900, 1180, 1600])

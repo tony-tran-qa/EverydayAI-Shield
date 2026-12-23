@@ -24,6 +24,10 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Approvals log** (`approvals.py`): permissions the owner gives or takes back for an EverydayAI program are kept in `%USERPROFILE%\EverydayAI\approvals\approvals.jsonl`, hash-chained, never sent anywhere. A missing, edited or unreadable log means no permission. `python approvals.py` lists it. No feature uses it yet.
 - **Private documents guard** (`tests/test_private_documents.py`): the tests fail if an internal document is added to the repository.
 
+### Changed
+
+- **Add Check tab removed**: it only showed sample code. Custom checks work as before (see "Adding Custom Checks" in the README); **Reload All Checks** is now on the Configure tab.
+
 ### Added (release 1.2.1.1, PATCH)
 
 - **Sysmon source for the download guard** (`download_guard/sources.py` `SysmonSource` and `CompositeSource`; `sysmon_source`, `sysmon_max_events`, `sysmon_lookback_minutes`, `sysmon_timeout_seconds`, off by default): reads Sysmon event 15 (a named stream was created) through `wevtutil` and, for the web mark (`Zone.Identifier`), adds which program wrote it (`writer` on the stored record, shown as "written by ..." in the details) and the address in the mark (stored without its query string). A file still being written waits in a bounded list until it settles; a file seen by both folder polling and Sysmon is looked at once. When Sysmon is not installed, does not log event 15, or the account may not read its log, the check shows one WARN line and carries on with folder polling. Nothing is installed or changed on the PC; the Sysmon rule is in `sysmon\sysmon-config-v3.xml` of EverydayAI-Handler, which you apply yourself.

@@ -67,12 +67,12 @@ FONT_HEAD  = ("Segoe UI", 10, "bold")
 FONT_BTN   = ("Segoe UI", 9, "bold")    # [Scan Now] and the header status badge
 FONT_BADGE = ("Segoe UI", 9, "bold")    # status badge in an alert row
 FONT_ROW   = ("Segoe UI", 11, "bold")   # check name in an alert row
-TAB_NAMES = ["Dashboard", "Live Log", "Configure", "+ Add Check"]
+TAB_NAMES = ["Dashboard", "Live Log", "Configure"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
 GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
-NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Open checks/ Folder)
+NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Reload All Checks)
 
 
 # ─── Tray Icon (optional, gracefully degrades) ────────────────────────────────
@@ -366,11 +366,7 @@ class EverydayAIShieldApp:
         self.cfg_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_config_tab()
 
-        # Tab 4: Add Check
-        self.add_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
-        self._build_add_check_tab()
-
-        self.tab_frames = dict(zip(TAB_NAMES, (self.dash_frame, self.log_frame, self.cfg_frame, self.add_frame)))
+        self.tab_frames = dict(zip(TAB_NAMES, (self.dash_frame, self.log_frame, self.cfg_frame)))
         self._active_tab = None
         self._select_tab(TAB_NAMES[0])
 
@@ -521,9 +517,12 @@ class EverydayAIShieldApp:
         tk.Label(head, text="Scan interval (seconds):",
                  font=FONT_BODY, fg=COLORS["text_muted"], bg=BG_MAIN).pack(side="right")
 
-        tk.Label(self.cfg_frame,
-                 text="Toggle checks on/off. Changes take effect on next scan.",
-                 font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
+        note = tk.Frame(self.cfg_frame, bg=BG_MAIN)
+        note.pack(fill="x", padx=16, pady=(0, 8))
+        RoundButton(note, "↺ Reload All Checks", self._reload_checks, bg=NEUTRAL_BTN, fg=COLORS["text_body"], font=FONT_LABEL,
+                    height=24, padx=12).pack(side="right")
+        tk.Label(note, text="Toggle checks on/off. Changes take effect on next scan.",
+                 font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(side="left")
 
         # The switches live in variables that outlive the rows: the rows are redrawn when the view changes, the switches keep their value.
         checks_cfg = self.config.get("checks", {})
@@ -702,68 +701,6 @@ class EverydayAIShieldApp:
         cb = tk.Checkbutton(row, variable=var, bg=BG_CARD, activebackground=BG_CARD, fg="#fff", selectcolor=BG_MAIN,
                             text="Enabled", font=FONT_LABEL, command=lambda c=check_id: self._on_check_toggled(c))
         cb.grid(row=0, column=2, sticky="ne")
-
-    def _build_add_check_tab(self):
-        tk.Label(self.add_frame, text="Add a Custom Check",
-                 font=FONT_TITLE, fg="#fff", bg=BG_MAIN).pack(anchor="w", padx=16, pady=(12, 2))
-
-        tk.Label(self.add_frame,
-                 text="Drop a check_<name>.py file in the checks/ folder, then click Reload.",
-                 font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16)
-
-        template_lbl = tk.Label(self.add_frame,
-                                text="Check Template:", font=FONT_HEAD,
-                                fg=COLORS["text_muted"], bg=BG_MAIN)
-        template_lbl.pack(anchor="w", padx=16, pady=(16, 4))
-
-        template = '''"""
-Check: my_custom_check
-Description of what this check does.
-"""
-from engine import CheckResult
-
-def run(config: dict) -> CheckResult:
-    check_id = "my_custom_check"
-    severity = config.get("checks", {}).get(check_id, {}).get("severity", "MEDIUM")
-    details = []
-    issues = []
-
-    # Your check logic here
-    # ...
-
-    if issues:
-        return CheckResult(
-            check_id=check_id, status="FAIL", severity=severity,
-            message=f"{len(issues)} issue(s) found",
-            details=details + issues,
-            remediation="How to fix this..."
-        )
-
-    return CheckResult(
-        check_id=check_id, status="PASS", severity=severity,
-        message="Check passed",
-        details=details
-    )
-'''
-
-        code_box = scrolledtext.ScrolledText(
-            self.add_frame, bg=COLORS["bg_detail"], fg=COLORS["text_body"],
-            font=FONT_MONO, height=20, relief="flat", padx=10, pady=8
-        )
-        code_box.pack(fill="both", expand=True, padx=16, pady=(0, 8))
-        code_box.insert("1.0", template)
-
-        btn_row = tk.Frame(self.add_frame, bg=BG_MAIN)
-        btn_row.pack(fill="x", padx=16, pady=8)
-
-        def open_checks_dir():
-            os.startfile(str(CHECKS_DIR))
-
-        RoundButton(btn_row, "Open checks/ Folder", open_checks_dir, bg=NEUTRAL_BTN, fg=COLORS["text_body"], font=FONT_HEAD,
-                    height=30, padx=16).pack(side="left")
-
-        RoundButton(btn_row, "↺  Reload All Checks", self._reload_checks, bg=ACCENT2, fg="#000", font=FONT_HEAD,
-                    height=30, padx=18).pack(side="left", padx=12)
 
     def _build_status_bar(self):
         bar = tk.Frame(self.root, bg=BG_SURFACE, height=24)

@@ -463,7 +463,7 @@ def run(config: dict) -> CheckResult:
 }
 ```
 
-4. Click **↺ Reload All Checks** in the dashboard → **+ Add Check** tab
+4. Click **↺ Reload All Checks** in the dashboard → **Configure** tab
 
 ---
 

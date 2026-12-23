@@ -1,5 +1,5 @@
 """Window audit: builds the real EverydayAI-Shield window on a strict stand-in for Tk (no display) and fires every control:
-Scan Now, tabs, Show details, Reviewed, Acknowledge, Acknowledge All, scrolling, Configure, Live Log, Add Check, window close.
+Scan Now, tabs, Show details, Reviewed, Acknowledge, Acknowledge All, scrolling, Configure, Live Log, window close.
 It checks options, wiring and logic, not how things look. Run: python tests/window_audit.py (exit code 1 on any failure)."""
 import sys, types, logging, tempfile, os, importlib.util, traceback, json
 from pathlib import Path
@@ -386,7 +386,7 @@ def _():
 @check("tabs: clicking each tab shows exactly that page; keys Left/Right; hover")
 def _():
     bar = app.tab_bar
-    for name in ["Live Log", "Configure", "+ Add Check", "Dashboard"]:
+    for name in ["Live Log", "Configure", "Dashboard"]:
         x0, x1 = bar._tab_spans[bar._tab_names.index(name)]
         fire(bar, "<Motion>", x=(x0 + x1) // 2); fire(bar, "<ButtonPress-1>", x=(x0 + x1) // 2)
         assert app._active_tab == name and bar.selected == name
@@ -683,12 +683,11 @@ def _():
     assert started or any(m[0] == "showinfo" and "No log file" in m[1][1] for m in messagebox.log)
     app._select_tab("Dashboard")
 
-@check("Add Check tab: template shown, Open checks/ Folder and Reload All Checks work")
+@check("Configure tab: Reload All Checks works; there is no Add Check tab")
 def _():
-    app._select_tab("+ Add Check")
-    box = [w for w in walk(app.add_frame) if w.winfo_class() == "Text"][0]; assert "def run(config: dict) -> CheckResult" in box.content
-    started.clear(); click(rb(app.add_frame, "Open checks/")[0]); assert started == [str(shield.CHECKS_DIR)]
-    n = app.registry.reloaded; click(rb(app.add_frame, "↺")[0]); assert app.registry.reloaded == n + 1
+    assert list(app.tab_frames) == ["Dashboard", "Live Log", "Configure"]
+    app._select_tab("Configure")
+    n = app.registry.reloaded; click(rb(app.cfg_frame, "↺")[0]); assert app.registry.reloaded == n + 1
     assert any(m[0] == "showinfo" and m[1][0] == "Reloaded" for m in messagebox.log)
     app._select_tab("Dashboard")
 
