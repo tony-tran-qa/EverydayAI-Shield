@@ -40,16 +40,17 @@ def test_widget_attributes_do_not_reuse_tkinter_names():
     """tkinter keeps its own state on the widget (_w = Tcl path, _name, master, tk, children ...). Assigning one of those,
     as an earlier version did with _w for the width, breaks the widget and the whole window with it."""
     import ast
-    source = (ROOT / "gui_widgets.py").read_text(encoding="utf-8")
-    # Names the widgets assign on self, read from the syntax tree: a text search also caught reads such as
-    # "x, y = self.winfo_rootx(), self.winfo_rooty()", which is not an assignment to winfo_rooty.
-    mine = {n.attr for n in ast.walk(ast.parse(source))
-            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)
-            and isinstance(n.value, ast.Name) and n.value.id == "self"}
-    assert mine, "no attribute assignments found: the check itself is broken"
-    reserved = {"_w", "_name", "master", "tk", "children", "widgetName", "_tclCommands", "_last_child_ids"}
-    assert not (mine & reserved), mine & reserved
-    assert not (mine & set(dir(tk.Canvas))), mine & set(dir(tk.Canvas))
+    reserved = {"_w", "_name", "master", "tk", "children", "widgetName", "_tclCommands", "_last_child_ids", "_windowingsystem"}
+    for name in ("gui_widgets.py", "gui_forms.py"):
+        source = (ROOT / name).read_text(encoding="utf-8")
+        # Names assigned on self, read from the syntax tree: a text search also caught reads such as
+        # "x, y = self.winfo_rootx(), self.winfo_rooty()", which is not an assignment to winfo_rooty.
+        mine = {n.attr for n in ast.walk(ast.parse(source))
+                if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)
+                and isinstance(n.value, ast.Name) and n.value.id == "self"}
+        assert mine, f"{name}: no attribute assignments found, so the check itself is broken"
+        assert not (mine & reserved), (name, mine & reserved)
+        assert not (mine & set(dir(tk.Canvas))), (name, mine & set(dir(tk.Canvas)))
 
 
 def test_scrollbar_is_needed_only_when_the_list_overflows():
