@@ -223,6 +223,11 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Is the agent gate still connected to Claude Code? WARN when one of its hooks is gone, cannot work, or is switched off by a setting. Read-only."
+    },
+    "ai_login_files": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Can another account on this PC open the files where AI tools keep their sign-in, or do copies of them leave this PC (synced folder, network drive)? Looks at permissions only, never inside a file. Read-only."
     }
   },
   "allowed_processes": [

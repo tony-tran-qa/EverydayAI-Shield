@@ -26,6 +26,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
+| `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
@@ -119,7 +120,7 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
 - **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
-- **Count line:** `22 checks, 20 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- **Count line:** `23 checks, 21 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## Acknowledge All
@@ -184,6 +185,16 @@ The agent gate (`gate/README.md`) sees what an AI agent does only while its hook
 - **SKIP** while the gate was never connected on this PC. The three answer hooks are optional.
 - What was connected is remembered in `history\agent_gate_hooks.json` (local, git-ignored). A change shows at the next scan, not at the moment it is made.
 - Revert: set `"enabled": false` for `agent_gate_hooks`.
+
+## AI login files: who else can open them?
+
+AI tools keep their sign-in tokens and their MCP server connections in files at well-known places in your user folder. `ai_login_files` looks at the **permissions** of these files. It never opens one, and no message shows anything from inside.
+
+- **WARN** when another account on this PC can read or change such a file, or owns it, or when the file is in a synced folder (OneDrive) or on a network drive. To repair it, take the other accounts out in the file's Properties, Security tab, or press **Acknowledge** if it is meant to be so; the check warns again when a new problem appears.
+- **PASS** when only you, Windows itself and administrators can open them. **SKIP** when none of these files is there. **ERROR** when permissions could not be read.
+- **What it does not see:** a program that runs under your own account. That program can read what you can read, and this check does not notice it.
+- Looks for: Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, VS Code (Copilot and other AI extensions), Cline, Continue. Add your own places with `extra_files` and other synced folders with `synced_folders`.
+- Revert: set `"enabled": false` for `ai_login_files`.
 
 ## Security baseline: is something actually protecting this PC?
 
@@ -558,6 +569,7 @@ EverydayAI-Shield/
 ├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)
 ├── ai_sanity/                         # Signature engine and signatures (shared with EverydayAI-Handler; identical copy, see its README.md)
 ├── restart.py                         # Tray "Restart EverydayAI-Shield": detached helper that waits for the old copy, then starts a new one
+├── file_access.py                     # Which other accounts can read or change a file (permissions only, never the content); used by ai_login_files
 ├── on_demand_setting.py               # Switch "Defender scan of downloads (eShield On-Demand)" for the tray and the Configure tab: the setting and its state in words
 ├── download_guard/                    # Download tripwire package: sources, enrichers, detectors, responders, store, policy.toml (stdlib only, see its README.md)
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
@@ -571,6 +583,7 @@ EverydayAI-Shield/
 │   ├── check_ollama_exposure.py          # Ollama network binding
 │   ├── check_mcp_injection_exposure.py   # High-privilege MCP servers ON (prompt-injection reach)
 │   ├── check_claude_code_permissions.py  # Claude Code CLI config audit
+│   ├── check_ai_login_files.py           # Can other accounts open the files where AI tools keep their sign-in (permissions only)
 │   ├── check_localhost_port_scan.py      # Unexpected local services
 │   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
 │   ├── check_network_beaconing.py        # AI process outbound connections
