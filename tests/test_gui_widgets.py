@@ -39,9 +39,14 @@ def test_rounded_points_clamp_a_huge_radius():
 def test_widget_attributes_do_not_reuse_tkinter_names():
     """tkinter keeps its own state on the widget (_w = Tcl path, _name, master, tk, children ...). Assigning one of those,
     as an earlier version did with _w for the width, breaks the widget and the whole window with it."""
-    import re
+    import ast
     source = (ROOT / "gui_widgets.py").read_text(encoding="utf-8")
-    mine = set(re.findall(r"self\.(\w+)\s*(?:,\s*self\.\w+\s*)*=(?!=)", source)) | set(re.findall(r",\s*self\.(\w+)", source))
+    # Names the widgets assign on self, read from the syntax tree: a text search also caught reads such as
+    # "x, y = self.winfo_rootx(), self.winfo_rooty()", which is not an assignment to winfo_rooty.
+    mine = {n.attr for n in ast.walk(ast.parse(source))
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)
+            and isinstance(n.value, ast.Name) and n.value.id == "self"}
+    assert mine, "no attribute assignments found: the check itself is broken"
     reserved = {"_w", "_name", "master", "tk", "children", "widgetName", "_tclCommands", "_last_child_ids"}
     assert not (mine & reserved), mine & reserved
     assert not (mine & set(dir(tk.Canvas))), mine & set(dir(tk.Canvas))
@@ -74,8 +79,8 @@ def test_only_show_details_is_still_a_plain_tk_button():
 def root():
     try:
         r = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    except tk.TclError as exc:
+        pytest.skip(f"no display available: {exc}")
     r.attributes("-alpha", 0.0)
     r.geometry("+0+0")
     yield r
@@ -147,10 +152,14 @@ def test_scan_now_and_status_badge_have_the_same_height_and_row(root):
     app = types.SimpleNamespace(root=root, run_scan_now=lambda: None)
     shield.EverydayAIShieldApp._build_header(app)
     root.update()
-    scan = next(w for w in app.status_badge.master.winfo_children() if isinstance(w, gw.RoundButton))
+    buttons = [w for w in app.status_badge.master.winfo_children() if isinstance(w, gw.RoundButton)]
+    scan = next(w for w in buttons if "Scan Now" in w.cget("text"))      # chosen by name: Ack-All is a button too
+    ack = app.ack_all_btn
     badge = app.status_badge
-    assert badge.winfo_reqheight() == scan.winfo_reqheight()
-    assert badge.winfo_y() == scan.winfo_y() and scan.winfo_x() < badge.winfo_x()   # [Scan Now] then [status]
+    assert len(buttons) == 2 and ack in buttons and scan is not ack
+    assert badge.winfo_reqheight() == scan.winfo_reqheight() == ack.winfo_reqheight()
+    assert badge.winfo_y() == scan.winfo_y() == ack.winfo_y()
+    assert scan.winfo_x() < badge.winfo_x() < ack.winfo_x()               # [Scan Now] [status] [Ack-All]
 
 
 def test_the_window_builds_header_tabs_and_status_bar(root):

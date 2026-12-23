@@ -24,8 +24,8 @@ def shield():
 def root():
     try:
         r = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    except tk.TclError as exc:
+        pytest.skip(f"no display available: {exc}")
     r.attributes("-alpha", 0.0)
     r.geometry("+0+0")
     yield r
@@ -34,12 +34,14 @@ def root():
 
 def fake_app(shield, root, modules=None, history=None):
     app = types.SimpleNamespace(
+        root=root, run_scan_now=lambda: None, _acknowledge_all=lambda: None,
         cards_frame=tk.Frame(root), check_cards={},
         engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks=modules or {}), history=history),
         dash_frame=tk.Frame(root))
     cls = shield.EverydayAIShieldApp
     for name in ("_render_acknowledge", "_render_history", "_update_ack_all"):
         setattr(app, name, types.MethodType(getattr(cls, name), app))
+    cls._build_header(app)          # Ack-All lives in the header since d62b623, so the real header is built too
     cls._build_dashboard_tab(app)
     return app
 
@@ -54,8 +56,12 @@ def test_show_details_is_in_the_header_after_the_name(shield, root):
     result = CheckResult("claude_desktop_update", "PASS", "MEDIUM", "no update waiting", ["detail line"])
     shield.EverydayAIShieldApp._render_card(app, result)
     hdr = header_of(app.check_cards["claude_desktop_update"])
-    texts = [w.cget("text").strip() for w in hdr.pack_slaves() if w.winfo_class() in ("Label", "Button", "Canvas")]
-    assert texts[:3] == ["PASS", "Claude Desktop Update", "\u25bc Show details"]
+    def texts(side):
+        # pack_slaves() lists widgets in the order they were packed, not left to right, so the two sides are told apart
+        return [w.cget("text").strip() for w in hdr.pack_slaves()
+                if w.pack_info()["side"] == side and w.winfo_class() in ("Label", "Button", "Canvas")]
+    assert texts("left") == ["PASS", "Claude Desktop Update", "\u25bc Show details"]   # link right after the name
+    assert texts("right") == ["[MEDIUM]"]                                               # severity at the far right
 
 
 def test_show_details_toggles_text_and_detail_rows(shield, root):
