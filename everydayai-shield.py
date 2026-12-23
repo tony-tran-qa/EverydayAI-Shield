@@ -198,7 +198,7 @@ class TrayIcon:
         and an action that is a list of rows is a submenu (Help, as in other programs)."""
         return [
             ("Open Dashboard", self._open, None),
-            ("Run Scan Now", self._scan_now, None),
+            ("Run eShield Scan Now", self._scan_now, None),
             (None, None, None),
             ("eShield On-Demand", self._toggle_on_demand, lambda item: self.app.on_demand_enabled()),
             (None, None, None),

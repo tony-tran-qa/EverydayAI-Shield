@@ -40,7 +40,7 @@ def fake_app(shield, config, saves=None):
 def test_the_menu_has_the_new_rows_in_order_with_separators(shield):
     tray = shield.TrayIcon(types.SimpleNamespace(on_demand_enabled=lambda: True))
     spec = tray.menu_spec()
-    assert [r[0] for r in spec] == ["Open Dashboard", "Run Scan Now", None, "eShield On-Demand", None, "Help", None, "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
+    assert [r[0] for r in spec] == ["Open Dashboard", "Run eShield Scan Now", None, "eShield On-Demand", None, "Help", None, "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
     help_rows = next(r[1] for r in spec if r[0] == "Help")
     assert [r[0] for r in help_rows] == ["About EverydayAI-Shield", "Open README"] and all(callable(r[1]) for r in help_rows)
     assert all(r[1] is None for r in spec if r[0] is None) and all(callable(r[1]) for r in spec if r[0] and r[0] != "Help")
@@ -142,7 +142,7 @@ def test_help_menu_builds_as_a_real_pystray_submenu(shield):
     shield.pystray = pystray
     items = shield.TrayIcon(app)._menu_items(shield.TrayIcon(app).menu_spec())
     texts = [i.text if i is not pystray.Menu.SEPARATOR else "-" for i in items]
-    assert texts == ["Open Dashboard", "Run Scan Now", "-", "eShield On-Demand", "-", "Help", "-", "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
+    assert texts == ["Open Dashboard", "Run eShield Scan Now", "-", "eShield On-Demand", "-", "Help", "-", "Restart EverydayAI-Shield", "Quit EverydayAI-Shield"]
     sub_items = list(items[texts.index("Help")].submenu.items)
     assert [i.text for i in sub_items] == ["About EverydayAI-Shield", "Open README"]
     assert items[0].default is True and items[texts.index("eShield On-Demand")].checked is not None
