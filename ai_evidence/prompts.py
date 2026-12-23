@@ -11,11 +11,13 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import logchain
+from gate import chained
 
 from . import linking
-from .activity import day_files
+from .activity import day_files, file_day
 
 ANSWERS = "answers-????-??-??.jsonl"
 SLACK = timedelta(seconds=1)              # the gate writes whole seconds
@@ -46,10 +48,17 @@ def _rows(folder, pattern, period):
 
 
 def _broken(folder, period) -> bool:
+    """True when a line of the gate's log or of the answers log was edited, removed or added by hand in this period."""
     try:
-        return any(logchain.scan_file(p)[0] for p in day_files(folder, ANSWERS, period))
+        return bool(chained.problems(folder, names_in(folder, period)))
     except OSError:
         return True
+
+
+def names_in(folder, period) -> set:
+    """The gate's day files of the period: the ones that are there and the ones that are remembered."""
+    names = {p.name for p in Path(folder).glob(chained.PATTERN)} | set(logchain.load_heads(folder)["files"])
+    return {n for n in names if (day := file_day(n)) and day in period}
 
 
 def read(folder, project, period) -> Prompts:
@@ -58,7 +67,7 @@ def read(folder, project, period) -> Prompts:
     if not calls:
         return out
     if _broken(folder, period):
-        out.problem = "The log of answers in Claude Code was changed outside the program, so it is not used."
+        out.problem = "The agent gate's logs were changed outside the program, so the answers in Claude Code are not used."
     events = [] if out.problem else list(_rows(folder, ANSWERS, period))
     ran = {r["id"] for r in events if r.get("event") == "ran" and isinstance(r.get("id"), str)}
     watched = {r.get("session") for r in events}

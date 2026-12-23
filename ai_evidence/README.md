@@ -16,7 +16,7 @@ It is not a check: it is not part of the scan, has no severity and sends no aler
 | 1. Which AI tools, models and MCP servers are here? | Program files, settings files, editor extensions, Ollama's model folder |
 | 2. What did AI do in this project? | The AI Activity log kept by EverydayAI-Handler, the agent gate's log, and the commit dates in the project's own Git log file |
 | 3. Who approved it? | The approvals log (`approvals.py`) |
-| 7. Can the records be trusted, and how far back do they go? | The hash chain over the AI Activity log and the approvals log |
+| 7. Can the records be trusted, and how far back do they go? | The hash chain over the AI Activity log, the approvals log and the agent gate's logs |
 
 Questions 4 (what left the PC), 5 (what AI may touch), 6 (libraries AI added) and 8 (AI data stored here) are planned.
 

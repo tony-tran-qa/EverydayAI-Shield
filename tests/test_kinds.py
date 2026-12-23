@@ -15,7 +15,7 @@ from ai_evidence import __main__ as cli                                # noqa: E
 from ai_evidence import activity, linking, prompts, trust              # noqa: E402
 from ai_evidence.inventory import Inventory                            # noqa: E402
 from ai_evidence.model import Period, Project                          # noqa: E402
-from gate import answers, hook, kinds                                  # noqa: E402
+from gate import answers, chained, hook, kinds                                  # noqa: E402
 
 RULES = kinds.load()
 HOME = "C:\\Work\\Demo-Project"
@@ -117,7 +117,7 @@ def world(tmp_path):
         hook.run(event("PreToolUse", command, number), folder=folder, log=log, now=at)
         for wanted, name, n in ((asked, "PermissionRequest", None), (ran, "PostToolUse", number)):
             if wanted:
-                answers.write(folder, answers.row_of(event(name, command, n), at), at)
+                chained.append(folder, "answers", answers.row_of(event(name, command, n), at), at)
     one("1", 0, "Get-Content a")
     one("2", 5, "Get-Content b", ran=False)
     one("3", 10, "Get-Content c", asked=False)

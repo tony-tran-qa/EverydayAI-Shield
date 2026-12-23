@@ -18,7 +18,7 @@ import approvals                                                       # noqa: E
 import logchain                                                        # noqa: E402
 from ai_evidence import linking, prompts, trust                        # noqa: E402
 from ai_evidence.model import NOT_SHOWN, PARTLY, SHOWN, Period, Project       # noqa: E402
-from gate import answers, hook                                         # noqa: E402
+from gate import answers, chained, hook                                         # noqa: E402
 
 HOME = "C:\\Work\\Demo-Project"
 PERIOD = Period(date(2026, 3, 10), date(2026, 3, 10))
@@ -42,7 +42,7 @@ class Agent:
 
     def later(self, event, when, number=None, tool_input=PUSH, tool="Bash", session="s1", **more):
         row = answers.row_of(json.dumps({"hook_event_name": event, "session_id": session, "tool_name": tool, "tool_input": tool_input, "tool_use_id": number, **more}), when)
-        assert answers.write(self.folder, row, when)
+        assert chained.append(self.folder, "answers", row, when)
 
     def full(self, number, second, asked=True, ran=True, **kw):
         self.pre(number, at(second), **kw)
@@ -103,25 +103,25 @@ def test_the_log_is_chained_and_old_files_go(tmp_path):
     for name in ("answers-2025-03-09.jsonl", "answers-2025-03-11.jsonl", "other-2020-01-01.jsonl"):
         (tmp_path / name).write_text("", encoding="utf-8")
     for i in range(3):
-        assert answers.write(tmp_path, {"ts": "t", "n": i}, at(i))
+        assert chained.append(tmp_path, "answers", {"ts": "t", "n": i}, at(i))
     path = tmp_path / "answers-2026-03-10.jsonl"
     assert logchain.scan_file(path)[:2] == ([], 3) and [json.loads(x)["n"] for x in path.read_text(encoding="utf-8").splitlines()] == [0, 1, 2]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["answers-2025-03-11.jsonl", "answers-2026-03-10.jsonl", "other-2020-01-01.jsonl"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["answers-2025-03-11.jsonl", "answers-2026-03-10.jsonl", "chain-heads.json", "other-2020-01-01.jsonl"]
 
 
 def test_many_at_once_keep_the_chain(tmp_path):
-    threads = [threading.Thread(target=answers.write, args=(tmp_path, {"n": i}, at(0))) for i in range(12)]
+    threads = [threading.Thread(target=chained.append, args=(tmp_path, "answers", {"n": i}, at(0))) for i in range(12)]
     [t.start() for t in threads], [t.join() for t in threads]
-    assert logchain.scan_file(tmp_path / "answers-2026-03-10.jsonl")[:2] == ([], 12) and not (tmp_path / "answers.lock").exists()
+    assert logchain.scan_file(tmp_path / "answers-2026-03-10.jsonl")[:2] == ([], 12) and not (tmp_path / "log.lock").exists()
 
 
 def test_a_busy_lock_is_given_up_and_an_old_one_taken_over(tmp_path, monkeypatch):
-    monkeypatch.setattr(answers, "LOCK_WAIT", 0.1)
-    lock = tmp_path / "answers.lock"
+    monkeypatch.setattr(chained, "LOCK_WAIT", 0.1)
+    lock = tmp_path / "log.lock"
     lock.write_text("")
-    assert answers.write(tmp_path, {"n": 1}, at(0)) is False and lock.exists() and not (tmp_path / "answers-2026-03-10.jsonl").exists()
+    assert chained.append(tmp_path, "answers", {"n": 1}, at(0)) is False and lock.exists() and not (tmp_path / "answers-2026-03-10.jsonl").exists()
     os.utime(lock, (time.time() - 60,) * 2)
-    assert answers.write(tmp_path, {"n": 1}, at(0)) is True and not lock.exists()
+    assert chained.append(tmp_path, "answers", {"n": 1}, at(0)) is True and not lock.exists()
 
 
 @pytest.mark.parametrize("raw, lines", [('{"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "x"}, "tool_use_id": "t"}', 1), ("broken", 0)])
@@ -293,7 +293,7 @@ def test_the_problem_is_said_first(agent, log):
     path = next(agent.folder.glob("answers-*.jsonl"))
     path.write_text(path.read_text(encoding="utf-8").replace('"asked"', '"ran"'), encoding="utf-8")
     a = answer(agent, log)
-    assert a.result == NOT_SHOWN and a.limits[0].startswith("The log of answers")
+    assert a.result == NOT_SHOWN and a.limits[0].startswith("The agent gate's logs")
 
 
 def test_the_whole_report_counts_them(agent, log, tmp_path, monkeypatch):

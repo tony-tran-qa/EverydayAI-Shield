@@ -9,22 +9,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
-import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import logchain                                                                    # noqa: E402
+from gate import chained                                                           # noqa: E402
 
 EVENTS = {"PermissionRequest": "asked", "PostToolUse": "ran", "PostToolUseFailure": "ran"}            # a run that failed was still allowed to start
-PATTERN = "answers-????-??-??.jsonl"
-KEEP_DAYS = 365
 MAX_INPUT = 20_000_000                   # a PostToolUse event carries the tool's whole result
-LOCK_WAIT, LOCK_STALE = 2.0, 10.0
 
 
 def action_hash(tool, tool_input) -> str:
@@ -57,52 +52,13 @@ def _kinds(call, folder) -> list:
         return ["unlabelled"]                # a question is logged even when its label cannot be worked out
 
 
-def _lock(folder: Path):
-    """One writer at a time: the agent can run several tools at once. None when the wait was too long."""
-    lock, deadline = folder / "answers.lock", time.monotonic() + LOCK_WAIT
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            return lock
-        except (FileExistsError, PermissionError):
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE:
-                    lock.unlink(missing_ok=True)
-                    continue
-            except OSError:
-                pass
-            if time.monotonic() > deadline:
-                return None
-            time.sleep(0.02)
-
-
-def write(folder: Path, row: dict, now: datetime) -> bool:
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"answers-{now:%Y-%m-%d}.jsonl"
-    lock = _lock(folder)
-    if lock is None:
-        return False
-    try:
-        if not path.exists():
-            oldest = f"answers-{now - timedelta(days=KEEP_DAYS):%Y-%m-%d}.jsonl"
-            for old in folder.glob(PATTERN):
-                if old.name < oldest:
-                    old.unlink(missing_ok=True)
-        chains = logchain.chains_of(r for r, _n, _d in logchain.read_lines(path) if r)
-        with open(path, "ab") as fh:
-            fh.write((json.dumps({**row, "chain": logchain.chain_value(chains[-1] if chains else "", row)}, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
-        return True
-    finally:
-        lock.unlink(missing_ok=True)
-
-
 def main() -> int:
     try:
         from gate.hook import default_folder
         now = datetime.now().astimezone()
         row = row_of(sys.stdin.buffer.read(MAX_INPUT).decode("utf-8-sig", "replace"), now, default_folder())
         if row:
-            write(default_folder(), row, now)
+            chained.append(default_folder(), "answers", row, now)
     except Exception:
         pass                                 # nothing that goes wrong here may reach the agent
     return 0

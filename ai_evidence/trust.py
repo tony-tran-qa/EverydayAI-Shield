@@ -6,8 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 import logchain
+from gate import chained
 
-from . import linking
+from . import linking, prompts
 from .activity import day_files, file_day
 from .model import NOT_SHOWN, PARTLY, SHOWN, Answer, day_list
 
@@ -88,11 +89,11 @@ def approvals_answer(log, period, work, now, prompts=None) -> Answer:
                   f"{len(linked)} of {len(actions)} action(s) that needed an approval have a valid one on record.", facts, tables, limits)
 
 
-def trust_answer(folder, log, period, today) -> tuple:
+def trust_answer(folder, log, period, today, gate=None) -> tuple:
     """-> (Answer, {"prints": [(file, rows, last chain value)], "days": {day: (chained, not chained)}, "missing": days without a file since the first})."""
     folder = Path(folder)
     limits = ["Whoever controls this PC could rebuild a whole log and its check values. Only a copy of the fingerprints kept somewhere else would show that.",
-              "This covers the AI Activity log and the approvals log, not other files."]
+              "This covers the AI Activity log, the approvals log and the agent gate's logs, not other files."]
     everything = sorted(folder.glob(logchain.DEFAULT_PATTERN)) if folder.is_dir() else []
     files = day_files(folder, logchain.DEFAULT_PATTERN, period) if everything else []
     if not files:
@@ -114,6 +115,11 @@ def trust_answer(folder, log, period, today) -> tuple:
              ("Records that follow the tamper chain", total["rows"]), ("Breaks in the chain: open / accepted by the owner", f"{total['open'] + len(gone)} / {total['accepted']}"),
              ("Approvals log", problem or "intact")]
     gaps = []
+    if gate is not None and (names := prompts.names_in(gate, period)):
+        wrong = chained.problems(gate, names)
+        facts.append(("Agent gate's logs", f"{len(wrong)} problem(s)" if wrong else "intact"))
+        if wrong:
+            gaps.append(f"The agent gate's logs were changed after they were written: {len(wrong)} problem(s).")
     if before:
         gaps.append(f"The first {len(before)} day(s) of the period are before the first record kept ({oldest.isoformat()}). Nothing can be shown for them.")
     if absent:

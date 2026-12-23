@@ -11,19 +11,19 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import approvals                                                                    # noqa: E402
+from gate import chained                                                           # noqa: E402
 from gate.answers import action_hash                                               # noqa: E402
 from gate.engine import judge, load_rules, texts                                   # noqa: E402
 from gate.registry import AgeLookup                                                # noqa: E402
 
 APP = "EverydayAI-Shield"
-KEEP_DAYS = 365
 MAX_INPUT = 2_000_000
 SHOWN = 400
 CHANGES_FILES = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -55,18 +55,6 @@ def facts(call: dict, folder=None) -> dict:
         return {}
 
 
-def log_line(folder: Path, row: dict, now: datetime):
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"gate-{now:%Y-%m-%d}.jsonl"
-    if not path.exists():
-        oldest = f"gate-{now - timedelta(days=KEEP_DAYS):%Y-%m-%d}.jsonl"
-        for old in folder.glob("gate-????-??-??.jsonl"):
-            if old.name < oldest:
-                old.unlink(missing_ok=True)
-    with open(path, "ab", buffering=0) as fh:                                       # one write per line, so two agents do not mix their lines
-        fh.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
-
-
 def run(raw: str, folder=None, log=None, lookup=None, now=None) -> str:
     """What to print: '' (no opinion) or the answer that asks or denies."""
     started, now = time.perf_counter(), now or datetime.now().astimezone()
@@ -84,10 +72,10 @@ def run(raw: str, folder=None, log=None, lookup=None, now=None) -> str:
     text = texts(call.get("tool_input"))
     shown = text["command"] or text["path"]
     try:
-        log_line(folder, {"ts": now.isoformat(timespec="seconds"), "tool": call.get("tool_name"), "decision": decision, "blocking": blocking,
+        chained.append(folder, "gate", {"ts": now.isoformat(timespec="seconds"), "tool": call.get("tool_name"), "decision": decision, "blocking": blocking,
                           "reasons": [mask(r) for r in reasons], "notes": [mask(n) for n in notes], "text": mask(shown)[:SHOWN],
                           "text_sha256": hashlib.sha256(shown.encode("utf-8", "replace")).hexdigest() if shown else "",
-                          "session": call.get("session_id"), **facts(call, folder), "ms": round((time.perf_counter() - started) * 1000)}, now)
+                          "session": call.get("session_id"), **facts(call, folder), "ms": round((time.perf_counter() - started) * 1000)}, now, always=True)
     except OSError:
         pass
     if not blocking or decision == "allow":

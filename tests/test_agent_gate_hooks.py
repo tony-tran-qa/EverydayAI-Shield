@@ -1,9 +1,13 @@
 """agent_gate_hooks: says so when a hook of the agent gate is gone or cannot work any more."""
 import importlib.util
 import json
+import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+
+from gate import chained
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("check_agent_gate_hooks", ROOT / "checks" / "check_agent_gate_hooks.py")
@@ -21,7 +25,7 @@ class Box:
         self.settings, self.state = tmp / "claude" / "settings.json", tmp / "h" / "state.json"
         self.settings.parent.mkdir()
         self.config = {"checks": {gh.CHECK_ID: {"settings_file": str(self.settings), "projects_file": str(tmp / "projects.json"), "managed_folder": str(tmp / "managed"),
-                                                "gate_folder": str(self.gate), "state_file": str(self.state)}}}
+                                                "gate_folder": str(self.gate), "state_file": str(self.state), "log_folder": str(tmp / "log")}}}
 
     def hook(self, event, **over):
         entry = {"type": "command", "command": str(self.gate / "python.exe"), "args": ["-B", str(self.gate / gh.HOOKS[event])], **over}
@@ -179,3 +183,68 @@ def test_nothing_is_written_while_nothing_changes(box):
 def test_the_hooks_are_the_ones_the_gate_has():
     from gate import answers
     assert set(answers.EVENTS) | {"PreToolUse"} == set(gh.HOOKS) and all((ROOT / "gate" / name).is_file() for name in gh.HOOKS.values())
+
+
+# ---- the gate's own logs
+
+def edit(path, old, new):
+    """A later edit: the clock of a file can stand still for some milliseconds, so its time is set."""
+    later = path.stat().st_mtime + 5
+    path.write_bytes(path.read_bytes().replace(old, new))
+    os.utime(path, (later, later))
+
+
+def test_an_edit_that_hides_its_time_is_found_a_little_later(box, monkeypatch):
+    box.connect(*ALL)
+    now, log = datetime.now().astimezone(), box.tmp / "log"
+    chained.append(log, "gate", {"n": 1}, now)
+    path = log / f"gate-{now:%Y-%m-%d}.jsonl"
+    stat = path.stat()
+    assert box.run().status == "PASS"
+    path.write_bytes(path.read_bytes().replace(b'"n": 1', b'"n": 7'))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert box.run().status == "PASS"
+    monkeypatch.setitem(gh._logs, "at", gh._logs["at"] - gh.LOGS_AGAIN)
+    assert len(box.warn()) == 1
+
+
+def test_a_changed_line_in_the_gates_log_is_a_warning(box):
+    box.connect(*ALL)
+    now = datetime.now().astimezone()
+    log = box.tmp / "log"
+    for i in range(3):
+        chained.append(log, "gate", {"n": i}, now)
+    assert box.run().status == "PASS"
+    path = log / f"gate-{now:%Y-%m-%d}.jsonl"
+    edit(path, b'"n": 1', b'"n": 7')
+    [text] = box.warn()
+    assert text.startswith(f"The gate's log was changed: {path.name}, line 2: ")
+    assert gh.acknowledge(box.config) == [text] and box.run().status == "PASS"
+    chained.append(log, "gate", {"n": 3}, now)
+    assert box.run().status == "PASS"                                                 # still the acknowledged one
+    edit(path, b'"n": 2', b'"n": 8')
+    assert len(box.warn()) == 1
+
+
+def test_a_deleted_day_is_seen_and_an_old_one_is_not_looked_at(box):
+    box.connect(*ALL)
+    now, log = datetime.now().astimezone(), box.tmp / "log"
+    for days in (1, 40):
+        when = now - timedelta(days=days)
+        chained.append(log, "answers", {"n": 1}, when)
+        (log / f"answers-{when:%Y-%m-%d}.jsonl").unlink()
+    [text] = box.warn()
+    assert text.endswith(f"answers-{now - timedelta(days=1):%Y-%m-%d}.jsonl is gone")
+
+
+def test_the_logs_are_read_again_only_after_a_change(box, monkeypatch):
+    box.connect(*ALL)
+    now, log, calls = datetime.now().astimezone(), box.tmp / "log", []
+    real = chained.problems
+    monkeypatch.setattr(gh.chained, "problems", lambda *a: calls.append(1) or real(*a))
+    chained.append(log, "gate", {"n": 1}, now)
+    box.run(), box.run()
+    assert len(calls) == 1
+    chained.append(log, "gate", {"n": 2}, now)
+    box.run()
+    assert len(calls) == 2

@@ -179,6 +179,7 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 The agent gate (`gate/README.md`) sees what an AI agent does only while its hooks stand in Claude Code's settings. `agent_gate_hooks` reads those settings at every scan and never changes them.
 
 - **WARN** when a hook that was connected is gone; runs a missing file, a missing program or a copy of the gate in another folder; looks at some tools only; or is switched off by `disableAllHooks` (also in a project's own settings) or `allowManagedHooksOnly` (managed settings).
+- **WARN** too when a line in the gate's own logs of the last 14 days (`log_days`) was edited, removed or added by hand; it names the file and the line.
 - It stays WARN until the hook is back. If you took it out yourself, press **Acknowledge**: that problem is then a note, and the check warns again if the hook comes back and disappears later.
 - **SKIP** while the gate was never connected on this PC. The three answer hooks are optional.
 - What was connected is remembered in `history\agent_gate_hooks.json` (local, git-ignored). A change shows at the next scan, not at the moment it is made.

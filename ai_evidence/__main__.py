@@ -40,7 +40,7 @@ def build(project, period, *, folder, gate, log, inventory, now, names=None) -> 
     topics = {d: Counter(c) for d, c in counted.work.topics.items()}
     for day, found in asked.labelled:
         topics.setdefault(day, Counter()).update(k for k in found if k in linking.TOPICS)
-    trusted, extra = trust.trust_answer(folder, log, period, now.date())
+    trusted, extra = trust.trust_answer(folder, log, period, now.date(), gate)
     silent = activity.silent_days(counted, activity.commit_days(project.folder), {date.fromisoformat(d) for d in extra["days"]})
     days = {d: {**counted.days.get(d, {}), "chained": extra["days"].get(d, (0, 0))[0], "unchained": extra["days"].get(d, (0, 0))[1], **topics.get(d, {})}
             for d in sorted({*counted.days, *extra["days"], *topics})}

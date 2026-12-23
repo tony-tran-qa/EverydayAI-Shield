@@ -56,6 +56,8 @@ security and privacy in its trend. See what it saw: `python -m gate.report 7`.
 
 ## Footprint
 
-Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.5 KB per call (estimate), kept 365 days. Secrets are masked and the command is cut at 400 characters. Each line also holds the working folder, the call number, a hash of the exact action and the kinds of approval it needs. Answers: `answers-YYYY-MM-DD.jsonl`, about 0.4 KB per event (estimate), 365 days, hash-chained, with no command, file name or result in it. Package dates: `package-dates.json`, at most 2,000 entries.
+Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.6 KB per call (estimate), kept 365 days, hash-chained. Secrets are masked and the command is cut at 400 characters. Each line also holds the working folder, the call number, a hash of the exact action and the kinds of approval it needs. Answers: `answers-YYYY-MM-DD.jsonl`, about 0.4 KB per event (estimate), 365 days, hash-chained, with no command, file name or result in it. Package dates: `package-dates.json`, at most 2,000 entries.
+
+**Tamper check.** Each line in both logs carries a value made from the line before it, and `chain-heads.json` remembers where each file ends. A line that was edited, removed or added by hand, a cut-off end and a deleted day file show up: the `agent_gate_hooks` check warns (last 14 days), and the AI Evidence Report says it and then does not use the answers. Lines from before the chain started are not counted as a problem.
 
 The gate reads what the agent asks for. It is one layer beside your antivirus and the other Shield checks, not a sandbox.

@@ -9,31 +9,38 @@ WARN - a hook that was connected is gone; it runs a file that does not exist, or
 PASS - every hook that was connected is there. Problems you acknowledged are listed as notes.
 SKIP - the gate was never connected on this PC (it is optional, see gate/README.md).
 
+It also checks the gate's own logs of the last days: a line that was edited, removed or added by hand is a WARN with the file and the line number.
+
 Read-only: it never changes Claude Code's settings. What it remembers (which hooks were connected, what you acknowledged) is in
 history\\agent_gate_hooks.json (local, never committed).
 
-Settings (config.json -> checks -> agent_gate_hooks): enabled, severity (HIGH), settings_file, projects_file, managed_folder, gate_folder, state_file.
+Settings (config.json -> checks -> agent_gate_hooks): enabled, severity (HIGH), settings_file, projects_file, managed_folder, gate_folder, log_folder, log_days (14), state_file.
 """
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import claude_settings
 from engine import CheckResult
+from gate import chained
 
 CHECK_ID = "agent_gate_hooks"
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = {"PreToolUse": "hook.py", "PermissionRequest": "answers.py", "PostToolUse": "answers.py", "PostToolUseFailure": "answers.py"}
 ALL_TOOLS = ("", "*", ".*")
 MAX_PROJECTS = 200
+LOGS_AGAIN = 900                         # seconds
 DEFAULTS = {
     "settings_file": "%USERPROFILE%\\.claude\\settings.json",
     "projects_file": "%USERPROFILE%\\.claude.json",
     "managed_folder": claude_settings.FOLDER,
     "gate_folder": "gate",
+    "log_folder": "%USERPROFILE%\\EverydayAI\\gate",
+    "log_days": 14,
     "state_file": "history\\agent_gate_hooks.json",
 }
 REMEDIATION = ("If you took the hook out yourself, press Acknowledge. If not, find out what changed %USERPROFILE%\\.claude\\settings.json "
@@ -123,7 +130,24 @@ def problems(cfg: dict, connected) -> tuple:
     state = {event: look(settings, event, _path(cfg["gate_folder"])) for event in HOOKS}
     good = [event for event, wrong in state.items() if not wrong]
     out = {f"{event}:{wrong}": f"The {event} hook {wrong}" for event, wrong in state.items() if wrong and event in connected}
-    return {**out, **switches(cfg)}, good
+    return {**out, **switches(cfg), **log_problems(cfg)}, good
+
+
+def log_problems(cfg: dict) -> dict:
+    """What is wrong in the gate's day files of the last days. Read again when a file changed, and at the latest after a quarter of an hour:
+    a file's time can be set back by hand."""
+    folder = _path(cfg["log_folder"])
+    first = f"{datetime.now() - timedelta(days=int(cfg['log_days'])):%Y-%m-%d}"
+    names = {p.name: p for p in folder.glob(chained.PATTERN)}
+    heads = folder / chained.logchain.HEADS_NAME
+    key = (first, *((p.name, (s := p.stat()).st_size, s.st_mtime_ns) for p in [*names.values(), heads] if p.is_file()))
+    if _logs["key"] != (str(folder), key) or not 0 <= time.monotonic() - _logs["at"] < LOGS_AGAIN:
+        wanted = {n for n in [*names, *chained.logchain.load_heads(folder)["files"]] if n[-16:-6] >= first}
+        _logs.update(key=(str(folder), key), at=time.monotonic(), found={f"log:{i}": f"The gate's log was changed: {text}" for i, text in chained.problems(folder, wanted).items()})
+    return _logs["found"]
+
+
+_logs: dict = {"key": None, "at": 0.0, "found": {}}
 
 
 # ---- what is remembered

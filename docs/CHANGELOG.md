@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Tamper check for the agent gate's logs** (`gate/chained.py`): each line is tied to the one before it, as in the other logs. `agent_gate_hooks` warns when a line was edited, removed or added by hand, and the AI Evidence Report says it.
 - **Agent gate hooks** (`checks/check_agent_gate_hooks.py`): warns when a hook of the agent gate that was connected to Claude Code is gone, cannot work any more, or is switched off by a setting. Read-only, with an Acknowledge button.
 - **Approval for check files** (`check_trust.py`, `approve_check.py`): Shield loads only its own unchanged check files (`checks/MANIFEST.sha256`) and files you approved with exactly that content. A new, changed or missing check file is shown on the Dashboard and is not run.
 - **Files waiting for a scan engine**: when the eShield On-Demand, ClamAV or YARA budget of a poll is used up, the remaining files wait and are scanned in the next polls, oldest first. The card says how many are waiting.
