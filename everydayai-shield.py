@@ -169,6 +169,15 @@ def wrap_to_width(label) -> None:
     label.bind("<Configure>", lambda e, lbl=label: lbl.configure(wraplength=max(200, e.width - 8)))
 
 
+class GroupButton(RoundButton):
+    """The status badge of a group header that can be clicked: a raised button with the face and text of the flat badge.
+    A badge face is dark, so the lower edge is drawn in a darker shade of the badge's own border colour to make the raised look show."""
+
+    def _face_colors(self):
+        face, fg, edge = super()._face_colors()
+        return face, fg, (shade(self._border, 0.6) if self._enabled() and self._border else edge)
+
+
 class TrayIcon:
     def __init__(self, app):
         self.app = app
@@ -720,13 +729,17 @@ def run(config: dict) -> CheckResult:
                          bg=bg, width=2)
         arrow.pack(side="left")
         fill, border, text = badge_colors(group.status)
-        badge = RoundBadge(row, group.status, bg=fill, fg=text, border=border, font=FONT_BADGE, height=22, padx=10, min_width=56)
+        if foldable:        # a clickable group is a raised button (3-D edge, hover, pressed); a lone group is a flat badge
+            badge = GroupButton(row, group.status, lambda s=group.status: self._toggle_group(s), bg=fill, fg=text, border=border,
+                                highlight=shade(border, 1.3), font=FONT_BADGE, height=22, padx=10, min_width=56)
+        else:
+            badge = RoundBadge(row, group.status, bg=fill, fg=text, border=border, font=FONT_BADGE, height=22, padx=10, min_width=56)
         badge.pack(side="left")
         word = "check" if group.count == 1 else "checks"
         count = tk.Label(row, text=f"{group.count} {word}", font=FONT_LABEL, fg=COLORS["text_muted"], bg=bg)
         count.pack(side="left", padx=(10, 0))
         if foldable:
-            for w in (row, arrow, badge, count):
+            for w in (row, arrow, count):
                 w.configure(cursor="hand2")
                 w.bind("<Button-1>", lambda e, s=group.status: self._toggle_group(s))
             row.configure(takefocus=1)

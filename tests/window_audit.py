@@ -179,7 +179,7 @@ def headers():
     out = []
     for k in app.cards_frame.pack_slaves():
         if k in app.check_cards.values() or k.winfo_class() != "Frame" or k.cget("height") == 1: continue
-        badge = [w for w in k.winfo_children() if isinstance(w, shield.RoundBadge)]
+        badge = [w for w in k.winfo_children() if isinstance(w, (shield.RoundBadge, shield.RoundButton))]
         if badge:
             lab = [w.cget("text") for w in k.winfo_children() if w.winfo_class() == "Label"]
             out.append((badge[0].cget("text"), lab[0], lab[1], k))
@@ -248,12 +248,49 @@ def _():
     h = [h for s, _a, _c, h in headers() if s == "SKIP"][0]
     fire(h, "<space>"); assert app._dash_collapsed == ["PASS"]
 
-@check("Dashboard view: header hit area is the whole row (badge, arrow, count) and shows a hand cursor")
+@check("Dashboard view: the whole header row is clickable (row, arrow, count and the raised status button) with a hand cursor")
 def _():
     reset_view(["PASS"])
     _s, _a, _c, h = [x for x in headers() if x[0] == "PASS"][0]
-    for w in [h] + h.winfo_children():
-        assert w.bindings.get("<Button-1>") is not None and w.cget("cursor") == "hand2", type(w).__name__
+    for w in h.winfo_children():
+        if isinstance(w, shield.RoundButton):
+            assert w.cget("cursor") == "hand2" and w.bindings.get("<ButtonRelease-1>") is not None
+        else:
+            assert w.bindings.get("<Button-1>") is not None and w.cget("cursor") == "hand2", type(w).__name__
+    assert h.bindings.get("<Button-1>") is not None and h.cget("cursor") == "hand2"
+
+@check("Dashboard view: the status of a clickable group is a raised 3-D button; clicking it folds or opens the group")
+def _():
+    from gui_theme import badge_colors
+    reset_view(["PASS"])
+    assert {"browser_extension_audit", "claude_desktop_update"} <= set(app.check_cards)         # WARN starts open
+    _s, _a, _c, h = [x for x in headers() if x[0] == "WARN"][0]
+    btn = [w for w in h.winfo_children() if isinstance(w, shield.RoundButton)][0]
+    assert isinstance(btn, shield.GroupButton) and btn.cget("text") == "WARN"
+    fill, border, text = badge_colors("WARN")
+    assert (btn.cget("bg"), btn.cget("fg"), btn.cget("border")) == (fill, text, border)       # same colours as the flat badge
+    polys = [i for i in btn.find_all() if btn.type(i) == "polygon"]
+    assert len(polys) == 3                                                                     # lower edge, light top rim, face
+    edge, rim, face = [btn.itemcget(i, "fill") for i in polys]
+    assert edge not in (face, rim) and edge == shield.shade(border, 0.6) and rim == shield.shade(border, 1.3) and face == fill
+    assert tk.Canvas.cget(btn, "height") == 22 + shield.SHADOW + 2                             # room for the edge, like every raised button
+    click(btn)
+    assert "WARN" in app._dash_collapsed and not {"browser_extension_audit", "claude_desktop_update"} & set(app.check_cards)    # clicking the button folded WARN
+    _s, _a, _c, h = [x for x in headers() if x[0] == "WARN"][0]
+    click([w for w in h.winfo_children() if isinstance(w, shield.RoundButton)][0])
+    assert "WARN" not in app._dash_collapsed and {"browser_extension_audit", "claude_desktop_update"} <= set(app.check_cards)
+    local_file.unlink(missing_ok=True)
+
+@check("Dashboard view: a lone chosen group is a flat badge (nothing to click), and the row badges stay flat")
+def _():
+    reset_view(); app._dash_menu.invoke(1); app._dash_menu.invoke(0)     # leave a clean state first
+    entry = [i for i, e in enumerate(app._dash_menu.entries) if e.get("label") == "WARN (2)"][0]
+    app._dash_menu.invoke(entry)
+    _s, _a, _c, h = headers()[0]
+    assert not [w for w in h.winfo_children() if isinstance(w, shield.RoundButton)]
+    for card in app.check_cards.values():
+        assert not [w for w in walk(card) if isinstance(w, shield.GroupButton)]
+    app._dash_menu.invoke(0); local_file.unlink(missing_ok=True)
 
 @check("Dashboard view: a failing save of the folded groups is logged and does not stop the redraw")
 def _():

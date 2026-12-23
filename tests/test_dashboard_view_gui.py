@@ -242,3 +242,31 @@ def test_rows_are_indented_under_their_group_header(app, root):
         assert card.winfo_rootx() == heads[status].winfo_rootx()              # the row background still starts at the window edge
         sev = [w for w in walk(card) if w.winfo_class() == "Label" and w.cget("text").startswith("[")][0]
         assert sev.winfo_rootx() + sev.winfo_width() <= card.winfo_rootx() + card.winfo_width()
+
+
+def test_the_group_status_is_a_raised_button_and_clicking_it_folds(shield, app, root):
+    size(root, 1020, 700)
+    app._dash_collapsed = []
+    app._render_cards(app.engine.last_results)
+    root.update()
+    head = [x[3] for x in headers(app) if x[0] == "WARN"][0]
+    btn = [w for w in head.winfo_children() if isinstance(w, shield.GroupButton)][0]
+    polys = [i for i in btn.find_all() if btn.type(i) == "polygon"]
+    assert len(polys) == 3 and len({btn.itemcget(i, "fill") for i in polys}) == 3          # edge, rim and face are three different colours
+    assert btn.winfo_reqheight() == 22 + 3 + 2 and str(btn.cget("cursor")) == "hand2"
+    btn.event_generate("<Enter>")
+    btn.event_generate("<ButtonPress-1>", x=5, y=5)
+    btn.event_generate("<ButtonRelease-1>", x=5, y=5)
+    root.update()
+    assert "WARN" in app._dash_collapsed and "d_warn" not in app.check_cards
+    lone = [x for x in headers(app) if x[0] == "FAIL"][0][3]
+    assert isinstance(lone.winfo_children()[1], shield.GroupButton)
+
+
+def test_a_lone_chosen_group_has_a_flat_badge(shield, app, root):
+    app._render_cards(app.engine.last_results)
+    app._dash_filter.set("WARN")
+    app._on_dash_filter()
+    root.update()
+    head = headers(app)[0][3]
+    assert not [w for w in head.winfo_children() if isinstance(w, shield.RoundButton)]

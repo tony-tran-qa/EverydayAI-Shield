@@ -493,15 +493,35 @@ def test_the_logger_gets_one_line_per_change(tmp_path, caplog):
     assert lines == ["Python library change: pillow 13.0.0 -> 13.1.0 (upgraded) at 2026-12-23 13:00"]
 
 
+def _shipped_python_packages_entry():
+    """The entry as committed (git HEAD), so a switch the user flipped in the Configure tab of a working copy does not count as the default.
+    Falls back to the working file when git or a history is not there."""
+    from process_utils import run_hidden
+    try:
+        out = run_hidden(["git", "show", "HEAD:config.json"], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", timeout=30)
+        if out.returncode == 0:
+            return json.loads(out.stdout)["checks"]["python_packages"]
+    except Exception:
+        pass
+    return json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["checks"]["python_packages"]
+
+
 def test_it_is_registered_off_by_default():
     if not (ROOT / "config.json").exists():
         pytest.skip("config.json is not in the cloud copy (it is never staged there)")
-    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["checks"]["python_packages"]
+    cfg = _shipped_python_packages_entry()
     assert cfg["enabled"] is False and cfg["severity"] == "MEDIUM" and cfg["description"]
     for key, value in cpp.DEFAULTS.items():
         if key in cfg:
             assert cfg[key] == value, key
     assert cfg["audit"] == "off" and cfg["pip_audit_path"] == "" and cfg["extra_packages"] == []
+
+
+def test_the_working_config_has_the_entry_and_a_boolean_switch():
+    if not (ROOT / "config.json").exists():
+        pytest.skip("config.json is not in the cloud copy (it is never staged there)")
+    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["checks"]["python_packages"]
+    assert isinstance(cfg["enabled"], bool) and cfg["severity"] == "MEDIUM" and cfg["description"]
 
 
 def test_the_audit_setting_is_not_case_sensitive(tmp_path):
