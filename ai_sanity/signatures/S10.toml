@@ -10,7 +10,6 @@ needs = ["command", "parent"]
 source = "Standard initial-access lineage (a document or a web page that starts a shell); design draft section 4 (S10). Only the browser/Office part is built: the MCP-server parts need the server's own start row, which the log does not hold (calibration 2026-12-23)."
 logic = "A Sysmon process row whose program is a shell or script host (PowerShell, cmd, wscript, cscript, mshta, rundll32, regsvr32, certutil, bitsadmin) and whose parent is a web browser or an Office or PDF program."
 false_positives = "Calibration 2026-12-23 (version 2): on one week of real logs every hit (8 of 8) was cmd.exe started by the browser to run an extension's native-messaging helper, whose command line carries chrome-extension://<id>/; that form is now clean. A browser's own helper or native-messaging host that is launched through cmd or PowerShell (for example a browser extension that talks to a local program). Allowlist by command hash after looking at it once."
-evasion = "A command line that carries chrome-extension:// as an ordinary argument is not judged (version 2). A parent that is not on the list (another browser, a renamed program), a parent-process-id spoof, any process Sysmon does not log (the Sysmon service stopped)."
 
 [references]
 owasp_mcp = ["MCP07"]

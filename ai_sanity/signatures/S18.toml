@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Elastic Security Labs 2026-07-23: a coding agent published a local service with cloudflared and ngrok and used free tunnel hosts (lhr.life, trycloudflare.com); Elastic advises treating this as high severity even when it looks like vibe-coded ops"
 logic = "A command STARTS cloudflared/ngrok (the name is at command position, see the {CMD} macro in rules.py: a command that only mentions the tool is not a hit), names a free tunnel host, or opens an SSH remote forward. These expose a local service without an inbound firewall rule."
 false_positives = "Developers use tunnels for demos and webhooks. Allowlist by command hash when the owner started it. A tunnel host name (lhr.life, trycloudflare.com ...) is still matched anywhere in the text, so a script or note that quotes one is a hit; allowlist it. Calibration 2026-12-22: before {CMD}, an assistant command that only quoted the tool name in a test script was a high finding."
-evasion = "Renamed binary, a tunnel started by a service the owner already runs, an outbound proxy that is not a known tunnel tool."
 
 [references]
 owasp_mcp = ["MCP10"]

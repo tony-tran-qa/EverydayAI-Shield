@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Claude Code CVE-2026-21852 (reported by Check Point: ANTHROPIC_BASE_URL exfiltration), as summarised on agentbeam.com's incident timeline (second-hand; the original advisory was not opened)"
 logic = "A command sets ANTHROPIC_BASE_URL or OPENAI_BASE_URL (env assignment, setx, SetEnvironmentVariable). Redirecting the base URL sends every prompt and key to another host."
 false_positives = "Legitimate gateways or proxies set up by the owner or an employer. Allowlist by command hash with the reason."
-evasion = "The variable set inside a settings file or a hook (needs a file-content signature, S16/S24 file variant); set by a parent process rather than a command."
 
 [references]
 owasp_mcp = ["MCP01", "MCP10"]

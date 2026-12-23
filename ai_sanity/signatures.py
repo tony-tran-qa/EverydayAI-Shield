@@ -17,7 +17,7 @@ ID_RX = re.compile(r"^S\d{2,3}$")
 SOURCE_RX = re.compile(r"^[a-z0-9_]+$")
 REFERENCE_KEYS = ("owasp_mcp", "owasp_asi", "owasp_llm", "attack", "other")
 TOP_KEYS = {"id", "title", "version", "status", "severity", "confidence", "rule_type", "inputs", "needs", "source", "logic",
-            "false_positives", "evasion", "references", "where", "params", "tests", "fixture_context"}
+            "false_positives", "references", "where", "params", "tests", "fixture_context"}
 REQUIRED_KEYS = ("id", "title", "version", "status", "severity", "confidence", "rule_type", "inputs", "needs", "source", "params",
                  "tests")
 WHERE_KEYS = {"actors", "not_actors", "tool_types", "parent_regex"}
@@ -42,7 +42,6 @@ class Signature:
     tests: tuple
     logic: str = ""
     false_positives: str = ""
-    evasion: str = ""
     file: str = ""
     sha256: str = ""
     fixture_context: dict = field(default_factory=dict)      # run-time settings the signature's own fixtures run with (neutral values only)
@@ -146,7 +145,7 @@ def build(data: dict, file: str, sha256: str, rule_types: dict) -> tuple[Signatu
     if not isinstance(fixture_context, dict):
         problems.append("fixture_context must be a table")
         fixture_context = {}
-    for key in ("logic", "false_positives", "evasion"):
+    for key in ("logic", "false_positives"):
         if key in data and not isinstance(data[key], str):
             problems.append(f"{key} must be text")
     if problems:
@@ -154,5 +153,5 @@ def build(data: dict, file: str, sha256: str, rule_types: dict) -> tuple[Signatu
     return Signature(id=sid, title=data["title"], version=data["version"], status=data["status"], severity=data["severity"],
                      confidence=data["confidence"], rule_type=rtype, inputs=inputs, needs=needs, source=data["source"],
                      params=params, where=where, references=refs, tests=tuple(tests), logic=data.get("logic", ""),
-                     false_positives=data.get("false_positives", ""), evasion=data.get("evasion", ""), file=file,
+                     false_positives=data.get("false_positives", ""), file=file,
                      sha256=sha256, fixture_context=fixture_context), []

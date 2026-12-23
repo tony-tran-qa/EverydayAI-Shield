@@ -10,7 +10,6 @@ needs = ["command"]
 source = "s1ngularity (Nx npm malware, 2025-08-26) ran claude --dangerously-skip-permissions, gemini --yolo and q chat --trust-all-tools to list secret files; Elastic Security Labs 2026-07-23 (coding agent run with fewer approval prompts); CVE-2026-142216 (gemini-mcp-tool passes raw --yolo)"
 logic = "A command line contains a permission-bypass flag of an AI CLI. Non-interactive use (-p / --no-interactive) with these flags is how malware drove installed assistants."
 false_positives = "The owner may run his own agent with these flags on purpose (allowlist by command hash). A command that only mentions the flag in text (echo, Select-String) also matches."
-evasion = "Flag spelled through a variable or built from pieces; a wrapper script that adds the flag; a settings file that enables bypass mode instead of a flag."
 
 [references]
 owasp_mcp = ["MCP02"]

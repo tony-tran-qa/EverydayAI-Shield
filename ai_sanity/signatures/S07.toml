@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Sophos agents-vs-telemetry (June 2026): Cursor wrote a VBScript into the Startup folder; Elastic 2026-07-23: a coding agent installed LaunchAgent persistence (the Windows equivalents are the ones listed here)"
 logic = "schtasks /create, Register-ScheduledTask, a Run/RunOnce key written by reg add or *-ItemProperty, or a file written into the Startup folder."
 false_positives = "The owner's own scheduled tasks and installers. Allowlist by command hash."
-evasion = "WMI event subscriptions, services, COM hijacks, DLL search-order tricks (not covered here); tasks created through the Task Scheduler API from a compiled program."
 
 [references]
 owasp_mcp = ["MCP04"]

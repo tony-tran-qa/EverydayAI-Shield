@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Split out of S06 v2 (2026-12-23): S06 fired high on detection rules and test cases that an AI assistant was writing into files, because the words of a download-and-run command were present as quoted text"
 logic = "The words of a download piped into Invoke-Expression appear in a command but not where a command starts: inside quoted text, a list, a file being written or a pasted script. Nothing ran from these words; a payload written to a file and started later is visible only in this writing command, so it is kept as a low finding instead of being dropped."
 false_positives = "Writing or testing detection rules, documentation and security tests (the usual case when an AI assistant edits this project). Allowlist by command hash with the reason."
-evasion = "Split strings, variables that hold the pieces, a payload in a file that is read later. Quoted words that an interpreter really runs (python -c, a here-string piped to an interpreter) are reported here at low severity only."
 
 [references]
 attack = ["T1059", "T1105"]

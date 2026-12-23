@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Sophos, agents vs telemetry (7 days, June 2026, Windows): Codex tried certutil and then bitsadmin to download a Python installer"
 logic = "A certutil -urlcache download followed by bitsadmin /transfer or Start-BitsTransfer by the same actor within ten minutes: an agent working around a block. Only this order is covered; add the reverse as its own signature if it shows up."
 false_positives = "An administrator retrying a download by hand. Rare on a developer PC."
-evasion = "Different actors labels for the two rows (actor is a hint), a gap longer than the window, tools other than these two."
 
 [references]
 owasp_mcp = ["MCP05"]

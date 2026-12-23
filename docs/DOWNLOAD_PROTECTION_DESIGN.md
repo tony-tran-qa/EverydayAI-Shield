@@ -96,14 +96,7 @@ Rules carried over from the tool-building rules: no personal paths in code (defa
 | 4 | Optional engines: Defender on-demand scan, ClamAV, YARA. **Built 2026-12-23: Defender on-demand (4a) and ClamAV and YARA as external programs (4b, off by default; output formats and cost confirmed against real ClamAV 1.5.5 and YARA 4.6.0 on 2026-12-23).** | installing ClamAV or YARA is a new program on the PC (Shield installs neither); one ClamAV scan took about 7 s of one core and about 970 MB of memory |
 | 5 | Opt-in quarantine responder. **Built 2026-12-23 (1.2.1.1), off by default.** | yes, changes files |
 
-## 8. Known unknowns (not verified)
-
-- Whether Defender on-demand scanning (`MpCmdRun.exe -Scan`) works while Defender is in passive mode next to another antivirus. Test on the PC before relying on it.
-- Which mail client you use. Outlook desktop and webmail land files differently; the Content.Outlook path above is only for Outlook desktop.
-- Whether the Mark of the Web is written when Outlook attachments are dragged out, on current versions. The 2016 source tested Outlook 2010.
-- Real cost of hashing a busy Downloads folder; measure after Phase 2.
-
-## 9. Sources
+## 8. Sources
 
 - Microsoft: Information about the Attachment Manager (support.microsoft.com/help/883260)
 - Microsoft Learn: Attack surface reduction rules reference and FAQ (learn.microsoft.com/defender-endpoint/attack-surface-reduction-rules-reference, ...-faq)

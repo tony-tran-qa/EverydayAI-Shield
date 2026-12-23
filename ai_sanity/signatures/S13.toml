@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Elastic 2026-07-23: process-discovery building blocks and GenAI child-process volume are context until secrets, tunnels or persistence appear; a MULTIPLIER, never a finding on its own (design draft S11/S13)"
 logic = "At least 5 discovery commands (whoami /all, net user/group, systeminfo, arp -a, netstat, ipconfig /all, Get-LocalUser, nltest, quser) inside 120 seconds."
 false_positives = "High here: the owner lets assistants look around and runs diagnostics. Use as a score input next to S05, S06, S08, S18, not as an alert."
-evasion = "Slow-and-low discovery spread over hours; discovery through WMI/CIM or .NET calls."
 
 [references]
 attack = ["T1057"]

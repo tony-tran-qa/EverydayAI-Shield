@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Standard defence-evasion behaviour; the first move of an intruder is blinding the logs this tool reads (design draft section 5)"
 logic = "A command that RUNS (the program or cmdlet is at command position, see the {CMD} macro in rules.py; a command that only mentions it is not a hit): Defender preferences switched off or given exclusions, event logs cleared, Sysmon or the event-log service stopped, deleted or unloaded."
 false_positives = "The owner's own Sysmon install or removal attempts (the Sysmon config is applied by the owner). Allowlist by command hash. Calibration 2026-12-22: before {CMD}, an assistant command that only quoted `sysmon -u` inside a script was a high finding."
-evasion = "Registry or group-policy changes that do the same thing without these commands; tampering from a process that is not logged."
 
 [references]
 owasp_mcp = ["MCP08"]

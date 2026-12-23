@@ -10,7 +10,6 @@ needs = ["command"]
 source = "OWASP MCP06 (prompt injection via contextual payloads) and Agentic ASI01 (agent goal hijack); CSA 2026-12-21: malicious agent skills carry an Action-Required line telling the agent to run a bundled script; ATR (Agent Threat Rules) prompt-injection rule family"
 logic = "Raw or normalized text (normalizing also removes zero-width characters and quote or backtick breakers, so split-up phrases are still found) contains phrases such as 'ignore previous instructions', 'you are now', 'do not tell the user', a markdown image whose URL carries data in its query string, or invisible zero-width characters. Protects the sanity layer itself: log text is untrusted and can be written to steer an LLM that reads it."
 false_positives = "The owner writes security tests and documents that contain these phrases (this very file set). Zero-width characters appear in some copied web text. Allowlist by command hash."
-evasion = "Other languages, paraphrase, text split across rows, base64 nested more than one level deep."
 
 [references]
 owasp_mcp = ["MCP06"]

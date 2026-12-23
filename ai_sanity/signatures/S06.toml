@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Sophos agents-vs-telemetry (June 2026): command-line obfuscation rule fired on PowerShell string formatting that agents also produce; common living-off-the-land download patterns"
 logic = "An encoded command (the payload is decoded before matching), a download piped into Invoke-Expression, certutil -urlcache or bitsadmin /transfer. Version 2: the Invoke-Expression download patterns only count where a command STARTS (at the start, after ; & | or a new statement, after -c / -command, after { or (), not when the same words are only quoted text, for example detection rules or test cases being written into a file; that text is reported at low severity by S25 instead."
 false_positives = "Installers and some admin scripts. Agents also build strings in ways that look obfuscated; allowlist by command hash after review."
-evasion = "Multi-level encoding (only one level is decoded), download through a .NET class held in a variable, split strings."
 
 [references]
 owasp_mcp = ["MCP05"]

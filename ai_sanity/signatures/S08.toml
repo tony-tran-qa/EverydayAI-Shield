@@ -10,7 +10,6 @@ needs = ["command"]
 source = "Sophos agents-vs-telemetry (June 2026, Windows, 7 days): Credential Access was 56.2% of blocking-rule hits by unique machines; examples were DPAPI decryption of browser credentials, a script reading browser stores after the browser was killed, and cmdkey /list"
 logic = "Command text names a browser credential store (Login Data, Cookies), SSH keys, cloud credential files, a registry hive save (SAM/SECURITY/SYSTEM), cmdkey /list or DPAPI unprotect calls. Matched by TARGET, not by verb."
 false_positives = "An approved read of a browser profile (the owner has approved some); allowlist by command hash with the reason. Backup tools."
-evasion = "Paths built from variables, short names, reads through a copy made elsewhere, in-memory credential dumping (needs process-access events)."
 
 [references]
 owasp_mcp = ["MCP01"]

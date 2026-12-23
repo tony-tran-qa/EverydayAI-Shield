@@ -1,6 +1,6 @@
 # ai_sanity - the AI/LLM sanity-check engine (shared by EverydayAI-Handler and EverydayAI-Shield)
 
-Version 0.4.0 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
+Version 0.4.1 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
 
 **What it does.** Reads the AI Activity records (what AI tools ran on this PC), runs a set of *signatures* (data files that each describe one
 suspicious pattern, with the source it came from), and reports *findings* that point at a file, line and record id. It never runs, opens
@@ -73,7 +73,7 @@ Command line (run from the folder that contains `ai_sanity`): `python -m ai_sani
 
 One file per signature, named `Snn.toml`. Required: `id`, `title`, `version`, `status` (draft | active | retired), `severity`, `confidence`,
 `rule_type`, `inputs` (source ids), `needs` (record fields), `source` (where the pattern came from - a public report, advisory or standard),
-`logic`, `false_positives`, `evasion`, `[params]`, and **fixtures**: at least one `expect = "hit"` and one `expect = "clean"`. Optional
+`logic`, `false_positives`, `[params]`, and **fixtures**: at least one `expect = "hit"` and one `expect = "clean"`. Optional
 `[references]` (`owasp_mcp`, `owasp_asi`, `attack` tags), `where` (`actors`, `tool_types`, `parent_regex`) and `[fixture_context]` (the run-time context the fixtures need, see `boundary`). Unknown keys are rejected.
 Patterns use TOML literal strings (single quotes) so regexes need no double escaping. After a reviewed change run
 `python -m ai_sanity manifest write`, then `python -m ai_sanity selftest`, then the tests, then copy to the apps and run the drift check.
@@ -136,6 +136,7 @@ still reported under `suppressed` with its reason, so accepted risks stay visibl
 
 ## Changes
 
+* **0.4.1** (data and schema): signature files carry detection data only; design notes about a signature are kept outside the package.
 * **0.4.0** (feature, no contract change): rule types `lineage`, `boundary`, `claim`; run-time `context`; signature key `fixture_context`; `Outcome.note`.
   New signatures S10 (a shell started by a browser or an Office program), S03 (a delete aimed at a protected folder; needs `protected_roots`, otherwise
   `not_run`) and S04 (a reported file or git action with no trace in the local rows; only that half of the catalogue entry is built).
