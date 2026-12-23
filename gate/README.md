@@ -47,7 +47,7 @@ It says nothing to the agent and can never answer a question for you. Add all th
   "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\answers.py"], "timeout": 15 }] }]
 ```
 
-Undo: remove the blocks.
+Undo: remove the blocks. Shield's `agent_gate_hooks` check then warns once; press Acknowledge.
 
 **Labels.** Every request is labelled in both logs: run, script, read, create, write, edit, copy, delete, download, upload, install, settings, cloud (its content goes to the AI in the cloud), agent, and the two topics
 **security** and **privacy**. One request can have several. The rules are in `kinds.toml`; they look at the command, the path, the address and the tool's name, not at a file's content, so a label is a

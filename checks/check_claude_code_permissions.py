@@ -5,7 +5,7 @@ Audits Claude Code configuration for over-permissive or attacker-controlled sett
 Reads the CURRENT settings schema (permissions.allow / defaultMode / additionalDirectories,
 hooks, env, enableAllProjectMcpServers, apiKeyHelper) plus the legacy keys older
 versions used. Scopes audited:
-  - managed   %ProgramData%\\ClaudeCode\\managed-settings.json
+  - managed   every managed source Claude Code reads on Windows (claude_settings.py): files in %ProgramFiles%\\ClaudeCode and the policy registry values
   - user      ~/.claude/settings.json, ~/.claude/settings.local.json (+ legacy paths)
   - project   <project>/.claude/settings.json and settings.local.json for every project
               Claude Code has opened (listed in ~/.claude.json "projects")
@@ -35,6 +35,7 @@ import ctypes
 import time
 from pathlib import Path
 from urllib.parse import urlparse
+import claude_settings
 from engine import CheckResult
 
 
@@ -57,9 +58,6 @@ USER_SETTINGS_PATHS = [
     "%USERPROFILE%\\.claude\\config.json",
     "%APPDATA%\\claude-code\\settings.json",
     "%USERPROFILE%\\.config\\claude-code\\settings.json",
-]
-MANAGED_SETTINGS_PATHS = [
-    "%ProgramData%\\ClaudeCode\\managed-settings.json",
 ]
 CLAUDE_STATE_FILE = "%USERPROFILE%\\.claude.json"
 MAX_PROJECTS = 200
@@ -324,10 +322,18 @@ def run(config: dict) -> CheckResult:
     details += v_details
 
     # 3. Settings files by scope
-    targets = [(expand(p), "managed") for p in MANAGED_SETTINGS_PATHS]
-    targets += [(expand(p), "user") for p in USER_SETTINGS_PATHS]
+    targets = [(expand(p), "user") for p in USER_SETTINGS_PATHS]
     targets += [(p, "project") for p in find_project_settings(expand(CLAUDE_STATE_FILE))]
     scanned = 0
+    for source, managed in claude_settings.managed():
+        scanned += 1
+        if managed is None:
+            details.append(f"Managed settings could not be read: {source}")
+            continue
+        details.append(f"Config found (managed): {source}")
+        i, w = analyze_settings(managed, f"managed:{source}", "managed", extra_hosts)
+        issues += i
+        warnings += w
     for path, scope in targets:
         if not path.exists():
             continue

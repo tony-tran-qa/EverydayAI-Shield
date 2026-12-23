@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Agent gate hooks** (`checks/check_agent_gate_hooks.py`): warns when a hook of the agent gate that was connected to Claude Code is gone, cannot work any more, or is switched off by a setting. Read-only, with an Acknowledge button.
 - **Approval for check files** (`check_trust.py`, `approve_check.py`): Shield loads only its own unchanged check files (`checks/MANIFEST.sha256`) and files you approved with exactly that content. A new, changed or missing check file is shown on the Dashboard and is not run.
 - **Files waiting for a scan engine**: when the eShield On-Demand, ClamAV or YARA budget of a poll is used up, the remaining files wait and are scanned in the next polls, oldest first. The card says how many are waiting.
 - **AI Evidence Report 0.5.0 and agent gate**: every request is labelled by operation (run, script, read, create, write, edit, delete, upload, download, install, settings and more) and by topic (security, privacy). The labels are in the gate's log and the answers log, the report counts them, and the trend follows security and privacy (`gate/kinds.toml`).
@@ -30,6 +31,10 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 - **Defender scan of downloads (eShield On-Demand)**: the switch is now also in the Configure tab, inside the `download_guard` row, and has a clearer name. The tray and the tab change the same setting. Both say "paused" while Defender is not the active antivirus, and the switch is greyed out while the download guard is off. The scan itself is unchanged.
 - **Add Check tab removed**: it only showed sample code. Custom checks work as before (see "Adding Custom Checks" in the README); **Reload All Checks** is now on the Configure tab.
+
+### Fixed
+
+- **Claude Code permissions**: managed settings are read from where Claude Code reads them on Windows (`C:\Program Files\ClaudeCode`, its drop-in folder and the policy registry values), no longer from the old `C:\ProgramData` folder (`claude_settings.py`).
 
 ### Added (release 1.2.1.1, PATCH)
 

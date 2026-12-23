@@ -218,6 +218,11 @@
       "max_programs": 40,
       "max_cache_age_seconds": 21600,
       "query_timeout_seconds": 120
+    },
+    "agent_gate_hooks": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Is the agent gate still connected to Claude Code? WARN when one of its hooks is gone, cannot work, or is switched off by a setting. Read-only."
     }
   },
   "allowed_processes": [

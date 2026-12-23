@@ -286,7 +286,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(cc, "is_admin", lambda: False)
     monkeypatch.setattr(cc.Path, "home", classmethod(lambda cls: tmp_path / "home"))
     user = tmp_path / "user_settings.json"
-    monkeypatch.setattr(cc, "MANAGED_SETTINGS_PATHS", [str(tmp_path / "managed.json")])
+    monkeypatch.setattr(cc.claude_settings, "managed", lambda: [])
     monkeypatch.setattr(cc, "USER_SETTINGS_PATHS", [str(user)])
     monkeypatch.setattr(cc, "CLAUDE_STATE_FILE", str(tmp_path / "state.json"))
     return {"user": user, "tmp": tmp_path}

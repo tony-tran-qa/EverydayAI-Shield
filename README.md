@@ -25,6 +25,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `mcp_injection_exposure` | HIGH | High-privilege MCP servers (shell, registry, file-write) left ON — see [MCP injection exposure](#mcp-injection-exposure-expected-status-off) |
 | `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
+| `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
@@ -104,7 +105,7 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 
 ## Dashboard view: grouped by status
 
-The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ERROR`, `WARN-RISK`, `WARN`, `PASS`, `SKIP` (an unknown status goes last). Each group has a header with the status badge and how many checks it holds; inside a group the highest severity comes first, then the name, so the order does not change between scans. The rows of a group are indented under its header. A slim bar above the list holds the **Show:** drop-down on the left and a count line on the right (for example `21 checks: 1 WARN-RISK, 5 WARN, 15 PASS`).
+The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ERROR`, `WARN-RISK`, `WARN`, `PASS`, `SKIP` (an unknown status goes last). Each group has a header with the status badge and how many checks it holds; inside a group the highest severity comes first, then the name, so the order does not change between scans. The rows of a group are indented under its header. A slim bar above the list holds the **Show:** drop-down on the left and a count line on the right (for example `22 checks: 1 WARN-RISK, 5 WARN, 16 PASS`).
 
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it. The status badge of a group is drawn as a raised button (3-D edge, lighter on hover, sinks when pressed) so it reads as clickable; the badges inside the rows stay flat. `PASS` and `SKIP` start folded, so the list opens on what needs attention; a folded group keeps its header and count, so nothing is hidden silently. Your choice is remembered in `config.local.json` (`dashboard_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Needs attention` (everything except `PASS` and `SKIP`), then each status with its count, for example `WARN (5)`. Choosing one status shows only that group, open. The last choice is remembered too (`dashboard_view.filter`); while a filter is active the count line says so (`... | filter: WARN, 5 shown`), and a remembered status that no longer occurs falls back to `Show All`.
@@ -118,7 +119,7 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
 - **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
-- **Count line:** `21 checks, 19 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- **Count line:** `22 checks, 20 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## Acknowledge All
@@ -172,6 +173,16 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - Settings (config.json, `ai_sanity`): `activity_dir` and `allowlist_file` (defaults are the Handler's own under `%USERPROFILE%\\EverydayAI-Handler`; set them to where the Handler's settings point, and do not commit that change), `max_files` (default 3), `max_cache_age_seconds` (default 900; 0 = run every scan), `severity`.
 - Packaging: pure Python plus the `ai_sanity\signatures` data folder; for PyInstaller add `--add-data "ai_sanity/signatures;ai_sanity/signatures"` (details in `ai_sanity\README.md`). The package has no settings file of its own.
 - Updating the package: change it in the UI style template, test it there, then copy the whole folder into the Handler and here. `check_ui_drift.py <app folder> --strict` (in the template) reports any difference. Never edit this copy.
+
+## Agent gate hooks: is the gate still connected?
+
+The agent gate (`gate/README.md`) sees what an AI agent does only while its hooks stand in Claude Code's settings. `agent_gate_hooks` reads those settings at every scan and never changes them.
+
+- **WARN** when a hook that was connected is gone; runs a missing file, a missing program or a copy of the gate in another folder; looks at some tools only; or is switched off by `disableAllHooks` (also in a project's own settings) or `allowManagedHooksOnly` (managed settings).
+- It stays WARN until the hook is back. If you took it out yourself, press **Acknowledge**: that problem is then a note, and the check warns again if the hook comes back and disappears later.
+- **SKIP** while the gate was never connected on this PC. The three answer hooks are optional.
+- What was connected is remembered in `history\agent_gate_hooks.json` (local, git-ignored). A change shows at the next scan, not at the moment it is made.
+- Revert: set `"enabled": false` for `agent_gate_hooks`.
 
 ## Security baseline: is something actually protecting this PC?
 
@@ -518,6 +529,7 @@ EverydayAI-Shield/
 ├── everydayai-shield_service.py      # Windows service wrapper / headless runner
 ├── engine.py                # CheckResult model, CheckRegistry, ScanEngine, Logger
 ├── check_runner.py          # Runs one check inside a time limit
+├── claude_settings.py       # Where Claude Code finds managed settings on Windows (files and policy registry values)
 ├── check_trust.py           # Which check files may run: Shield's own unchanged files and files you approved
 ├── approve_check.py         # Approve a check file you added or changed (asks you in the terminal)
 ├── finding.py               # A result's findings as data (kind, exact target, stable id)
