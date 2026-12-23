@@ -31,31 +31,23 @@ from history import History, summary
 import ack_all
 from gui_widgets import (RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade, needs_scrollbar,
                          wheel_steps)
-from gui_theme import COLORS, ACK_ALL, badge_colors, severity_color
+from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
 BG_MAIN = COLORS["bg_row"]          # page and alert rows
 BG_SURFACE = COLORS["bg_header"]    # header, tab bar, status bar
 BG_ROW = COLORS["bg_row"]
 BG_CARD = COLORS["btn_sec_bg"]      # raised surfaces on the Configure tab
-BORDER = "#2a2a3d"
-ACCENT = "#7c6af7"
+BORDER = COLORS["divider"]
+ACCENT = COLORS["tab_accent"]
 ACCENT2 = "#3de8c8"
 
-STATUS_COLORS = {
-    "PASS":    "#22c55e",
-    "WARN":    "#eab308",
-    "WARN-RISK": "#f97316",
-    "FAIL":    "#ef4444",
-    "ERROR":   "#a855f7",
-    "SKIP":    "#6b7280",
-    "UNKNOWN": "#6b7280",
-}
+STATUS_COLORS = {s: badge_colors(s)[2] for s in ("PASS", "WARN", "WARN-RISK", "FAIL", "ERROR", "SKIP", "UNKNOWN")}   # the text colour of each status badge
 
 TRAY_COLORS = {
     "PASS":    "green",
-    "WARN":    "#eab308",
-    "WARN-RISK": "#f97316",
+    "WARN":    STATUS_COLORS["WARN"],
+    "WARN-RISK": STATUS_COLORS["WARN-RISK"],
     "FAIL":    "red",
     "UNKNOWN": "gray",
 }
@@ -63,16 +55,16 @@ TRAY_COLORS = {
 FONT_MONO = ("Consolas", 9)
 FONT_BODY = ("Segoe UI", 10)
 FONT_LABEL = ("Segoe UI", 9)
-FONT_TITLE = ("Segoe UI Semibold", 12)
-FONT_HEAD  = ("Segoe UI Semibold", 10)
-FONT_BTN   = ("Segoe UI Semibold", 9)    # [Scan Now] and the header status badge
-FONT_BADGE = ("Segoe UI Semibold", 9)    # status badge in an alert row
-FONT_ROW   = ("Segoe UI Semibold", 11)   # check name in an alert row
+FONT_TITLE = ("Segoe UI", 12, "bold")
+FONT_HEAD  = ("Segoe UI", 10, "bold")
+FONT_BTN   = ("Segoe UI", 9, "bold")    # [Scan Now] and the header status badge
+FONT_BADGE = ("Segoe UI", 9, "bold")    # status badge in an alert row
+FONT_ROW   = ("Segoe UI", 11, "bold")   # check name in an alert row
 TAB_NAMES = ["Dashboard", "Live Log", "Configure", "+ Add Check"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
-NEUTRAL_BTN = "#2a2a3d"  # face of the quiet buttons (Clear, Open Log File, Open checks/ Folder)
+NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Open checks/ Folder)
 
 
 # ─── Tray Icon (optional, gracefully degrades) ────────────────────────────────
@@ -220,8 +212,8 @@ class EverydayAIShieldApp:
 
         self.root = tk.Tk()
         self.root.title("EverydayAI-Shield — AI Security Monitor Tool")
-        self.root.geometry("1020x700")
-        self.root.minsize(800, 560)
+        self.root.geometry("{}x{}".format(*WINDOW["monitor"][0]))
+        self.root.minsize(*WINDOW["monitor"][1])
         self.root.configure(bg=BG_MAIN)
         try:
             self.root.iconbitmap(str(ICON_ICO))
@@ -264,10 +256,10 @@ class EverydayAIShieldApp:
         self._header_logo = header_logo(HEADER_LOGO_SIZE)   # keep a reference or Tk drops the image
         if self._header_logo is not None:
             tk.Label(header, image=self._header_logo, bg=BG_SURFACE).pack(side="left", padx=(16, 8))
-            tk.Label(header, text="EverydayAI-Shield", font=("Segoe UI Semibold", 16),
+            tk.Label(header, text="EverydayAI-Shield", font=("Segoe UI", 16, "bold"),
                      fg=ACCENT, bg=BG_SURFACE).pack(side="left", padx=(0, 16))
         else:
-            tk.Label(header, text="🛡 EverydayAI-Shield", font=("Segoe UI Semibold", 16),
+            tk.Label(header, text="🛡 EverydayAI-Shield", font=("Segoe UI", 16, "bold"),
                      fg=ACCENT, bg=BG_SURFACE).pack(side="left", padx=16)
         tk.Label(header, text="AI Security Monitor Tool", font=FONT_BODY,
                  fg=COLORS["text_muted"], bg=BG_SURFACE).pack(side="left")
@@ -385,25 +377,25 @@ class EverydayAIShieldApp:
         tk.Label(controls, text="Live Log", font=FONT_TITLE,
                  fg="#fff", bg=BG_MAIN).pack(side="left")
 
-        RoundButton(controls, "Clear", self._clear_log, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_LABEL,
+        RoundButton(controls, "Clear", self._clear_log, bg=NEUTRAL_BTN, fg=COLORS["text_body"], font=FONT_LABEL,
                     height=24, padx=14).pack(side="right", padx=4)
 
-        RoundButton(controls, "Open Log File", self._open_log_file, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_LABEL,
+        RoundButton(controls, "Open Log File", self._open_log_file, bg=NEUTRAL_BTN, fg=COLORS["text_body"], font=FONT_LABEL,
                     height=24, padx=14).pack(side="right", padx=4)
 
         self.log_box = scrolledtext.ScrolledText(
-            self.log_frame, bg="#0a0a10", fg="#c0c0d0",
+            self.log_frame, bg=COLORS["bg_detail"], fg=COLORS["text_body"],
             font=FONT_MONO, relief="flat", padx=10, pady=8,
             state="disabled", wrap="none"
         )
         self.log_box.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
         # Color tags
-        self.log_box.tag_config("INFO",    foreground="#a0a0c0")
-        self.log_box.tag_config("WARNING", foreground="#f59e0b")
-        self.log_box.tag_config("ERROR",   foreground="#ef4444")
-        self.log_box.tag_config("CRITICAL",foreground="#ff2255")
-        self.log_box.tag_config("DEBUG",   foreground="#555580")
+        self.log_box.tag_config("INFO",    foreground=COLORS["text_muted"])
+        self.log_box.tag_config("WARNING", foreground=STATUS_COLORS["WARN"])
+        self.log_box.tag_config("ERROR",   foreground=STATUS_COLORS["FAIL"])
+        self.log_box.tag_config("CRITICAL",foreground=SEVERITY["CRITICAL"])
+        self.log_box.tag_config("DEBUG",   foreground=COLORS["text_hint"])
 
         # Hook into logger
         self._setup_log_handler()
@@ -414,7 +406,7 @@ class EverydayAIShieldApp:
 
         tk.Label(self.cfg_frame,
                  text="Toggle checks on/off. Changes take effect on next scan.",
-                 font=FONT_LABEL, fg="#6b7280", bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
+                 font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
 
         scroll_canvas = tk.Canvas(self.cfg_frame, bg=BG_MAIN, highlightthickness=0)
         vsb = ttk.Scrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview,
@@ -439,8 +431,7 @@ class EverydayAIShieldApp:
             self._check_vars[check_id] = var
 
             sev = cfg.get("severity", "MEDIUM")
-            sev_color = {"LOW": "#22c55e", "MEDIUM": "#f59e0b",
-                         "HIGH": "#f97316", "CRITICAL": "#ef4444"}.get(sev, "#fff")
+            sev_color = SEVERITY.get(sev, COLORS["text_primary"])
 
             tk.Label(row, text=f"[{sev}]", font=FONT_LABEL,
                      fg=sev_color, bg=BG_CARD, width=9, anchor="w").pack(side="left")
@@ -449,7 +440,7 @@ class EverydayAIShieldApp:
                      fg="#fff", bg=BG_CARD, anchor="w").pack(side="left", padx=(4, 0))
 
             tk.Label(row, text=cfg.get("description", ""),
-                     font=FONT_LABEL, fg="#6b7280", bg=BG_CARD).pack(side="left", padx=12)
+                     font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD).pack(side="left", padx=12)
 
             cb = tk.Checkbutton(row, variable=var, bg=BG_CARD,
                                 activebackground=BG_CARD, fg="#fff",
@@ -461,7 +452,7 @@ class EverydayAIShieldApp:
         interval_row = tk.Frame(self.cfg_frame, bg=BG_MAIN, pady=8)
         interval_row.pack(fill="x", padx=16)
         tk.Label(interval_row, text="Scan interval (seconds):",
-                 font=FONT_BODY, fg="#a0a0c0", bg=BG_MAIN).pack(side="left")
+                 font=FONT_BODY, fg=COLORS["text_muted"], bg=BG_MAIN).pack(side="left")
         self._interval_var = tk.IntVar(value=self.config.get("scan_interval_seconds", 60))
         interval_spin = tk.Spinbox(interval_row, from_=15, to=3600,
                                    textvariable=self._interval_var,
@@ -479,11 +470,11 @@ class EverydayAIShieldApp:
 
         tk.Label(self.add_frame,
                  text="Drop a check_<name>.py file in the checks/ folder, then click Reload.",
-                 font=FONT_LABEL, fg="#6b7280", bg=BG_MAIN).pack(anchor="w", padx=16)
+                 font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16)
 
         template_lbl = tk.Label(self.add_frame,
                                 text="Check Template:", font=FONT_HEAD,
-                                fg="#a0a0c0", bg=BG_MAIN)
+                                fg=COLORS["text_muted"], bg=BG_MAIN)
         template_lbl.pack(anchor="w", padx=16, pady=(16, 4))
 
         template = '''"""
@@ -517,7 +508,7 @@ def run(config: dict) -> CheckResult:
 '''
 
         code_box = scrolledtext.ScrolledText(
-            self.add_frame, bg="#0a0a10", fg="#c0c0d0",
+            self.add_frame, bg=COLORS["bg_detail"], fg=COLORS["text_body"],
             font=FONT_MONO, height=20, relief="flat", padx=10, pady=8
         )
         code_box.pack(fill="both", expand=True, padx=16, pady=(0, 8))
@@ -529,7 +520,7 @@ def run(config: dict) -> CheckResult:
         def open_checks_dir():
             os.startfile(str(CHECKS_DIR))
 
-        RoundButton(btn_row, "Open checks/ Folder", open_checks_dir, bg=NEUTRAL_BTN, fg="#c0c0d8", font=FONT_HEAD,
+        RoundButton(btn_row, "Open checks/ Folder", open_checks_dir, bg=NEUTRAL_BTN, fg=COLORS["text_body"], font=FONT_HEAD,
                     height=30, padx=16).pack(side="left")
 
         RoundButton(btn_row, "↺  Reload All Checks", self._reload_checks, bg=ACCENT2, fg="#000", font=FONT_HEAD,
@@ -542,12 +533,12 @@ def run(config: dict) -> CheckResult:
 
         self.status_bar_lbl = tk.Label(bar,
             text="EverydayAI-Shield v1.0 | McAfee + EverydayAI-Shield | Checks: 0 loaded",
-            font=("Segoe UI", 8), fg="#555580", bg=BG_SURFACE)
+            font=("Segoe UI", 8), fg=COLORS["text_hint"], bg=BG_SURFACE)
         self.status_bar_lbl.pack(side="left", padx=10)
 
         if not TRAY_AVAILABLE:
             tk.Label(bar, text="⚠ pystray/Pillow not installed — tray icon disabled",
-                     font=("Segoe UI", 8), fg="#f59e0b", bg=BG_SURFACE).pack(side="right", padx=10)
+                     font=("Segoe UI", 8), fg=STATUS_COLORS["WARN"], bg=BG_SURFACE).pack(side="right", padx=10)
 
     # ─── Log Handler ──────────────────────────────────────────────────────────
 
@@ -662,7 +653,7 @@ def run(config: dict) -> CheckResult:
             if result.details:
                 for d in result.details[:15]:
                     detail_lbl = tk.Label(detail_frame, text=f"  {d}", font=FONT_MONO,
-                                          fg="#a0a0c0", bg=COLORS["bg_detail"], anchor="w",
+                                          fg=COLORS["text_muted"], bg=COLORS["bg_detail"], anchor="w",
                                           justify="left", wraplength=820)
                     detail_lbl.pack(fill="x")
                     wrap_to_width(detail_lbl)
@@ -672,7 +663,7 @@ def run(config: dict) -> CheckResult:
                 tk.Label(detail_frame, text="Remediation:",
                          font=FONT_HEAD, fg=ACCENT2, bg=COLORS["bg_detail"]).pack(anchor="w", pady=(6, 0))
                 fix_lbl = tk.Label(detail_frame, text=result.remediation,
-                                   font=FONT_LABEL, fg="#a0ffe0", bg=COLORS["bg_detail"],
+                                   font=FONT_LABEL, fg=STATUS_COLORS["PASS"], bg=COLORS["bg_detail"],
                                    anchor="w", justify="left", wraplength=820)
                 fix_lbl.pack(fill="x")
                 wrap_to_width(fix_lbl)

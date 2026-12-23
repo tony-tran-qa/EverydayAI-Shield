@@ -379,7 +379,9 @@ EverydayAI-Shield/
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
-├── gui_theme.py                       # Colours of the form (header, tabs, rows, status badges)
+├── gui_theme.py                       # Colours, sizes and fonts of the form (shared EverydayAI kit, UI_STYLE_VERSION inside)
+├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
+├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
 ├── setup.bat

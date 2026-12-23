@@ -1,14 +1,15 @@
-"""Small rounded widgets for the EverydayAI-Shield window.
+"""Small rounded widgets for the EverydayAI-Handler window (the same look as EverydayAI-Shield).
 
 RoundButton - rounded corners, a darker lower edge (so it looks raised, 2-D) and a pressed state: it reads as a button.
-RoundBadge  - the same rounded shape but flat, no edge, no hover, no hand cursor: status text such as WARN or PASS.
+              With stretch=True it fills the grid cell it is put in, so a row of buttons shares the width evenly.
+RoundBadge  - the same rounded shape but flat, no edge, no hover, no hand cursor: status text such as TRACING ON.
               An optional 1px border gives the tinted look (dark fill, coloured border, coloured text).
-TabBar      - tabs drawn on a Canvas: rounded top corners, a purple accent cap on the selected tab, and optional flat text
-              at the right end of the strip (the "Last scan" time).
-AutoScrollbar - a scrollbar that shows only while the list is taller than the window.
+Dropdown    - a rounded drop-down button that opens a tk.Menu under itself (the Tool selector in the header).
+TabBar      - tabs drawn on a Canvas: rounded top corners, a purple accent cap on the selected tab; tabs can be hidden.
+AutoScrollbar - a scrollbar that shows only while the list is taller than the window (from EverydayAI-Shield).
 
-shade(), rounded_points(), tab_layout(), tab_at(), needs_scrollbar() and wheel_steps() are pure helpers with no GUI
-dependency, so they are tested without a display."""
+shade(), rounded_points(), tab_layout() and tab_at() are pure helpers with no GUI dependency, so they are tested without a
+display."""
 
 import tkinter as tk
 import tkinter.font as tkfont
@@ -44,20 +45,6 @@ def rounded_points(x0, y0, x1, y1, r):
             x0, y1 - r, x0, y0 + r, x0, y0 + r, x0, y0]
 
 
-def needs_scrollbar(lo, hi) -> bool:
-    """True when the visible part (lo..hi as fractions, from a scroll command) is smaller than the whole list."""
-    return float(lo) > 0.0005 or float(hi) < 0.9995
-
-
-def wheel_steps(delta) -> int:
-    """Mouse-wheel delta -> scroll units (negative scrolls up). One notch is 120; smaller touchpad deltas still move one unit."""
-    delta = int(delta)
-    if delta == 0:
-        return 0
-    steps = int(delta / 120) or (1 if delta > 0 else -1)
-    return -steps
-
-
 def tab_layout(widths, gap=4, left=16):
     """[(x0, x1), ...] of tabs laid out left to right with a gap between them."""
     spans, x = [], left
@@ -82,7 +69,8 @@ class _Shape(tk.Canvas):
     Attribute names here must not collide with tkinter's own (_w is the widget's Tcl path, also _name, master, tk,
     children): reusing _w for the width stopped the whole window from opening. tests/test_gui_widgets.py guards this."""
 
-    def __init__(self, parent, text, *, bg, fg, font, height, padx, radius, min_width, reserve, border="", highlight=""):
+    def __init__(self, parent, text, *, bg, fg, font, height, padx, radius, min_width, reserve, border="", highlight="",
+                 stretch=False):
         try:
             parent_bg = parent.cget("bg")
         except tk.TclError:
@@ -95,13 +83,24 @@ class _Shape(tk.Canvas):
         self._border, self._highlight = border, highlight    # 1px outline colour; 1px lighter rim along the top edge
         self._hover = self._pressed = self._has_focus = False
         self._state = "normal"
+        self._stretch = stretch      # True: draw at whatever width the grid cell gives (a row of equal buttons)
+        if stretch:
+            self.bind("<Configure>", self._on_resize, add="+")
         self._refit()
 
     # -- size and drawing -------------------------------------------------------
     def _refit(self):
         self._wpx = max(self._min_w, tkfont.Font(root=self, font=self._spec).measure(self._text) + 2 * self._padx)
         tk.Canvas.configure(self, width=self._wpx, height=self._face_h + self._reserve + 2)
+        if self._stretch:
+            given = self.winfo_width()
+            self._wpx = max(self._wpx, given)     # keep the width the grid already gave us
         self._draw()
+
+    def _on_resize(self, e):
+        if self._stretch and e.width > 1 and e.width != self._wpx:
+            self._wpx = e.width
+            self._draw()
 
     def _face_colors(self):
         return self._color, self._fg, ""
@@ -165,9 +164,9 @@ class RoundButton(_Shape):
     """Raised rounded button. Hover lightens it, pressing sinks it, disabled greys it out and drops the hand cursor."""
 
     def __init__(self, parent, text, command=None, *, bg, fg, font, height=28, padx=14, radius=RADIUS,
-                 min_width=0, state="normal", border="", highlight="", disabled=None):
+                 min_width=0, state="normal", border="", highlight="", disabled=None, stretch=False):
         super().__init__(parent, text, bg=bg, fg=fg, font=font, height=height, padx=padx, radius=radius,
-                         min_width=min_width, reserve=SHADOW, border=border, highlight=highlight)
+                         min_width=min_width, reserve=SHADOW, border=border, highlight=highlight, stretch=stretch)
         self._off_look = disabled    # optional {"face", "fg", "edge", "border"} used instead of the grey while disabled
         self._command = command
         self._state = state
@@ -259,6 +258,70 @@ class RoundButton(_Shape):
 
 
 
+class Dropdown(_Shape):
+    """Rounded drop-down. Shows the value of a StringVar; a click (or Space, Enter, Down) opens the tk.Menu under it.
+    The width is fixed to the longest of `values`, so the header does not jump when another tool is picked."""
+
+    def __init__(self, parent, variable, menu, values, *, bg, fg, font, border, height=26, padx=10, radius=RADIUS,
+                 reserve=SHADOW, arrow=None):
+        measure = tkfont.Font(root=parent, font=font)
+        width = max([measure.measure(str(v)) for v in values] + [0]) + 2 * padx + 22      # text + the chevron
+        super().__init__(parent, variable.get(), bg=bg, fg=fg, font=font, height=height, padx=padx, radius=radius,
+                         min_width=width, reserve=reserve, border=border)
+        self._dd_var, self._dd_menu, self._dd_arrow = variable, menu, arrow or fg
+        tk.Canvas.configure(self, cursor="hand2", takefocus=1)
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<ButtonRelease-1>", self._dd_release)
+        self.bind("<FocusIn>", lambda e: self._set_focus(True))
+        self.bind("<FocusOut>", lambda e: self._set_focus(False))
+        for key in ("<space>", "<Return>", "<Down>"):
+            self.bind(key, lambda e: self.open())
+        variable.trace_add("write", self._dd_changed)
+        self._draw()
+
+    def _refit(self):
+        self._wpx = self._min_w
+        tk.Canvas.configure(self, width=self._wpx, height=self._face_h + self._reserve + 2)
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        face = shade(self._color, 1.12) if self._hover else self._color
+        w, top, h = self._wpx, 1, self._face_h
+        self.create_polygon(rounded_points(1, top, w - 1, top + h, self._radius), smooth=True, fill=face,
+                            outline="#ffffff" if self._has_focus else self._border)
+        self.create_text(self._padx, top + h / 2, text=self._text, font=self._spec, fill=self._fg, anchor="w")
+        cx, cy = w - self._padx - 4, top + h / 2
+        self.create_line(cx - 4, cy - 2, cx, cy + 2, cx + 4, cy - 2, fill=getattr(self, "_dd_arrow", self._fg), width=2)
+
+    def _set_hover(self, value):
+        self._hover = value
+        self._draw()
+
+    def _set_focus(self, value):
+        self._has_focus = value
+        self._draw()
+
+    def _dd_changed(self, *_args):
+        try:
+            self.configure(text=self._dd_var.get())
+        except tk.TclError:
+            pass                      # the window is already closing
+
+    def _dd_release(self, e):
+        if 0 <= e.x < self._wpx and 0 <= e.y < self._face_h + SHADOW + 2:
+            self.open()
+
+    def open(self):
+        """Show the menu directly under the drop-down."""
+        x, y = self.winfo_rootx(), self.winfo_rooty() + self.winfo_height()
+        try:
+            self._dd_menu.tk_popup(x, y)
+        finally:
+            self._dd_menu.grab_release()
+
+
 class TabBar(tk.Canvas):
     """Tab strip drawn on a Canvas. Tabs have rounded top corners; the selected one carries a purple accent cap and takes the
     colour of the content below it, so it reads as one piece with the page. Click, or Left/Right when it has focus."""
@@ -269,17 +332,20 @@ class TabBar(tk.Canvas):
                  font, height=38, padx=18, gap=4, left=16, radius=8, accent_h=3, right_text="", right_fg=None,
                  right_font=None, right_margin=16):
         super().__init__(parent, bg=bar_bg, highlightthickness=0, bd=0, height=height, takefocus=1)
-        self._tab_names = list(names)
+        self._tab_all = list(names)            # every tab, in order
+        self._tab_hidden = set()               # tabs that are not shown right now (see set_hidden)
         self._tab_command = command
-        self._tab_sel = self._tab_names[0] if self._tab_names else None
+        self._tab_sel = self._tab_all[0] if self._tab_all else None
         self._tab_hover = None
         self._tab_right = [str(right_text), right_fg or fg, right_font or font, right_margin]   # flat text, not clickable
         self._tab_style = dict(bar=bar_bg, inactive=inactive_bg, active=active_bg, border=border, accent=accent, fg=fg,
                                active_fg=active_fg, font=font, radius=radius, accent_h=accent_h, height=height)
         measure = tkfont.Font(root=self, font=font)
-        widths = [measure.measure(n) + 2 * padx for n in self._tab_names]
-        self._tab_spans = tab_layout(widths, gap, left)
-        self._tab_cw = (self._tab_spans[-1][1] + left) if self._tab_spans else left
+        self._tab_widths = {n: measure.measure(n) + 2 * padx for n in self._tab_all}
+        self._tab_gap, self._tab_left = gap, left
+        self._tab_real_w = 1                   # width the canvas really has (set by <Configure>)
+        self._tab_names, self._tab_spans, self._tab_cw = [], [], left
+        self._relayout()
         self.bind("<ButtonPress-1>", self._tab_click)
         self.bind("<Motion>", self._tab_move)
         self.bind("<Leave>", self._tab_leave)
@@ -295,6 +361,23 @@ class TabBar(tk.Canvas):
     @property
     def right_text(self):
         return self._tab_right[0]
+
+    def _relayout(self):
+        """Work out which tabs are shown and where they sit."""
+        self._tab_names = [n for n in self._tab_all if n not in self._tab_hidden]
+        self._tab_spans = tab_layout([self._tab_widths[n] for n in self._tab_names], self._tab_gap, self._tab_left)
+        needed = (self._tab_spans[-1][1] + self._tab_left) if self._tab_spans else self._tab_left
+        self._tab_cw = max(self._tab_real_w, needed)
+
+    def set_hidden(self, names):
+        """Show only the tabs not in `names`. The selected tab is never hidden: select another one first."""
+        self._tab_hidden = set(names) - {self._tab_sel}
+        self._relayout()
+        self._draw()
+
+    @property
+    def visible(self):
+        return list(self._tab_names)
 
     def set_right_text(self, text):
         """Change the flat text at the right end of the strip (no click, no hover)."""
@@ -334,7 +417,8 @@ class TabBar(tk.Canvas):
             self.create_text(max(self._tab_cw, 1) - margin, (top + h) / 2, text=text, font=font, fill=colour, anchor="e")
 
     def _tab_resize(self, e):
-        self._tab_cw = max(e.width, self._tab_spans[-1][1] if self._tab_spans else 0)
+        self._tab_real_w = e.width
+        self._relayout()
         self._draw()
 
     def _tab_click(self, e):
@@ -361,6 +445,22 @@ class TabBar(tk.Canvas):
         if self._tab_names:
             i = (self._tab_names.index(self._tab_sel) + d) % len(self._tab_names)
             self.select(self._tab_names[i], notify=True)
+
+
+# ---- from EverydayAI-Shield (merged into the shared template, v1.0.0) ----
+def needs_scrollbar(lo, hi) -> bool:
+    """True when the visible part (lo..hi as fractions, from a scroll command) is smaller than the whole list."""
+    return float(lo) > 0.0005 or float(hi) < 0.9995
+
+
+def wheel_steps(delta) -> int:
+    """Mouse-wheel delta -> scroll units (negative scrolls up). One notch is 120; smaller touchpad deltas still move one unit."""
+    delta = int(delta)
+    if delta == 0:
+        return 0
+    steps = int(delta / 120) or (1 if delta > 0 else -1)
+    return -steps
+
 
 
 class AutoScrollbar(ttk.Scrollbar):
