@@ -34,6 +34,16 @@ YARA: yara_scan ("off" or "auto"), yara_path (full path of the yara command-line
 source form; compiled rules are never loaded; a relative path is relative to the Shield folder), yara_max_scans (5), yara_timeout_seconds (30),
 yara_total_seconds (90), yara_max_file_mb (100). A setting that is on but whose program or rules file cannot be found is reported as a WARN problem.
 
+Sysmon source (OFF unless switched on; needs Sysmon installed with a FileCreateStreamHash rule for Zone.Identifier, see sysmon/sysmon-config-v3.xml in
+EverydayAI-Handler, and an account allowed to read the Sysmon log): sysmon_source ("off" or "auto"), sysmon_max_events (200 per poll),
+sysmon_lookback_minutes (60, first poll only), sysmon_timeout_seconds (20). It adds which program wrote the web mark and the address in it ("writer" on the
+record); a problem reading the log is a WARN line, never a stop.
+Quarantine (OFF unless switched on in config.local.json): quarantine ("off" or "on"), quarantine_dir (default logs/quarantine under the Shield folder),
+quarantine_min_severity ("HIGH", or "MEDIUM": broad, it includes every program
+downloaded from the web), quarantine_max_per_hour (20). A flagged file in a watched folder is MOVED (never deleted, never overwritten)
+into that folder with a .quarantine ending, a JSON note beside it, and a restore command on the record and in the details. A file that changed since it was looked at,
+or sits outside the watched folders, is left alone.
+
 Growth: the store holds only flagged files, about 0.5 KB each, rotated at store_max_mb with store_backups old files (about 30 MB at most).
 Work per scan is bounded by max_files, max_hash_mb_per_scan and signature_batch, and a file is looked at once unless it changes.
 """
@@ -61,10 +71,13 @@ DEFAULTS = {
     "clamav_total_seconds": 240, "clamav_max_file_mb": 100,
     "yara_scan": "off", "yara_path": "", "yara_rules_file": "", "yara_max_scans": 5, "yara_timeout_seconds": 30, "yara_total_seconds": 90,
     "yara_max_file_mb": 100,
+    "sysmon_source": "off", "sysmon_max_events": 200, "sysmon_lookback_minutes": 60, "sysmon_timeout_seconds": 20,
+    "quarantine": "off", "quarantine_dir": "logs/quarantine", "quarantine_min_severity": "HIGH", "quarantine_max_per_hour": 20,
     "store_path": "logs/download_guard.jsonl", "store_max_mb": 5, "store_backups": 5, "bad_hashes_file": "", "allow_hashes_file": "", "policy": {},
 }
 REMEDIATION = ("Do not open the flagged file. If you did not expect it, delete it and check the site it came from; if you did, scan it with your "
-               "antivirus first. [!] lines are the ones to deal with first.")
+               "antivirus first. [!] lines are the ones to deal with first. A file marked [moved to quarantine] was moved, not deleted: the restore line under "
+               "the list puts it back.")
 _state: dict = {"fingerprint": None, "pipeline": None, "store": None, "policy": None, "problems": [], "checked": 0}
 _now = datetime.now
 
@@ -87,6 +100,11 @@ def build(cfg: dict, env=None, verifier=None, base=BASE_DIR):
     folders = [str(resolve(f, base)) for f in cfg["folders"]] or dg.default_folders(env)
     source = dg.FolderSource(folders, partial=policy.partial, depth=int(cfg["depth"]), max_files=int(cfg["max_files"]),
                              max_age_days=float(cfg["max_age_days"]), settle_seconds=float(cfg["settle_seconds"]))
+    if cfg["sysmon_source"] == "auto":
+        source = dg.CompositeSource([source, dg.SysmonSource(
+            dg.subprocess_runner(run_hidden), folders=folders, max_events=int(cfg["sysmon_max_events"]),
+            lookback_minutes=float(cfg["sysmon_lookback_minutes"]), timeout=float(cfg["sysmon_timeout_seconds"]),
+            settle_seconds=float(cfg["settle_seconds"]), max_age_days=float(cfg["max_age_days"]))])
     enrichers = [dg.MotwReader(), dg.TypeSniffer(), dg.HashEnricher(int(cfg["max_hash_file_mb"]) << 20, int(cfg["max_hash_mb_per_scan"]) << 20)]
     if cfg["check_signatures"]:
         verify = verifier or dg.powershell_verifier(float(cfg["signature_timeout_seconds"]), run=run_hidden)
@@ -118,7 +136,14 @@ def build(cfg: dict, env=None, verifier=None, base=BASE_DIR):
             problems.append("yara_scan is on but the YARA program was not found (set yara_path to its full path)")
         if not rules or not os.path.isfile(rules):
             problems.append("yara_scan is on but the rules file was not found (set yara_rules_file)")
-    pipeline = dg.Pipeline(source, enrichers, detectors, dg.AlertOnly(), store, clock=_now)
+    responder = dg.AlertOnly()
+    if cfg["quarantine"] == "on":
+        min_severity = cfg["quarantine_min_severity"] if cfg["quarantine_min_severity"] in ("MEDIUM", "HIGH") else "HIGH"
+        if min_severity != cfg["quarantine_min_severity"]:
+            problems.append("quarantine_min_severity must be HIGH or MEDIUM; HIGH is used")
+        responder = dg.Quarantine(resolve(cfg["quarantine_dir"], base), folders, min_severity=min_severity,
+                                  max_per_hour=int(cfg["quarantine_max_per_hour"]), clock=_now)
+    pipeline = dg.Pipeline(source, enrichers, detectors, responder, store, clock=_now)
     return pipeline, store, policy, problems, folders
 
 
@@ -139,7 +164,14 @@ def active_records(store, hours: float, now) -> list:
 def describe(record: dict) -> str:
     names = ", ".join(f["title"] for f in record.get("findings", []) if rank(f.get("severity", "INFO")) >= rank("LOW")) or "noted"
     where = f" from {record['host']}" if record.get("host") else ""
-    return f"{file_name(record['path']) if record.get('path') else '?'}: {names}{where} - {record.get('path', '')}"
+    by = f" (written by {record['writer']})" if record.get("writer") else ""
+    moved = " [moved to quarantine]" if any(str(a).startswith("quarantined ") for a in record.get("actions", [])) else ""
+    return f"{file_name(record['path']) if record.get('path') else '?'}: {names}{where}{by}{moved} - {record.get('path', '')}"
+
+
+def restore_lines(records: list) -> list:
+    """The restore commands of quarantined files, one line each, so the way back is in front of the person who reads the alert."""
+    return [f"    {a}" for r in records for a in r.get("actions", []) if str(a).startswith("restore: ")]
 
 
 def evaluate(records: list, problems: list, folders_missing: list) -> tuple:
@@ -149,6 +181,7 @@ def evaluate(records: list, problems: list, folders_missing: list) -> tuple:
     low = [r for r in records if r["severity"] == "LOW"]
     details = [f"[!] {describe(r)}" for r in high] + [f"[~] {describe(r)}" for r in medium] + [f"[~] {p}" for p in problems]
     details += [f"[~] folder not found: {f}" for f in folders_missing] + [f"note: {describe(r)}" for r in low]
+    details += restore_lines(high + medium)
     if high:
         return "FAIL", f"{len(high)} download(s) look dangerous", details
     if medium or problems:
@@ -173,7 +206,8 @@ def run(config: dict) -> CheckResult:
     except Exception as exc:
         return CheckResult(CHECK_ID, "ERROR", severity, f"The download guard could not run ({type(exc).__name__})", [])
     missing = [f for f in _state.get("folders", []) if not os.path.isdir(f)]
-    status, message, details = evaluate(records, _state["problems"], missing)
+    live = getattr(pipeline.source, "problems", None)
+    status, message, details = evaluate(records, list(_state["problems"]) + (list(live()) if live else []), missing)
     errors = sum(len(v.errors) for v in verdicts) + pipeline.store_errors
     tail = f"{_state['checked']} file(s) checked since start" + (f", {errors} read problem(s)" if errors else "")
     details.append(tail)

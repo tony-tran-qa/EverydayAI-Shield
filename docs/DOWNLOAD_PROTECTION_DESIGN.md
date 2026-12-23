@@ -52,7 +52,7 @@ Package `download_guard/`, stdlib only, no import of Tk, config or checks, like 
 ```
 download_guard/
   model.py        FileEvent, Finding, Verdict (dataclasses; versioned record contract)
-  sources.py      Source protocol -> FolderSource (polling, size+mtime cache, bounded N files), SysmonSource (later)
+  sources.py      Source protocol -> FolderSource (polling, size+mtime cache, bounded N files), SysmonSource and CompositeSource (built 2026-12-23)
   enrich.py       Enricher protocol -> MotwReader, TypeSniffer, HashEnricher, SignatureEnricher
   detectors.py    Detector protocol -> TypeTriage, LocalHashList, DefenderOnDemand, ClamAV, Yara (optional ones load only if installed)
   policy.py       turns detector results into severity; data file, not code
@@ -92,9 +92,9 @@ Rules carried over from the tool-building rules: no personal paths in code (defa
 |---|---|---|
 | 1 | `check_download_gates`: read-only audit of SmartScreen, cloud protection / block at first sight, scan-downloads policy, ASR rule modes, attachment policy. Tests, mutants, README. | no (same pattern as `security_baseline`) |
 | 2 | `download_guard` package with `FolderSource`, `MotwReader`, `TypeSniffer`, `TypeTriage`, `LocalHashList`, `AlertOnly`, `JsonlStore`, and `check_download_guard`. Alert only. **Built 2026-12-23 (1.2.1.0), off by default.** | no new permission; reads your download folders locally |
-| 3 | `SysmonSource` for event 15; `FileCreateStreamHash` rule added to the Sysmon config files | you apply the config yourself |
+| 3 | `SysmonSource` for event 15; `FileCreateStreamHash` rule added to the Sysmon config files. **Built 2026-12-23 (1.2.1.1), off by default; the rule is in the new `sysmon-config-v3.xml` in the Handler folder.** | you apply the config yourself |
 | 4 | Optional engines: Defender on-demand scan, ClamAV, YARA. **Built 2026-12-23: Defender on-demand (4a) and ClamAV and YARA as external programs (4b, off by default; output formats and cost confirmed against real ClamAV 1.5.5 and YARA 4.6.0 on 2026-12-23).** | installing ClamAV or YARA is a new program on the PC (Shield installs neither); one ClamAV scan took about 7 s of one core and about 970 MB of memory |
-| 5 | Opt-in quarantine responder | yes, changes files |
+| 5 | Opt-in quarantine responder. **Built 2026-12-23 (1.2.1.1), off by default.** | yes, changes files |
 
 ## 8. Known unknowns (not verified)
 

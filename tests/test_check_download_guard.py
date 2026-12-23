@@ -2,6 +2,7 @@
 Nothing here needs Windows: the web mark, PowerShell and the clock are replaced by fakes, and the folders are temp folders."""
 
 import importlib.util
+import json
 import os
 import sys
 from datetime import datetime, timedelta
@@ -200,3 +201,107 @@ def test_the_shipped_defaults_keep_the_new_engines_off_and_a_problem_makes_the_c
     assert cdg.DEFAULTS["clamav_scan"] == "off" and cdg.DEFAULTS["yara_scan"] == "off"
     status = cdg.evaluate([], ["clamav_scan is on but clamscan.exe was not found (set clamav_path to its full path)"], [])[0]
     assert status == "WARN"
+
+
+# ---- Phase 3 (Sysmon source) and Phase 5 (quarantine) settings ---------------------------------------------------------------
+
+def test_the_shipped_defaults_keep_sysmon_and_quarantine_off_with_safe_limits():
+    d = cdg.DEFAULTS
+    assert d["sysmon_source"] == "off" and d["quarantine"] == "off"
+    assert (d["sysmon_max_events"], d["sysmon_lookback_minutes"], d["sysmon_timeout_seconds"]) == (200, 60, 20)
+    assert (d["quarantine_dir"], d["quarantine_min_severity"], d["quarantine_max_per_hour"]) == ("logs/quarantine", "HIGH", 20)
+    pipeline = cdg.build(cfg(check_signatures=False), base=Path("/x"))[0]
+    assert type(pipeline.source).__name__ == "FolderSource" and type(pipeline.responder).__name__ == "AlertOnly"
+
+
+def test_build_adds_the_sysmon_source_and_the_quarantine_only_when_switched_on(tmp_path):
+    folder = tmp_path / "dl"
+    on = cdg.build(cfg(check_signatures=False, folders=[str(folder)], sysmon_source="auto", sysmon_max_events=7, sysmon_lookback_minutes=5,
+                       sysmon_timeout_seconds=3, settle_seconds=4, max_age_days=2, quarantine="on", quarantine_dir="qq",
+                       quarantine_min_severity="MEDIUM", quarantine_max_per_hour=3), base=tmp_path)
+    pipeline, problems = on[0], on[3]
+    folder_source, sysmon = pipeline.source.sources
+    assert type(pipeline.source).__name__ == "CompositeSource" and type(folder_source).__name__ == "FolderSource" and problems == []
+    assert (sysmon.folders, sysmon.max_events, sysmon.lookback, sysmon.timeout, sysmon.settle, sysmon.max_age) == ([str(folder)], 7, 5.0, 3.0, 4.0, 2 * 86400.0)
+    q = pipeline.responder
+    assert type(q).__name__ == "Quarantine" and q.folder == str(tmp_path / "qq") and q.roots == [str(folder)] and q.max_per_hour == 3
+    assert q.min_rank == dg.model.rank("MEDIUM")
+    bad = cdg.build(cfg(check_signatures=False, quarantine="on", quarantine_min_severity="LOW"), base=tmp_path)
+    assert bad[0].responder.min_rank == dg.model.rank("HIGH") and bad[3] == ["quarantine_min_severity must be HIGH or MEDIUM; HIGH is used"]
+    assert type(cdg.build(cfg(check_signatures=False, quarantine="maybe"), base=tmp_path)[0].responder).__name__ == "AlertOnly"      # only "on" switches it on
+
+
+def test_describe_shows_who_wrote_the_web_mark_and_that_the_file_was_moved_and_the_details_carry_the_restore_line():
+    r = rec("HIGH", "inv.pdf.exe")
+    r.update(writer="browser.exe", actions=["quarantined inv.pdf.exe -> C:\\q\\x.quarantine", "restore: Move-Item -LiteralPath 'C:\\q\\x.quarantine' -Destination 'C:\\d\\inv.pdf.exe'"])
+    assert cdg.describe(r) == ("inv.pdf.exe: Program downloaded from the web from example.org (written by browser.exe) [moved to quarantine] - "
+                               "C:\\Users\\x\\Downloads\\inv.pdf.exe")
+    assert "(written by" not in cdg.describe(rec("HIGH")) and "[moved" not in cdg.describe({**rec("HIGH"), "actions": ["quarantine skipped (x): a.exe"]})
+    _s, _m, details = cdg.evaluate([r, rec("LOW", "z.exe")], [], [])
+    assert details[-1] == "    restore: Move-Item -LiteralPath 'C:\\q\\x.quarantine' -Destination 'C:\\d\\inv.pdf.exe'" and sum("restore:" in d for d in details) == 1
+    assert cdg.restore_lines([rec("HIGH")]) == []
+
+
+def test_end_to_end_a_flagged_download_is_moved_when_quarantine_is_on_and_stays_when_it_is_off(tmp_path):
+    cdg._now = datetime.now
+    for mode, moved in (("on", True), ("off", False)):
+        folder = tmp_path / f"d_{mode}"
+        folder.mkdir()
+        bad = folder / "invoice.pdf.exe"
+        bad.write_bytes(b"MZ" + b"\0" * 40)
+        os.utime(bad, (datetime.now().timestamp() - 300,) * 2)
+        config = {"checks": {"download_guard": {"folders": [str(folder)], "store_path": str(tmp_path / f"s_{mode}.jsonl"), "check_signatures": False,
+                                                "quarantine": mode, "quarantine_dir": str(tmp_path / f"q_{mode}"), "settle_seconds": 1}}}
+        r = cdg.run(config)
+        assert r.status == "FAIL" and bad.exists() is (not moved)
+        assert any("[moved to quarantine]" in d for d in r.details) is moved and any(d.strip().startswith("restore: Move-Item") for d in r.details) is moved
+        if moved:
+            [kept] = [p for p in (tmp_path / "q_on").iterdir() if p.name.endswith(".quarantine")]
+            assert kept.read_bytes() == b"MZ" + b"\0" * 40
+            assert cdg.run(config).status == "FAIL"                                  # the finding stays visible, and nothing is moved twice
+        cdg._state.update(fingerprint=None, pipeline=None)
+
+
+def test_end_to_end_a_sysmon_problem_is_a_warning_line_and_a_sysmon_event_adds_the_writer(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    cdg._now = datetime.now
+    folder = tmp_path / "d"
+    folder.mkdir()
+    bad = folder / "invoice.pdf.exe"
+    bad.write_bytes(b"MZ" + b"\0" * 40)
+    os.utime(bad, (datetime.now().timestamp() - 300,) * 2)
+    answers = [SimpleNamespace(returncode=5, stdout="", stderr="ERROR: Access is denied.")]
+    monkeypatch.setattr(cdg, "run_hidden", lambda *a, **k: answers.pop(0))
+    config = {"checks": {"download_guard": {"folders": [str(folder)], "store_path": str(tmp_path / "s.jsonl"), "check_signatures": False,
+                                            "sysmon_source": "auto", "settle_seconds": 1}}}
+    r = cdg.run(config)
+    assert r.status == "FAIL" and any(d.startswith("[~] sysmon_source: the Sysmon log could not be read") for d in r.details)
+    xml = (f"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventRecordID>9</EventRecordID></System><EventData>"
+           f"<Data Name='Image'>C:\\Tools\\fetch.exe</Data><Data Name='TargetFilename'>{bad}:Zone.Identifier</Data>"
+           f"<Data Name='Contents'>[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://dl.example/x.exe</Data></EventData></Event>")
+    answers.append(SimpleNamespace(returncode=0, stdout=xml, stderr=""))
+    r = cdg.run(config)
+    assert not any("sysmon_source" in d for d in r.details)                                     # the problem cleared on the next good poll
+    cdg._state.update(fingerprint=None, pipeline=None)
+    config["checks"]["download_guard"]["store_path"] = str(tmp_path / "s2.jsonl")              # a fresh start: the Sysmon event now arrives with the file
+    answers.append(SimpleNamespace(returncode=0, stdout=xml, stderr=""))
+    r = cdg.run(config)
+    assert any(d.startswith("[!] invoice.pdf.exe:") and "(written by fetch.exe)" in d for d in r.details)
+    assert json.loads((tmp_path / "s2.jsonl").read_text(encoding="utf-8").splitlines()[0])["writer"] == "fetch.exe"
+
+
+def test_the_quarantine_uses_the_check_clock_and_a_medium_restore_line_is_shown_and_only_restore_lines(tmp_path):
+    q = cdg.build(cfg(check_signatures=False, quarantine="on"), base=tmp_path)[0].responder
+    assert q._clock() == NOW
+    r = rec("MEDIUM", "m.exe")
+    r["actions"] = ["quarantined m.exe -> C:\\q\\m", "restore: Move-Item -LiteralPath 'C:\\q\\m' -Destination 'C:\\d\\m.exe'", "quarantine skipped (x): n.exe"]
+    assert cdg.restore_lines([r]) == ["    restore: Move-Item -LiteralPath 'C:\\q\\m' -Destination 'C:\\d\\m.exe'"]
+    details = cdg.evaluate([r], [], [])[2]
+    assert details[-1].startswith("    restore: Move-Item") and not any(d.startswith("    quarantined") or "skipped" in d for d in details)
+
+
+def test_a_data_problem_found_when_building_is_shown_next_to_the_live_source_problems(tmp_path):
+    config = {"checks": {"download_guard": {"folders": [str(tmp_path)], "store_path": str(tmp_path / "s.jsonl"), "check_signatures": False,
+                                            "quarantine": "on", "quarantine_min_severity": "LOW", "quarantine_dir": str(tmp_path / "q")}}}
+    r = cdg.run(config)
+    assert r.status == "WARN" and "[~] quarantine_min_severity must be HIGH or MEDIUM; HIGH is used" in r.details

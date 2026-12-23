@@ -60,7 +60,7 @@ def test_severity_ranking_and_the_effective_findings_with_an_allow_list_hit():
 def test_record_has_no_file_contents_no_query_and_a_version():
     e = ev(sha256="ab" * 32, **web(host_url=model.sanitize_url("https://x.org/f.exe?t=1")))
     rec = dg.Verdict(e, [dg.Finding("T01", "MEDIUM", "title", "detail")]).to_record("2026-12-22T10:00:00")
-    assert rec["v"] == model.RECORD_VERSION == 1 and rec["severity"] == "MEDIUM" and rec["host_url"] == "https://x.org/f.exe"
+    assert rec["v"] == model.RECORD_VERSION == 2 and rec["severity"] == "MEDIUM" and rec["host_url"] == "https://x.org/f.exe"
     assert "t=1" not in json.dumps(rec) and rec["findings"][0]["rule"] == "T01" and rec["key"] == e.key
     json.dumps(rec)
     quiet = dg.Finding("D02", "INFO", "allowed", suppresses=True)

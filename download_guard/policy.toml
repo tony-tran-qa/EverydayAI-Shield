@@ -80,7 +80,7 @@ detail = ""
 [rules.E01]
 severity = "HIGH"
 title = "eShield On-Demand scan reports a threat in this file"
-detail = "Found by an on-demand scan; nothing was removed or moved. Delete or quarantine it from Windows Security."
+detail = "Found by an on-demand scan; the scan itself changed nothing. Delete or quarantine it from Windows Security."
 [rules.E02]
 severity = "LOW"
 title = "eShield On-Demand could not scan this file"
@@ -88,7 +88,7 @@ detail = "The scan failed, timed out or gave an answer that could not be read. T
 [rules.E03]
 severity = "HIGH"
 title = "ClamAV reports a threat in this file"
-detail = "Found by a ClamAV scan; nothing was removed or moved. Delete or quarantine it from Windows Security."
+detail = "Found by a ClamAV scan; the scan itself changed nothing. Delete or quarantine it from Windows Security."
 [rules.E04]
 severity = "LOW"
 title = "ClamAV could not scan this file"
@@ -96,7 +96,7 @@ detail = "The scan failed, timed out, or the ClamAV signature database is out of
 [rules.E05]
 severity = "MEDIUM"
 title = "A YARA rule matches this file"
-detail = "Your YARA rules file matched; a rule is a pattern, not proof, so read the rule name. Nothing was removed or moved."
+detail = "Your YARA rules file matched; a rule is a pattern, not proof, so read the rule name. The scan itself changed nothing."
 [rules.E06]
 severity = "LOW"
 title = "YARA could not scan this file"

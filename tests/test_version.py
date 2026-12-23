@@ -19,8 +19,8 @@ def test_the_version_is_four_whole_numbers():
     assert version.version_tuple() == tuple(int(x) for x in version.__version__.split("."))
 
 
-def test_this_release_is_1_2_1_0():
-    assert version.__version__ == "1.2.1.0"
+def test_this_release_is_1_2_1_1():
+    assert version.__version__ == "1.2.1.1"
 
 
 @pytest.mark.parametrize("bad", ["1.0", "1.2.0", "1.2.0.0.1", "1.2.x.0", "", "v1.2.0.0", "1.2.0.-1"])
@@ -30,7 +30,7 @@ def test_a_version_that_is_not_four_whole_numbers_is_refused(bad):
 
 
 def test_display_names_the_app_and_the_version():
-    assert version.display() == f"{version.APP_NAME} v{version.__version__}" == "EverydayAI-Shield v1.2.1.0"
+    assert version.display() == f"{version.APP_NAME} v{version.__version__}" == "EverydayAI-Shield v1.2.1.1"
 
 
 def test_the_main_program_reads_the_version_and_does_not_type_one():

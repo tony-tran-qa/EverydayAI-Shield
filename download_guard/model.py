@@ -2,7 +2,8 @@
 
 `Verdict.to_record()` is the one place that decides what leaves the pipeline (a store, a log line, a future SQLite row): paths, sizes,
 hashes, a web address without its query string, and the findings. File contents never appear. RECORD_VERSION is bumped when the shape
-changes, so a reader of old rows (or a new store) knows what it is looking at.
+changes, so a reader of old rows (or a new store) knows what it is looking at. Version 2 added `writer` (the program that wrote the web
+mark, from Sysmon) and `actions` (what a responder did); a reader of version 1 rows finds neither and treats both as empty.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-RECORD_VERSION = 1
+RECORD_VERSION = 2
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH")
 _SPLIT = re.compile(r"[\\/]")
 
@@ -73,6 +74,7 @@ class Verdict:
     event: FileEvent
     findings: list = field(default_factory=list)
     errors: list = field(default_factory=list)       # enricher / detector problems for this file (never raised)
+    actions: list = field(default_factory=list)      # what the responder did, one line each (empty for alert only)
 
     @property
     def effective(self) -> list:
@@ -90,7 +92,7 @@ class Verdict:
             "v": RECORD_VERSION, "ts": ts, "key": self.event.key, "path": self.event.path, "size": self.event.size,
             "mtime_ns": self.event.mtime_ns, "sha256": f.get("sha256", ""), "severity": self.severity,
             "zone": f.get("zone_id"), "host": f.get("host", ""), "host_url": f.get("host_url", ""), "type": f.get("true_type") or "",
-            "signature": f.get("signature", ""), "signer": f.get("signer", ""),
+            "signature": f.get("signature", ""), "signer": f.get("signer", ""), "writer": f.get("writer", ""),
             "findings": [{"rule": x.rule_id, "severity": x.severity, "title": x.title, "detail": x.detail} for x in self.effective],
-            "errors": list(self.errors),
+            "errors": list(self.errors), "actions": list(self.actions),
         }

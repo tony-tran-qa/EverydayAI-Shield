@@ -65,7 +65,10 @@ class Pipeline:
 
     def _record(self, verdict: Verdict) -> None:
         try:
-            self.responder.respond(verdict)
+            verdict.actions = [str(line) for line in (self.responder.respond(verdict) or [])]
+        except Exception as exc:                        # a responder that fails must not stop the finding from being recorded
+            verdict.actions = [f"responder failed: {type(exc).__name__}"]
+        try:
             self.store.append(verdict.to_record(self._clock().isoformat(timespec="seconds")))
             self._known().add(verdict.event.key)
         except Exception:

@@ -24,11 +24,11 @@ FolderSource -> [MotwReader, TypeSniffer, HashEnricher, SignatureEnricher] -> [T
 |---|---|---|
 | `model.py` | `FileEvent`, `Finding`, `Verdict`, `sanitize_url`; the record shape (`RECORD_VERSION`) | bump the version when the shape changes |
 | `policy.py` + `policy.toml` | Extension classes and every rule's severity and wording, as data | edit the TOML, or override from config (below) |
-| `sources.py` | `FolderSource` (polling, bounded, remembers what it saw) | add a source with `poll() -> list[FileEvent]`, for example one reading Sysmon event 15 |
+| `sources.py` | `FolderSource` (polling, bounded, remembers what it saw) | `SysmonSource` (Sysmon event 15: who wrote the web mark, and the address; `problems()` says why it cannot read), `CompositeSource` (several sources, each file once with all the facts); add a source with `poll() -> list[FileEvent]` |
 | `enrich.py` | The four enrichers | add a class with `begin(events)` and `enrich(event)` |
 | `detectors.py` | `TypeTriage` (rules T01-T10, S01-S03), `LocalHashList` (D01, D02) | add a class with `inspect(event) -> list[Finding]`; an optional engine (eShield On-Demand scan, ClamAV, YARA) is just another detector |
 | `engines.py` | `EShieldOnDemand` (E01, E02: Microsoft Defender command-line scanner), `ClamAvEngine` (E03, E04) and `YaraEngine` (E05, E06), all detection only, sharing one budget base class | another engine is one more subclass of `_BudgetedEngine` (`_may_run`, `_prepare`, `_scan`) |
-| `responders.py` | `AlertOnly` (changes nothing) | a quarantine responder is a later, opt-in step: it would change files |
+| `responders.py` | `AlertOnly` (changes nothing, the default), `Quarantine` (opt-in: moves a flagged file into a Shield-owned folder, never deletes, writes a note and a restore command), `restore()`, `list_quarantined()` | add a responder with `respond(verdict) -> list[str]`; the lines are kept on the stored record |
 | `store.py` | `JsonlStore` (size-rotated JSON lines) | a `SqliteStore` needs only `append`, `recent`, `keys` |
 | `pipeline.py` | Wires the parts; failures in one part never stop a scan | nothing to change |
 

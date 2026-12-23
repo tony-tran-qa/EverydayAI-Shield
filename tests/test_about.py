@@ -3,14 +3,14 @@ import types
 import about
 import build_info
 
-V = types.SimpleNamespace(APP_NAME="EverydayAI-Shield", __version__="1.2.1.0", AUTHOR="Tony Tran")
+V = types.SimpleNamespace(APP_NAME="EverydayAI-Shield", __version__="1.2.1.1", AUTHOR="Tony Tran")
 
 
 def test_rows_have_product_version_source_author_and_help():
     rows = about.about_rows(V, {"commit": "a" * 40, "short": "aaaaaaa", "branch": "main", "origin": "git"})
     assert [r[0] for r in rows] == ["Product", "Version", "Source version", "Author", "Help"]
     d = dict(rows)
-    assert d["Product"] == "EverydayAI-Shield - AI Security Monitor Tool" and d["Version"] == "1.2.1.0"
+    assert d["Product"] == "EverydayAI-Shield - AI Security Monitor Tool" and d["Version"] == "1.2.1.1"
     assert d["Source version"] == "aaaaaaa (main)" and d["Author"] == "Tony Tran" and "README.md" in d["Help"]
 
 
