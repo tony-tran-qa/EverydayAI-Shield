@@ -65,8 +65,13 @@ folder, so a program dropped into a download folder is never started; an old sig
 clean; YARA rules are loaded in source form only (compiled rules from a third party can run code, per the YARA documentation); a file whose path
 starts with `-` is skipped so it cannot be read as an option; a setting that is on but whose program or rules file is missing is a WARN problem in
 the check, not a silent no-op. A file on `allow_hashes_file` is not scanned. Every ClamAV run loads the whole signature database, which is why its
-budget per poll is small (memory and time on this PC: not measured). The `FOUND` and rule-and-path output lines were taken from the programs' usual
-output, not from the manuals read; the first real run confirms them.
+budget per poll is small. Confirmed on 2026-12-23 against ClamAV 1.5.5 and YARA 4.6.0 (portable Windows builds from their official GitHub releases,
+checksums verified, run from a temporary folder and removed afterwards): a hit prints `<file>: <name> FOUND` with exit code 1 (a test signature
+gets the suffix `.UNOFFICIAL`), a clean file prints `<file>: OK` with exit code 0, an unreadable database folder gives exit code 2; YARA prints
+`<rule> <file>` with exit code 0 for a match, nothing for no match, and exit code 1 for a rules file that is missing or does not compile. With the
+official signature database (main 85 MB, daily 22 MB) one ClamAV scan took about 7 seconds of one CPU core and peaked at about 970 MB of memory
+on this PC (15.7 GB RAM); the default of 2 scans per poll runs them one after the other. A YARA scan of a small file took under 0.1 second. Not tested
+with a real out-of-date database (the age check relies on ClamAV's documented `--fail-if-cvd-older-than`).
 
 Extension lists follow the types Outlook blocks by default plus the disk-image and shortcut types used to get around the web mark.
 
