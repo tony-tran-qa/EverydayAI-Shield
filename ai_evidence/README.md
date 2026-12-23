@@ -33,6 +33,10 @@ It then puts the number in each command it covers, as a comment: `# approval A-0
 had not ended and was not used up. An approval lasts 24 hours at most. These rows are evidence only: they never let a program do anything.
 A row written this way is *reported*, the weakest kind, because the one who acts also wrote it.
 
+**Claude Code.** When its answers are recorded (see `gate/README.md`), a question that was asked and then ran counts as a yes that a program *saw*. It is tied to the exact action: another
+command does not inherit it. Asked and not run is a no, or cancelled. Ran without a question means a setting allowed it, and that is not counted as your approval.
+Limits: the yes is worked out, not stated by the agent, and another program could have answered the question.
+
 **Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
 Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:
 
@@ -56,6 +60,7 @@ questions behind an approval. The scope written in an approval is shown. Read th
 | `model.py` | Answer, period, and how a text is matched to the project |
 | `origin.py` | Who started a record that names no actor, and the taught names |
 | `linking.py`, `needs.toml`, `give.py` | What needs an approval, the match with the approvals log, and the command that writes one down |
+| `prompts.py` | What the owner answered in Claude Code |
 | `trend.py` | The history file and the trend |
 | `inventory.py`, `activity.py`, `trust.py` | Questions 1, 2, and 3 and 7 |
 | `report.py`, `page.css` | The page (no script, nothing loaded from the internet) and the JSON file |

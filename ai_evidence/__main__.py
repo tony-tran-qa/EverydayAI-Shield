@@ -11,7 +11,7 @@ import approvals
 import config_layers
 from gate.hook import default_folder as gate_folder
 
-from . import activity, origin, report, trend, trust
+from . import activity, origin, prompts, report, trend, trust
 from .inventory import Inventory
 from .model import Period, Project
 
@@ -34,12 +34,14 @@ def activity_dir(config) -> str:
 def build(project, period, *, folder, gate, log, inventory, now, names=None) -> tuple:
     """-> (answers, fingerprints, measures, days)"""
     counted = activity.tally(folder, project, period, names)
+    asked = prompts.read(gate, project, period)
+    counted.work.actions += asked.actions
     trusted, extra = trust.trust_answer(folder, log, period, now.date())
     silent = activity.silent_days(counted, activity.commit_days(project.folder), {date.fromisoformat(d) for d in extra["days"]})
     days = {d: {**counted.days.get(d, {}), "chained": extra["days"].get(d, (0, 0))[0], "unchained": extra["days"].get(d, (0, 0))[1]}
-            for d in sorted({*counted.days, *extra["days"]})}
+            for d in sorted({*counted.days, *extra["days"], *(a.day for a in asked.actions)})}
     answers = [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period), silent),
-            trust.approvals_answer(log, period, counted.work, now), trusted]
+            trust.approvals_answer(log, period, counted.work, now, asked), trusted]
     for action in counted.work.actions:
         day = days[action.day]
         day["needed"], day["approved"] = day.get("needed", 0) + 1, day.get("approved", 0) + (not action.state)

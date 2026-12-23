@@ -49,21 +49,25 @@ def approval_rows(rows, period, now) -> list:
     return out
 
 
-def approvals_answer(log, period, work, now) -> Answer:
+def approvals_answer(log, period, work, now, prompts=None) -> Answer:
     """`work` holds the actions that needed an approval; this fills in which of them had one."""
     limits = ["Which actions need an approval is decided by fixed rules on the command text (needs.toml). Reading files and running tests need none.",
               "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield.",
-              "Yes or no answers given inside an AI tool's own window are kept by that tool, not here."]
+              "A yes or no given inside Claude Code counts only while its answers are recorded (gate/README.md). It is worked out: asked, and then run, is a yes."]
+    if prompts and prompts.problem:
+        limits.insert(0, prompts.problem)
     problem, actions, titles = log.problem(), work.actions, {i: t for i, t, *_rest in work.needs}
     linking.resolve(actions, [] if problem else log.rows())
     linked = [a for a in actions if not a.state]
     facts = [("Actions that needed an approval", len(actions)), ("Of these, with a valid approval", len(linked)),
              ("Confirmed / seen / reported", " / ".join(str(sum(a.strength == s for a in linked)) for s in linking.STRENGTHS))]
+    if prompts and prompts.refused:
+        facts.append(("Asked in Claude Code and not run: no, or cancelled", prompts.refused))
     tables = []
     if actions:
         kinds = Counter(k for a in actions for k in a.needs)
         good = Counter(k for a in linked for k in a.needs)
-        tables.append({"title": "What needed an approval", "columns": ["Kind", "Actions", "With a valid approval"], "rows": [(titles[k], n, good[k]) for k, n in kinds.most_common()]})
+        tables.append({"title": "What needed an approval", "columns": ["Kind", "Actions", "With a valid approval"], "rows": [(titles.get(k, str(k)), n, good[k]) for k, n in kinds.most_common()]})
     reasons = Counter(a.state for a in actions if a.state)
     if reasons:
         tables.append({"title": "Why the others are not linked", "columns": ["Reason", "Actions"], "rows": reasons.most_common()})

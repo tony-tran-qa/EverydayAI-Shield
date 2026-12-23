@@ -66,7 +66,8 @@ class Action:
     tags: list
     day: str
     state: str = ""                      # "" when approved, else why not
-    strength: str = ""
+    strength: str = ""                   # already set when a program saw the owner's answer
+    untagged: str = "no approval number"
 
 
 @dataclass
@@ -113,6 +114,8 @@ def resolve(actions, rows):
     ended = {r["id"]: _time(r.get("ts")) for r in reversed(rows) if r.get("lasts") == "limited" and r.get("decision") == "revoked"}
     used = Counter()
     for action in sorted(actions, key=lambda a: a.when):
+        if action.strength:
+            continue
         good, problems = {}, []
         for tag in action.tags:
             row = given.get(tag)
@@ -129,7 +132,7 @@ def resolve(actions, rows):
         covered = {k: [t for t, r in good.items() if k in (r.get("covers") or ())] for k in action.needs}
         missing = [k for k, tags in covered.items() if not tags]
         if missing:
-            action.state = problems[0] if problems else "does not cover this" if action.tags else "no approval number"
+            action.state = problems[0] if problems else "does not cover this" if action.tags else action.untagged
             continue
         first = {tags[0] for tags in covered.values()}
         used.update(first)

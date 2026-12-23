@@ -35,10 +35,22 @@ Add this to the `hooks` part of `%USERPROFILE%\.claude\settings.json`, with your
   "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\hook.py"], "timeout": 15 }] }]
 ```
 
-Undo: remove the block. See what it saw: `python -m gate.report 7`.
+**Record your answers too (optional).** A second program notes when Claude Code asked you and whether the action then ran. The AI Evidence Report uses it to say which actions you approved.
+It says nothing to the agent and can never answer a question for you. Add all three, beside the block above:
+
+```json
+"PermissionRequest": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:\\path\\to\\python.exe",
+  "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\answers.py"], "timeout": 15 }] }],
+"PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:\\path\\to\\python.exe",
+  "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\answers.py"], "timeout": 15 }] }],
+"PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:\\path\\to\\python.exe",
+  "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\answers.py"], "timeout": 15 }] }]
+```
+
+Undo: remove the blocks. See what it saw: `python -m gate.report 7`.
 
 ## Footprint
 
-Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.5 KB per call (estimate), kept 365 days. Secrets are masked and the command is cut at 400 characters. Package dates: `package-dates.json`, at most 2,000 entries.
+Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.5 KB per call (estimate), kept 365 days. Secrets are masked and the command is cut at 400 characters. Each line also holds the working folder, the call number, a hash of the exact action and the kinds of approval it needs. Answers: `answers-YYYY-MM-DD.jsonl`, about 0.4 KB per event (estimate), 365 days, hash-chained, with no command, file name or result in it. Package dates: `package-dates.json`, at most 2,000 entries.
 
 The gate reads what the agent asks for. It is one layer beside your antivirus and the other Shield checks, not a sandbox.
