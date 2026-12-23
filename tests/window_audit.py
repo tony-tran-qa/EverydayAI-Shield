@@ -274,6 +274,36 @@ def _():
     fake_full.ALL_BINDINGS["<MouseWheel>"](ev(delta=-120)); fake_full.ALL_BINDINGS["<Down>"](ev()); assert canvas.scrolled == []
     app._select_tab("Dashboard")
 
+@check("scrolling: on the Configure tab the same wheel and keys scroll the Configure list, not the Dashboard's, and not out of the interval box")
+def _():
+    dash = [w for w in walk(app.dash_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton) and not isinstance(w, shield.RoundBadge)][0]
+    conf = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Canvas" and not isinstance(w, shield.RoundButton)][0]
+    spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]
+    app._select_tab("Configure")
+    dash._view = (0.0, 0.5); conf._view = (0.0, 1.0); dash.scrolled = []; conf.scrolled = []
+    fake_full.ALL_BINDINGS["<MouseWheel>"](ev(delta=-120)); assert conf.scrolled == [] and dash.scrolled == []         # fits: nothing moves
+    conf._view = (0.0, 0.5)
+    fake_full.ALL_BINDINGS["<MouseWheel>"](ev(delta=-120)); fake_full.ALL_BINDINGS["<Next>"](ev())
+    assert conf.scrolled == [(1, "units"), (1, "pages")] and dash.scrolled == [], (conf.scrolled, dash.scrolled)
+    conf.scrolled = []; fake_full.ALL_BINDINGS["<Down>"](ev(widget=spin)); assert conf.scrolled == []                  # the box keeps its own Up/Down
+    fake_full.ALL_BINDINGS["<Down>"](ev(widget=conf)); assert conf.scrolled == [(1, "units")]
+    app._select_tab("Dashboard")
+
+@check("Configure tab: header line holds title, scan interval and Save & Apply; the grid keeps Enabled in the last column")
+def _():
+    kids = app.cfg_frame.pack_slaves()
+    head = kids[0]
+    texts = [w.cget("text") for w in head.pack_slaves() if w.winfo_class() == "Label"]
+    assert "Check Configuration" in texts and "Scan interval (seconds):" in texts, texts
+    assert any(isinstance(w, shield.RoundButton) for w in head.pack_slaves()) and any(w.winfo_class() == "Spinbox" for w in head.pack_slaves())
+    boxes = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Checkbutton"]
+    assert boxes and all(b.grid_info()["column"] == 3 and b.master.winfo_manager() == "pack" for b in boxes)
+    assert all(b.master._cols[2]["weight"] == 1 for b in boxes)           # the description column takes the spare width
+    try:
+        shield.tk.Frame(boxes[0].master).pack(); raise AssertionError("mixing pack and grid in one parent must be refused")
+    except shield.tk.TclError:
+        pass
+
 @check("Configure tab: one row per check, checkbox saves config, spinbox + Save & Apply save interval")
 def _():
     app._select_tab("Configure")

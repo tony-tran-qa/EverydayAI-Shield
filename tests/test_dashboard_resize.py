@@ -39,7 +39,8 @@ def _canvas_and_window(frame):
 def test_dashboard_column_follows_window_width(shield, root):
     frame = tk.Frame(root)
     frame.pack(fill="both", expand=True)
-    fake_self = types.SimpleNamespace(dash_frame=frame)
+    fake_self = types.SimpleNamespace(dash_frame=frame, root=root, _active_tab="Dashboard")
+    fake_self._scroll_router = types.MethodType(shield.EverydayAIShieldApp._scroll_router, fake_self)
     shield.EverydayAIShieldApp._build_dashboard_tab(fake_self)
     canvas, item = _canvas_and_window(frame)
     for width in (700, 1400):

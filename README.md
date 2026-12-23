@@ -479,6 +479,7 @@ EverydayAI-Shield/
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
+├── scroll_router.py                   # Mouse wheel and keys scroll the tab that is showing (one set of window-wide bindings)
 ├── gui_theme.py                       # Colours, sizes and fonts of the form (shared EverydayAI kit, UI_STYLE_VERSION inside)
 ├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
 ├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)

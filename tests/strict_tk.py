@@ -53,6 +53,7 @@ TEXTI = {"text", "font", "fill", "anchor", "justify", "tags", "width", "angle", 
 LINEI = {"fill", "width", "tags", "arrow", "dash", "state", "capstyle", "joinstyle", "smooth"}
 WINI = {"window", "anchor", "width", "height", "tags", "state"}
 PACK = {"side", "fill", "expand", "padx", "pady", "ipadx", "ipady", "anchor", "before", "after", "in_", "in"}
+GRID = {"row", "column", "rowspan", "columnspan", "sticky", "padx", "pady", "ipadx", "ipady", "in_", "in"}
 SEQS = re.compile(r"^<(?:(?:Control|Shift|Alt|Double|Triple)-)*(Enter|Leave|FocusIn|FocusOut|Configure|Motion|MouseWheel|"
                   r"ButtonPress-[1-5]|ButtonRelease-[1-5]|Button-[1-5]|Return|space|Left|Right|Up|Down|Home|End|Prior|Next|"
                   r"Escape|Tab|BackSpace|Delete|Key|Destroy|Map|Unmap|B1-Motion|KeyPress-[A-Za-z0-9]+)>$")
@@ -112,12 +113,36 @@ class Misc:
             if k == "fill" and v not in ("none", "x", "y", "both"): raise TclError('bad fill style "%s"' % v)
             if k in ("padx", "pady") and not (isinstance(v, (int, float)) or (isinstance(v, tuple) and len(v) == 2)): raise TclError('bad pad value "%s"' % (v,))
             if k == "anchor" and v not in ANCHORS: raise TclError('bad anchor "%s"' % v)
+        if any(c._mgr == "grid" for c in self.master.children if c is not self):
+            raise TclError("cannot use geometry manager pack inside %s which already has slaves managed by grid" % self.master._w)
         if self._mgr == "pack": self.master._order.remove(self)
         self._mgr, self._pack = "pack", {"side": "top", "fill": "none", "expand": 0, "padx": 0, "pady": 0, "anchor": "center", **kw}
         order = self.master._order
         if "before" in kw and kw["before"] in order: order.insert(order.index(kw["before"]), self)
         else: order.append(self)
     pack_configure = pack
+    def grid(self, cnf=None, **kw):
+        self._tcl(); kw = {**(cnf or {}), **kw}
+        for k, v in kw.items():
+            if k not in GRID: raise TclError('bad option "-%s": must be -column, -columnspan, -in, -ipadx, -ipady, -padx, -pady, -row, -rowspan, or -sticky' % k)
+            if k in ("row", "column") and not (isinstance(v, int) and v >= 0): raise TclError('bad %s value "%s": must be a non-negative integer' % (k, v))
+            if k in ("rowspan", "columnspan") and not (isinstance(v, int) and v >= 1): raise TclError('bad %s value "%s": must be a positive integer' % (k, v))
+            if k == "sticky" and not (isinstance(v, str) and set(v) <= set("nsew, ")): raise TclError('bad stickyness value "%s": must be a string containing n, e, s, and/or w' % (v,))
+            if k in ("padx", "pady") and not (isinstance(v, (int, float)) or (isinstance(v, tuple) and len(v) == 2)): raise TclError('bad pad value "%s"' % (v,))
+        if any(c._mgr == "pack" for c in self.master.children if c is not self):
+            raise TclError('cannot use geometry manager grid inside %s which already has slaves managed by pack' % self.master._w)
+        if self._mgr == "pack": self.master._order.remove(self)
+        self._mgr, self._pack = "grid", {"row": 0, "column": 0, "rowspan": 1, "columnspan": 1, "sticky": "", "padx": 0, "pady": 0, **kw}
+    grid_configure = grid
+    def grid_info(self): self._tcl(); return dict(self._pack) if self._mgr == "grid" else {}
+    def grid_columnconfigure(self, index, cnf=None, **kw):
+        self._tcl(); kw = {**(cnf or {}), **kw}
+        for k, v in kw.items():
+            if k not in ("weight", "minsize", "pad", "uniform"): raise TclError('bad option "-%s": must be -minsize, -pad, -uniform, or -weight' % k)
+            if k == "weight" and not (isinstance(v, int) and v >= 0): raise TclError('expected integer but got "%s"' % (v,))
+        if not hasattr(self, "_cols"): self._cols = {}
+        self._cols.setdefault(index, {}).update(kw)
+    columnconfigure = grid_columnconfigure
     def pack_forget(self):
         self._tcl()
         if self._mgr == "pack": self.master._order.remove(self)

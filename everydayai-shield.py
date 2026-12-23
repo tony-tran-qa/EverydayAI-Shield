@@ -30,8 +30,8 @@ from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEn
 from history import History, summary
 import ack_all
 import version
-from gui_widgets import (RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade, needs_scrollbar,
-                         wheel_steps)
+from gui_widgets import RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade
+from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
 
 # ─── Colors (dark theme) ──────────────────────────────────────────────────────
@@ -342,32 +342,9 @@ class EverydayAIShieldApp:
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.attach(side="right", fill="y")
 
-        # Mouse wheel and keys scroll the list, only while the Dashboard tab is showing and the list overflows
-        def can_scroll():
-            return getattr(self, "_active_tab", "Dashboard") == "Dashboard" and needs_scrollbar(*canvas.yview())
-
-        def on_wheel(e):
-            if can_scroll():
-                canvas.yview_scroll(wheel_steps(e.delta), "units")
-
-        def on_key(amount, unit):
-            def handler(_e):
-                if can_scroll():
-                    canvas.yview_scroll(amount, unit)
-            return handler
-
-        def jump(fraction):
-            def handler(_e):
-                if can_scroll():
-                    canvas.yview_moveto(fraction)
-            return handler
-
-        canvas.bind_all("<MouseWheel>", on_wheel)
-        for seq, amount, unit in (("<Up>", -1, "units"), ("<Down>", 1, "units"),
-                                  ("<Prior>", -1, "pages"), ("<Next>", 1, "pages")):
-            canvas.bind_all(seq, on_key(amount, unit))
-        canvas.bind_all("<Home>", jump(0.0))
-        canvas.bind_all("<End>", jump(1.0))
+        # Mouse wheel and keys scroll the list while the Dashboard tab is showing and the list overflows. One router serves every tab
+        # (Tk keeps a single window-wide binding per event, so each tab binding its own would replace the other).
+        self._scroll_router().register("Dashboard", canvas)
 
         self.check_cards = {}  # check_id -> dict of card widgets
 
@@ -401,16 +378,38 @@ class EverydayAIShieldApp:
         # Hook into logger
         self._setup_log_handler()
 
+    def _scroll_router(self):
+        """The window-wide wheel and key scrolling: made on first use, then shared by the tabs that scroll."""
+        if getattr(self, "_router", None) is None:
+            self._router = ScrollRouter(lambda: getattr(self, "_active_tab", None))
+            self._router.install(self.root)
+        return self._router
+
     def _build_config_tab(self):
-        tk.Label(self.cfg_frame, text="Check Configuration",
-                 font=FONT_TITLE, fg="#fff", bg=BG_MAIN).pack(anchor="w", padx=16, pady=(12, 4))
+        # Title line: the title at the left; the scan interval and Save & Apply at the right, on the same line.
+        head = tk.Frame(self.cfg_frame, bg=BG_MAIN)
+        head.pack(fill="x", padx=16, pady=(12, 4))
+        tk.Label(head, text="Check Configuration",
+                 font=FONT_TITLE, fg="#fff", bg=BG_MAIN).pack(side="left")
+        RoundButton(head, "Save & Apply", self._save_config_changes, bg=ACCENT, fg="#fff", font=FONT_HEAD,
+                    height=30, padx=18).pack(side="right")
+        self._interval_var = tk.IntVar(value=self.config.get("scan_interval_seconds", 60))
+        interval_spin = tk.Spinbox(head, from_=15, to=3600,
+                                   textvariable=self._interval_var,
+                                   width=6, font=FONT_BODY,
+                                   bg=BG_SURFACE, fg="#fff",
+                                   command=self._save_config_changes)
+        interval_spin.pack(side="right", padx=(8, 16))
+        tk.Label(head, text="Scan interval (seconds):",
+                 font=FONT_BODY, fg=COLORS["text_muted"], bg=BG_MAIN).pack(side="right")
 
         tk.Label(self.cfg_frame,
                  text="Toggle checks on/off. Changes take effect on next scan.",
                  font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_MAIN).pack(anchor="w", padx=16, pady=(0, 8))
 
-        scroll_canvas = tk.Canvas(self.cfg_frame, bg=BG_MAIN, highlightthickness=0)
-        vsb = ttk.Scrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview,
+        # Scrollable list; the slim scrollbar shows only while the rows are taller than the window (as on the Dashboard)
+        scroll_canvas = tk.Canvas(self.cfg_frame, bg=BG_MAIN, highlightthickness=0, yscrollincrement=30)
+        vsb = AutoScrollbar(self.cfg_frame, orient="vertical", command=scroll_canvas.yview,
                             style=style_scrollbar(ttk.Style()))
         inner = tk.Frame(scroll_canvas, bg=BG_MAIN)
         inner.bind("<Configure>",
@@ -419,14 +418,18 @@ class EverydayAIShieldApp:
         scroll_canvas.bind("<Configure>", lambda e: scroll_canvas.itemconfigure(inner_window, width=e.width))
         scroll_canvas.configure(yscrollcommand=vsb.set)
         scroll_canvas.pack(side="left", fill="both", expand=True)
-        vsb.pack(side="right", fill="y")
+        vsb.attach(side="right", fill="y")
+        self._scroll_router().register("Configure", scroll_canvas)
 
         self._check_vars = {}
         checks_cfg = self.config.get("checks", {})
 
         for check_id, cfg in checks_cfg.items():
+            # One grid row per check: severity | name | description (takes the spare width and wraps) | Enabled.
+            # The description is the only column that gives way, so the Enabled box cannot be pushed out of the row.
             row = tk.Frame(inner, bg=BG_CARD, pady=8, padx=12)
             row.pack(fill="x", padx=12, pady=4)
+            row.grid_columnconfigure(2, weight=1)
 
             var = tk.BooleanVar(value=cfg.get("enabled", True))
             self._check_vars[check_id] = var
@@ -435,35 +438,21 @@ class EverydayAIShieldApp:
             sev_color = SEVERITY.get(sev, COLORS["text_primary"])
 
             tk.Label(row, text=f"[{sev}]", font=FONT_LABEL,
-                     fg=sev_color, bg=BG_CARD, width=9, anchor="w").pack(side="left")
+                     fg=sev_color, bg=BG_CARD, width=9, anchor="w").grid(row=0, column=0, sticky="nw")
 
             tk.Label(row, text=check_id, font=FONT_HEAD,
-                     fg="#fff", bg=BG_CARD, anchor="w").pack(side="left", padx=(4, 0))
+                     fg="#fff", bg=BG_CARD, anchor="w").grid(row=0, column=1, sticky="nw", padx=(4, 0))
 
-            tk.Label(row, text=cfg.get("description", ""),
-                     font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD).pack(side="left", padx=12)
+            desc = tk.Label(row, text=cfg.get("description", ""), font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD,
+                            anchor="w", justify="left", wraplength=240)
+            desc.grid(row=0, column=2, sticky="we", padx=12)
+            desc.bind("<Configure>", lambda e, lbl=desc: lbl.configure(wraplength=max(120, e.width - 4)))
 
             cb = tk.Checkbutton(row, variable=var, bg=BG_CARD,
                                 activebackground=BG_CARD, fg="#fff",
                                 selectcolor=BG_MAIN, text="Enabled",
                                 font=FONT_LABEL, command=self._save_config_changes)
-            cb.pack(side="right")
-
-        # Interval setting
-        interval_row = tk.Frame(self.cfg_frame, bg=BG_MAIN, pady=8)
-        interval_row.pack(fill="x", padx=16)
-        tk.Label(interval_row, text="Scan interval (seconds):",
-                 font=FONT_BODY, fg=COLORS["text_muted"], bg=BG_MAIN).pack(side="left")
-        self._interval_var = tk.IntVar(value=self.config.get("scan_interval_seconds", 60))
-        interval_spin = tk.Spinbox(interval_row, from_=15, to=3600,
-                                   textvariable=self._interval_var,
-                                   width=6, font=FONT_BODY,
-                                   bg=BG_SURFACE, fg="#fff",
-                                   command=self._save_config_changes)
-        interval_spin.pack(side="left", padx=8)
-
-        RoundButton(self.cfg_frame, "Save & Apply", self._save_config_changes, bg=ACCENT, fg="#fff", font=FONT_HEAD,
-                    height=30, padx=18).pack(anchor="e", padx=16, pady=8)
+            cb.grid(row=0, column=3, sticky="ne")
 
     def _build_add_check_tab(self):
         tk.Label(self.add_frame, text="Add a Custom Check",

@@ -39,7 +39,7 @@ def fake_app(shield, root, modules=None, history=None):
         engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks=modules or {}), history=history),
         dash_frame=tk.Frame(root))
     cls = shield.EverydayAIShieldApp
-    for name in ("_render_acknowledge", "_render_history", "_update_ack_all"):
+    for name in ("_render_acknowledge", "_render_history", "_update_ack_all", "_scroll_router"):
         setattr(app, name, types.MethodType(getattr(cls, name), app))
     cls._build_header(app)          # Ack-All lives in the header since d62b623, so the real header is built too
     cls._build_dashboard_tab(app)
