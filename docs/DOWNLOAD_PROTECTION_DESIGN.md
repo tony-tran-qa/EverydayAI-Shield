@@ -1,6 +1,8 @@
 # Download and email-attachment protection: feasibility and design
 
-Status: design, 2026-12-22. Nothing in this document is installed or running. Phase 1 (read-only audit of the Windows gates) is the first thing to build.
+Status: 2026-12-23. Phase 1 (`check_download_gates`) is built and on. Phase 2 (`download_guard` package and `check_download_guard`, alert only) is built and off by default. Phases 3 to 5 are design only.
+
+Context (2026-12-23): the third-party antivirus on this PC expires soon, so Microsoft Defender becomes the active engine. Shield and the guard supplement Defender: `download_gates` then enforces the Defender gates (cloud protection, block at first sight, scan downloads), and the Phase 4 Defender on-demand detector moves up in priority because it needs no new program.
 
 ## 1. The question
 
@@ -89,7 +91,7 @@ Rules carried over from the tool-building rules: no personal paths in code (defa
 | Phase | Deliverable | Needs your approval |
 |---|---|---|
 | 1 | `check_download_gates`: read-only audit of SmartScreen, cloud protection / block at first sight, scan-downloads policy, ASR rule modes, attachment policy. Tests, mutants, README. | no (same pattern as `security_baseline`) |
-| 2 | `download_guard` package with `FolderSource`, `MotwReader`, `TypeSniffer`, `TypeTriage`, `LocalHashList`, `AlertOnly`, `JsonlStore`, and `check_download_guard`. Alert only. | no new permission; reads your download folders locally |
+| 2 | `download_guard` package with `FolderSource`, `MotwReader`, `TypeSniffer`, `TypeTriage`, `LocalHashList`, `AlertOnly`, `JsonlStore`, and `check_download_guard`. Alert only. **Built 2026-12-23 (1.2.1.0), off by default.** | no new permission; reads your download folders locally |
 | 3 | `SysmonSource` for event 15; `FileCreateStreamHash` rule added to the Sysmon config files | you apply the config yourself |
 | 4 | Optional engines: Defender on-demand scan, ClamAV, YARA | installing ClamAV or yara-python is a new program on the PC |
 | 5 | Opt-in quarantine responder | yes, changes files |

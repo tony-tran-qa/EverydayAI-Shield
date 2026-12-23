@@ -1,0 +1,140 @@
+"""
+Check: download_guard
+A read-only tripwire for what landed in your download folders. It does not block anything (your antivirus does that, before the file
+lands); it looks at new files afterwards and says what looks wrong. Off by default: it reads the folders you name, so turn it on yourself
+(config.local.json -> checks -> download_guard -> enabled).
+
+For every new or changed file in the watched folders it reads: the web mark Windows or the browser wrote (stream Zone.Identifier: which
+zone, which site; the address is stored without its query string), the real type from the first bytes (and the names inside a zip), the
+SHA-256, and, for programs that came from the web, the publisher signature (one hidden PowerShell call for the whole batch). It never
+changes, moves or deletes a file and never sends anything anywhere.
+
+FAIL - a HIGH finding in the last `alert_hours`: a program that is not what its name says (invoice.pdf.exe, a document that is really a
+       program), a hidden direction character in a name, a program whose signature is broken or not trusted, a hash on your bad list.
+WARN - a MEDIUM finding: an unsigned program, a script, shortcut, disk image or macro document from the web, a download from a bare IP address, or a
+       problem in a data file (policy, hash list) that stopped a rule from loading.
+PASS - nothing above. LOW notes (a risky type without a web mark) are listed but do not change the status.
+SKIP - not Windows (the web mark is an NTFS stream).  ERROR - the guard could not be built or run.
+
+The rules are data (download_guard/policy.toml); switch one off or change its severity in config.local.json -> download_guard -> policy:
+{"rules": {"T05": {"enabled": false}}}. Your own lists: bad_hashes_file (known-bad SHA-256, FAIL) and allow_hashes_file (silences a file).
+
+Settings (config.json -> checks -> download_guard): enabled, severity (default HIGH), folders (default: the Downloads folder of the current user),
+depth (1), max_files (200 per scan), max_age_days (14), settle_seconds (10), max_hash_mb_per_scan (256), max_hash_file_mb (128),
+check_signatures (true), signature_batch (20), signature_timeout_seconds (60), alert_hours (48), store_path (logs/download_guard.jsonl),
+store_max_mb (5), store_backups (5), bad_hashes_file, allow_hashes_file, policy.
+
+Growth: the store holds only flagged files, about 0.5 KB each, rotated at store_max_mb with store_backups old files (about 30 MB at most).
+Work per scan is bounded by max_files, max_hash_mb_per_scan and signature_batch, and a file is looked at once unless it changes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import download_guard as dg
+from download_guard.model import file_name, rank
+from engine import CheckResult
+from process_utils import run_hidden
+
+CHECK_ID = "download_guard"
+BASE_DIR = Path(__file__).resolve().parent.parent
+IS_WINDOWS = os.name == "nt"                       # a module flag, so tests can switch it without touching os.name
+DEFAULTS = {
+    "folders": [], "depth": 1, "max_files": 200, "max_age_days": 14, "settle_seconds": 10, "max_hash_mb_per_scan": 256, "max_hash_file_mb": 128,
+    "check_signatures": True, "signature_batch": 20, "signature_timeout_seconds": 60, "alert_hours": 48,
+    "store_path": "logs/download_guard.jsonl", "store_max_mb": 5, "store_backups": 5, "bad_hashes_file": "", "allow_hashes_file": "", "policy": {},
+}
+REMEDIATION = ("Do not open the flagged file. If you did not expect it, delete it and check the site it came from; if you did, scan it with your "
+               "antivirus first. [!] lines are the ones to deal with first.")
+_state: dict = {"fingerprint": None, "pipeline": None, "store": None, "policy": None, "problems": [], "checked": 0}
+_now = datetime.now
+
+
+def resolve(path, base=BASE_DIR) -> Path:
+    p = Path(os.path.expandvars(str(path)))
+    return p if p.is_absolute() else base / p
+
+
+def build(cfg: dict, env=None, verifier=None, base=BASE_DIR):
+    """The pipeline for these settings. Every part is made here from settings, so changing a setting changes one line, not the engine."""
+    policy = dg.load_policy(overrides=cfg["policy"])
+    problems = list(policy.problems)
+    bad, allow = {}, {}
+    for key, target in (("bad_hashes_file", bad), ("allow_hashes_file", allow)):
+        if cfg[key]:
+            entries, issues = dg.load_hash_list(resolve(cfg[key], base))
+            target.update(entries)
+            problems += [f"{key}: {i}" for i in issues]
+    folders = [str(resolve(f, base)) for f in cfg["folders"]] or dg.default_folders(env)
+    source = dg.FolderSource(folders, partial=policy.partial, depth=int(cfg["depth"]), max_files=int(cfg["max_files"]),
+                             max_age_days=float(cfg["max_age_days"]), settle_seconds=float(cfg["settle_seconds"]))
+    enrichers = [dg.MotwReader(), dg.TypeSniffer(), dg.HashEnricher(int(cfg["max_hash_file_mb"]) << 20, int(cfg["max_hash_mb_per_scan"]) << 20)]
+    if cfg["check_signatures"]:
+        verify = verifier or dg.powershell_verifier(float(cfg["signature_timeout_seconds"]), run=run_hidden)
+        enrichers.append(dg.SignatureEnricher(policy, verify, int(cfg["signature_batch"])))
+    store = dg.JsonlStore(resolve(cfg["store_path"], base), int(float(cfg["store_max_mb"]) * (1 << 20)), int(cfg["store_backups"]))
+    pipeline = dg.Pipeline(source, enrichers, [dg.TypeTriage(policy), dg.LocalHashList(policy, bad, allow)], dg.AlertOnly(), store, clock=_now)
+    return pipeline, store, policy, problems, folders
+
+
+def pipeline_for(cfg: dict):
+    """One pipeline per set of settings, kept between scans (it remembers which files it has already looked at)."""
+    fingerprint = json.dumps(cfg, sort_keys=True, default=str)
+    if _state["fingerprint"] != fingerprint or _state["pipeline"] is None:
+        pipeline, store, policy, problems, folders = build(cfg)
+        _state.update(fingerprint=fingerprint, pipeline=pipeline, store=store, policy=policy, problems=problems, folders=folders, checked=0)
+    return _state["pipeline"], _state["store"], _state["policy"]
+
+
+def active_records(store, hours: float, now) -> list:
+    cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
+    return [r for r in store.recent(1000) if str(r.get("ts", "")) >= cutoff and rank(r.get("severity", "INFO")) >= rank("LOW")]
+
+
+def describe(record: dict) -> str:
+    names = ", ".join(f["title"] for f in record.get("findings", []) if rank(f.get("severity", "INFO")) >= rank("LOW")) or "noted"
+    where = f" from {record['host']}" if record.get("host") else ""
+    return f"{file_name(record['path']) if record.get('path') else '?'}: {names}{where} - {record.get('path', '')}"
+
+
+def evaluate(records: list, problems: list, folders_missing: list) -> tuple:
+    """-> (status, message, details). Pure: the verdict depends only on the records, the data-file problems and the missing folders."""
+    high = [r for r in records if r["severity"] == "HIGH"]
+    medium = [r for r in records if r["severity"] == "MEDIUM"]
+    low = [r for r in records if r["severity"] == "LOW"]
+    details = [f"[!] {describe(r)}" for r in high] + [f"[~] {describe(r)}" for r in medium] + [f"[~] {p}" for p in problems]
+    details += [f"[~] folder not found: {f}" for f in folders_missing] + [f"note: {describe(r)}" for r in low]
+    if high:
+        return "FAIL", f"{len(high)} download(s) look dangerous", details
+    if medium or problems:
+        return "WARN", f"{len(medium)} download(s) to look at" + (f", {len(problems)} data-file problem(s)" if problems else ""), details
+    if folders_missing:
+        return "WARN", "A watched folder was not found", details
+    return "PASS", "Downloads look normal", details
+
+
+def run(config: dict) -> CheckResult:
+    own = config.get("checks", {}).get(CHECK_ID, {})
+    cfg = {**DEFAULTS, **own}
+    severity = own.get("severity", "HIGH")
+    if not IS_WINDOWS:
+        return CheckResult(CHECK_ID, "SKIP", severity, "Not Windows: the web mark on downloads is an NTFS feature")
+    try:
+        pipeline, store, _policy = pipeline_for(cfg)
+        verdicts = pipeline.run_once()
+        _state["checked"] += len(verdicts)
+        now = _now()
+        records = active_records(store, float(cfg["alert_hours"]), now)
+    except Exception as exc:
+        return CheckResult(CHECK_ID, "ERROR", severity, f"The download guard could not run ({type(exc).__name__})", [])
+    missing = [f for f in _state.get("folders", []) if not os.path.isdir(f)]
+    status, message, details = evaluate(records, _state["problems"], missing)
+    errors = sum(len(v.errors) for v in verdicts) + pipeline.store_errors
+    tail = f"{_state['checked']} file(s) checked since start" + (f", {errors} read problem(s)" if errors else "")
+    details.append(tail)
+    return CheckResult(CHECK_ID, status, severity, f"{message} ({tail})" if status == "PASS" else message, details,
+                       remediation=REMEDIATION if status in ("FAIL", "WARN") else "")

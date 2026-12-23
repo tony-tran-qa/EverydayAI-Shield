@@ -150,6 +150,27 @@
       "max_cache_age_seconds": 900,
       "query_timeout_seconds": 60
     },
+    "download_guard": {
+      "enabled": false,
+      "severity": "HIGH",
+      "description": "A read-only tripwire for what landed in your download folders. It does not block anything (your antivirus does that before the file lands); it looks at new files afterwards: the web mark, a file type that does not match its name, risky types, double extensions, disk images, macro documents, and (for programs that came from the web) whether the digital signature is valid. Off by default because it reads the folders you name; nothing is sent anywhere and no file is changed or moved.",
+      "folders": [],
+      "depth": 1,
+      "max_files": 200,
+      "max_age_days": 14,
+      "settle_seconds": 10,
+      "max_hash_mb_per_scan": 256,
+      "max_hash_file_mb": 128,
+      "check_signatures": true,
+      "signature_batch": 20,
+      "signature_timeout_seconds": 60,
+      "alert_hours": 48,
+      "store_path": "logs/download_guard.jsonl",
+      "store_max_mb": 5,
+      "store_backups": 5,
+      "bad_hashes_file": "",
+      "allow_hashes_file": ""
+    },
     "ai_binary_signatures": {
       "enabled": true,
       "severity": "HIGH",

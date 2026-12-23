@@ -1,0 +1,79 @@
+# download_guard policy. Data, not code: edit here or override from config.local.json (download_guard -> policy).
+# Extension lists follow the file types Outlook blocks by default (support.microsoft.com "Blocked attachments in Outlook") plus the
+# disk-image and shortcut types that were used to get around the web mark (MITRE ATT&CK T1553.005).
+
+[classes]
+executable   = ["exe", "dll", "scr", "com", "msi", "msp", "pif", "cpl", "sys", "ocx", "msix", "appx", "appinstaller", "gadget", "application"]
+script       = ["ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "bat", "cmd", "reg", "inf", "jar", "jnlp", "ins", "isp"]
+shortcut     = ["lnk", "url", "library-ms", "scf", "searchconnector-ms", "settingcontent-ms"]
+diskimage    = ["iso", "img", "vhd", "vhdx"]
+macro_office = ["docm", "xlsm", "pptm", "dotm", "xltm", "xlam", "ppam", "ppsm", "sldm"]
+office_old   = ["doc", "xls", "ppt", "dot", "xlt", "pps"]
+archive      = ["zip", "rar", "7z", "gz", "tgz", "cab", "arj", "lzh", "xz", "bz2", "tar"]
+
+[lists]
+# What a disguised program pretends to be (invoice.pdf.exe), and what an unfinished download looks like.
+decoys  = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "zip"]
+partial = ["crdownload", "part", "tmp", "download", "partial", "opdownload"]
+
+# T: what the file is and where it came from.  S: its signature.  D: your own lists.
+[rules.T01]
+severity = "MEDIUM"
+title = "Program downloaded from the web"
+detail = "Run it only if you expected it and trust the site."
+[rules.T02]
+severity = "HIGH"
+title = "File is not what its name says"
+detail = "The name says a document or picture, the contents are a program or shortcut."
+[rules.T03]
+severity = "HIGH"
+title = "Double extension hides a program"
+detail = "Looks like a document, runs as a program."
+[rules.T04]
+severity = "HIGH"
+title = "File name uses a hidden text-direction character"
+detail = "It can make a program look like a different file type."
+[rules.T05]
+severity = "MEDIUM"
+title = "Script downloaded from the web"
+detail = "Scripts run with your rights as soon as they are opened."
+[rules.T06]
+severity = "MEDIUM"
+title = "Shortcut downloaded from the web"
+detail = "A shortcut can start any program with any arguments."
+[rules.T07]
+severity = "MEDIUM"
+title = "Disk image downloaded from the web"
+detail = "Files inside a mounted image may not carry the web mark, so the usual download warnings can be skipped."
+[rules.T08]
+severity = "MEDIUM"
+title = "Office document with macros downloaded from the web"
+detail = "Open it in Protected View and do not enable content unless you know the sender."
+[rules.T09]
+severity = "LOW"
+title = "Risky file type without a web mark"
+detail = "The download tool did not tag it, or the mark was removed."
+[rules.T10]
+severity = "MEDIUM"
+title = "Downloaded from a bare IP address"
+detail = "Legitimate software is normally served from a named site."
+[rules.S01]
+severity = "MEDIUM"
+title = "Unsigned program downloaded from the web"
+detail = "No publisher signature to check."
+[rules.S02]
+severity = "HIGH"
+title = "Program signature is broken or not trusted"
+detail = "The file was changed after signing, or the publisher is not trusted."
+[rules.S03]
+severity = "INFO"
+title = "Signed program downloaded from the web"
+detail = "The signature is valid."
+[rules.D01]
+severity = "HIGH"
+title = "File is on your list of known-bad hashes"
+detail = ""
+[rules.D02]
+severity = "INFO"
+title = "File is on your allow list"
+detail = ""

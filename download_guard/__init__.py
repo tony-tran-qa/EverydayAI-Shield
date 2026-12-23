@@ -1,0 +1,22 @@
+"""download_guard: a read-only tripwire for files that arrive from the web or from email.
+
+It does not block anything (a real antivirus does that, before the file lands). It looks at what landed, in the folders you name, and says
+what looks wrong: a program from the web, a file that is not what its name says, a missing web mark, a broken signature, a hash on your
+own bad list. Parts: sources, enrichers, detectors, responders, store, pipeline, plus policy.toml as data. See README.md.
+"""
+from __future__ import annotations
+
+DOWNLOAD_GUARD_VERSION = "0.1.0"
+
+from .detectors import LocalHashList, TypeTriage, load_hash_list          # noqa: E402
+from .enrich import HashEnricher, MotwReader, SignatureEnricher, TypeSniffer, powershell_verifier    # noqa: E402
+from .model import FileEvent, Finding, Verdict                            # noqa: E402
+from .pipeline import Pipeline                                            # noqa: E402
+from .policy import Policy, load as load_policy                           # noqa: E402
+from .responders import AlertOnly                                         # noqa: E402
+from .sources import FolderSource, default_folders                        # noqa: E402
+from .store import JsonlStore                                             # noqa: E402
+
+__all__ = ["DOWNLOAD_GUARD_VERSION", "FileEvent", "Finding", "Verdict", "Pipeline", "Policy", "load_policy", "FolderSource", "default_folders",
+           "MotwReader", "TypeSniffer", "HashEnricher", "SignatureEnricher", "powershell_verifier", "TypeTriage", "LocalHashList",
+           "load_hash_list", "AlertOnly", "JsonlStore"]

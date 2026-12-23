@@ -38,6 +38,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `security_baseline` | HIGH | Nothing is actively protecting this PC (Defender passive or off and no other antivirus on), Defender Tamper Protection off, old Defender signatures, a product reporting itself out of date, a Windows Firewall profile off. See [Security baseline](#security-baseline-is-something-actually-protecting-this-pc) |
 | `ai_binary_signatures` | HIGH | A program an AI tool relies on (the assistants' own executables, node, python, git, the shells, ollama, any .exe an assistant's command named) has a changed signature, a changed signer, changed content with an unchanged version, or is unsigned. See [Binary signatures](#binary-signatures-are-the-programs-ai-tools-run-the-genuine-ones) |
 | `download_gates` | MEDIUM | A Windows protection that stops bad downloads and email attachments is switched off: the Mark of the Web policy (attachments no longer tagged), SmartScreen, and, while Defender is the active antivirus, its cloud protection, block at first sight, scanning of downloaded files and attachments. Attack surface reduction (ASR) rules are listed as notes. See [Download gates](#download-gates-are-the-protections-against-bad-downloads-switched-on) |
+| `download_guard` | HIGH (off by default) | A file that landed in a download folder looks wrong: a program or script from the web, a name that hides the real type, a disk image or macro document from the web, a broken digital signature. Alert only: nothing is blocked, moved or sent anywhere. See [Download guard](#download-guard-what-landed-in-your-download-folders-off-by-default) |
 
 ---
 
@@ -186,6 +187,19 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - **How:** one hidden PowerShell call (`Get-MpComputerStatus`, `Get-MpPreference`, four registry reads); the command text is fixed and nothing from the PC goes into it. Nothing is sent anywhere. Kept in memory for `max_cache_age_seconds` (default 900).
 - Not a blocker: this audits the gates; it does not scan or stop a file. A later phase (design, section 7) adds a read-only look at newly landed files.
 - Revert: set `"enabled": false` for `download_gates` in `config.json`. Settings: `severity`, `require_asr`, `asr_rules`, `max_cache_age_seconds`, `query_timeout_seconds`.
+
+## Download guard: what landed in your download folders (off by default)
+
+`download_guard` is the second layer next to `download_gates`. The gates check that Windows and your antivirus are set to block bad downloads; the guard looks at the files that actually arrived and says which ones look wrong. It never blocks, moves, deletes or uploads anything (your antivirus works before the file lands; the guard works after). Design and the research behind it: `docs/DOWNLOAD_PROTECTION_DESIGN.md`; code and extension points: `download_guard/README.md`.
+
+- **Turn it on yourself:** set `"enabled": true` for `download_guard` in `config.local.json` (or in the check's settings). With `folders` empty it watches the Downloads folder of the current user; list more (for example the Outlook attachment cache) in `folders`.
+- **What it reads:** only the folders you name (depth 1, at most 200 files, files up to 14 days old, files still being written are skipped for 10 seconds). Per file: the web mark Windows or the browser wrote (`Zone.Identifier`), the real type from the first bytes against the name, double and right-to-left-override extensions, disk images (`.iso .img .vhd`), macro Office files, shortcuts and scripts, and a SHA-256 hash (size-capped per file and per scan). For programs that came from the web it asks Windows for the Authenticode signature (one hidden PowerShell call, paths passed in an environment variable, never in the command text).
+- **Rules:** in `download_guard/policy.toml` (data, not code): ids T01-T10 (type), S01-S03 (signature), D01-D02 (disk-image and hash-list). A program from the web with no signature is MEDIUM (WARN); a broken signature, a program disguised by its name or a disk image from the web is HIGH (FAIL, severity from the check setting). Edit or override a rule's severity under `policy` in the check settings; a bad file never stops a scan.
+- **Local hash lists:** `bad_hashes_file` (known bad, HIGH) and `allow_hashes_file` (known good, suppresses findings for that hash), one SHA-256 per line. Nothing is looked up online.
+- **Result history:** `logs/download_guard.jsonl` (git-ignored), newest findings only, size-rotated (5 MB x 5 backups); no file contents and no URL query strings or credentials are stored.
+- **Not a blocker:** a file that is already on disk was allowed in; run your antivirus on anything flagged. Quarantine is deliberately not built (it changes files; it would need your approval first).
+- Revert: set `"enabled": false`. Settings: `folders`, `depth`, `max_files`, `max_age_days`, `settle_seconds`, `max_hash_mb_per_scan`, `max_hash_file_mb`, `check_signatures`, `alert_hours`, `store_*`, `bad_hashes_file`, `allow_hashes_file`, `policy`.
+- Packaging: the rules file is read at start; a compiled build must include it (`--add-data "download_guard/policy.toml;download_guard"`).
 
 ## Ollama exposure: expected status loopback only
 
@@ -469,6 +483,7 @@ EverydayAI-Shield/
 ├── gui_forms.py                       # Shared form helpers (fields, buttons, two-panel forms); same file as in EverydayAI-Handler
 ├── logchain.py                        # Hash chain over the AI Activity day files (shared with EverydayAI-Handler; identical copy)
 ├── ai_sanity/                         # Signature engine and signatures (shared with EverydayAI-Handler; identical copy, see its README.md)
+├── download_guard/                    # Download tripwire package: sources, enrichers, detectors, responders, store, policy.toml (stdlib only, see its README.md)
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
@@ -490,6 +505,7 @@ EverydayAI-Shield/
 │   ├── check_security_baseline.py        # Is an antivirus actively on, Defender tamper/signatures, firewall profiles (read-only)
 │   ├── check_ai_binary_signatures.py     # Authenticode signature + baseline of the programs AI tools run (read-only, nothing sent out)
 │   ├── check_download_gates.py           # Are SmartScreen, Mark of the Web, Defender cloud/download scanning and ASR rules on (read-only)
+│   ├── check_download_guard.py           # What landed in the download folders: web mark, type vs name, risky types, signature (read-only, off by default)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log

@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ## [Unreleased]
 
+### Added (release 1.2.1.0, PATCH)
+
+- **Download guard** (`checks/check_download_guard.py`, package `download_guard/`, off by default, alert only): looks at the files that landed in the download folders you name (default: the Downloads folder) and flags the web mark, a type that does not match the name, double and right-to-left-override extensions, disk images, shortcuts, scripts and macro documents from the web, and a missing or broken Authenticode signature on programs from the web. Rules are data in `download_guard/policy.toml`; local bad/allow hash lists; findings kept in `logs/download_guard.jsonl` (size-rotated, no URL queries or credentials). Object design (Source -> Enricher -> Detector -> Responder -> Store) so a SQLite store, a Sysmon event source or an on-demand engine can be added without touching the rest; stdlib only. It supplements the antivirus (Defender or another): nothing is blocked, moved, uploaded or looked up online. `tests/test_download_guard.py`, `tests/test_check_download_guard.py` (70 tests; 98 mutants of the package, all caught). Design: `docs/DOWNLOAD_PROTECTION_DESIGN.md`.
+
 ### Added (release 1.2.0.0, MINOR)
 
 - Version: the interface now shows **v1.2.0.0** (it showed a hard-coded v1.0). The number lives in one file, `version.py` (MAJOR.MINOR.PATCH.BUILD; the status bar reads it, and an installer or an About box can read it the same way). A test fails if a version number is typed into the interface code again.
