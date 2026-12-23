@@ -161,6 +161,7 @@ def gate_counts(folder, period) -> Counter:
 
 
 def answer(t: Tally, gate: Counter, silent=()) -> Answer:
+    names = {k.id: k.title for k in t.work.rules}
     limits = ["One action can leave up to three log records (the program start, the script text, the system monitor), so records are not actions.",
               "Only actions whose command or parent names the project folder are counted. Work an AI tool did there without naming the folder is missing.",
               "Actions inside a vendor's cloud, and file changes made without a command, are not in these logs."]
@@ -186,7 +187,8 @@ def answer(t: Tally, gate: Counter, silent=()) -> Answer:
     if t.cut_short:
         gaps.append(f"{t.cut_short} long AI command(s) were stored cut short, so a mention of the project may be lost.")
     tables = [{"title": title, "columns": [column, "Records"], "rows": rows} for title, column, rows in (
-        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("By program", "Program", t.tools.most_common(15)), ("Other known programs", "Program", t.programs.most_common()), ("Unexplained, by the program that started them", "Started by", t.unexplained.most_common(15)))
+        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("By kind of operation (one action can have several)", "Kind", [(names[k], t.work.kinds[k]) for k in names if t.work.kinds[k]]),
+        ("By program", "Program", t.tools.most_common(15)), ("Other known programs", "Program", t.programs.most_common()), ("Unexplained, by the program that started them", "Started by", t.unexplained.most_common(15)))
         if rows]
     if not t.in_project:
         return Answer(2, QUESTION, NOT_SHOWN, "No log record ties an AI tool to this project in this period.", facts, tables, gaps + limits)

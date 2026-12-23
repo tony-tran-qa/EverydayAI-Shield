@@ -44,8 +44,9 @@ Programs it knows (Shield, the Handler) are counted under their own name. The re
 
 The name is kept in `names.json` in the report folder and shown as "named by the owner". The report never makes up a name by itself.
 
-**Trend.** Each run adds one line to `history.jsonl` in the report folder (about 100 to 150 bytes per day of the period). The page shows five measures, then and now, and the last 31 days:
+**Trend.** Each run adds one line to `history.jsonl` in the report folder (about 100 to 150 bytes per day of the period). The page shows its measures, then and now, and the last 31 days:
 records whose origin is known, actions that needed an approval and have one, records covered by the tamper check, days with commits but no AI record, and days without records.
+AI actions about security and about privacy are counted too (`gate/kinds.toml`).
 It compares with the newest report from an earlier day. Days whose log was deleted since stay in the trend. The lines are chained, so an edited history shows.
 
 **How a record is tied to the project.** Its command or parent must name the project folder in full, or the folder's name as a whole word (names under 6 letters need the full path).

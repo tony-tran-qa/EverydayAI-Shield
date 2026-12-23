@@ -513,7 +513,7 @@ def test_build_puts_the_four_answers_together(tmp_path, pc, log):
     assert [a.number for a in answers] == [1, 2, 3, 7] and [a.result for a in answers] == [NOT_SHOWN, SHOWN, PARTLY, PARTLY]
     assert dict(answers[2].facts)["Actions that needed an approval"] == 0 and len(prints) == 1
     assert days == {"2026-03-10": {"ai": 1, "chained": 2, "unchained": 0}}
-    assert measures == {"explained": 100.0, "linked": None, "chained": 100.0, "silent": 0, "missing": 2}
+    assert measures == {"explained": 100.0, "linked": None, "chained": 100.0, "silent": 0, "missing": 2, "security": 0, "privacy": 0}
 
 
 def test_build_compares_commits_with_the_records(tmp_path, pc, log):
@@ -687,12 +687,12 @@ def test_share():
 
 
 def test_measure():
-    days = {"a": {"ai": 6, "started": 1, "program": 2, "unexplained": 1, "chained": 1, "unchained": 3, "needed": 2, "approved": 1}, "b": {}}
-    assert trend.measure(days, 1, 2) == {"explained": 90.0, "linked": 50.0, "chained": 25.0, "silent": 1, "missing": 2}
-    assert trend.measure({}, 0, 0) == {"explained": None, "linked": None, "chained": None, "silent": 0, "missing": 0}
+    days = {"a": {"ai": 6, "started": 1, "program": 2, "unexplained": 1, "chained": 1, "unchained": 3, "needed": 2, "approved": 1, "security": 3}, "b": {"security": 1, "privacy": 2}}
+    assert trend.measure(days, 1, 2) == {"explained": 90.0, "linked": 50.0, "chained": 25.0, "silent": 1, "missing": 2, "security": 4, "privacy": 2}
+    assert trend.measure({}, 0, 0) == {"explained": None, "linked": None, "chained": None, "silent": 0, "missing": 0, "security": 0, "privacy": 0}
 
 
-M1 = {"explained": 50.0, "linked": 0.0, "chained": None, "silent": 1, "missing": 0}
+M1 = {"explained": 50.0, "linked": 0.0, "chained": None, "silent": 1, "missing": 0, "security": 2, "privacy": 0}
 M2 = {**M1, "explained": 99.5}
 
 
@@ -725,7 +725,7 @@ def test_trend_tables():
     assert len(first) == 1 and first[0]["columns"][1] == "Last report" and first[0]["rows"][0][1:] == ("none yet", "50%") and first[0]["rows"][2][2] == "nothing to measure"
     old = {"made": "2026-03-11 09:00-05:00", "measures": M1, "days": {"2026-03-10": {"ai": 9}, "2026-03-01": {"ai": 3, "unexplained": 1}, "x": 5}}
     now = trend.tables([old], M2, {"2026-03-10": {"ai": 1, "started": 2, "program": 3, "unexplained": 2, "chained": 1, "unchained": 1, "needed": 4, "approved": 1}}, "2026-03-12 09:00")
-    assert now[0]["columns"][1] == "Last report (2026-03-11 09:00)" and [r[1:] for r in now[0]["rows"]][0::3] == [("50%", "99.5%"), ("1", "1")] and now[0]["rows"][4][1:] == ("0", "0")
+    assert now[0]["columns"][1] == "Last report (2026-03-11 09:00)" and [r[1:] for r in now[0]["rows"]][0::3] == [("50%", "99.5%"), ("1", "1"), ("0", "0")] and now[0]["rows"][5][1:] == ("2", "2") and now[0]["rows"][4][1:] == ("0", "0")
     assert now[1]["rows"] == [("2026-03-01", 3, 0, 0, 1, "75%", "nothing to measure", "nothing to measure"), ("2026-03-10", 1, 2, 3, 2, "75%", "50%", "25%")]
     many = {f"2026-01-{d:02}": {"ai": 1} for d in range(1, 32)} | {"2026-02-01": {"ai": 1}}
     rows = trend.tables([], M1, many, "x")[1]["rows"]

@@ -68,6 +68,11 @@ def approvals_answer(log, period, work, now, prompts=None) -> Answer:
         kinds = Counter(k for a in actions for k in a.needs)
         good = Counter(k for a in linked for k in a.needs)
         tables.append({"title": "What needed an approval", "columns": ["Kind", "Actions", "With a valid approval"], "rows": [(titles.get(k, str(k)), n, good[k]) for k, n in kinds.most_common()]})
+    if prompts and prompts.kinds:
+        order = [k.id for k in work.rules]
+        tables.append({"title": "Claude Code requests, by kind (one request can have several)", "columns": ["Kind", "Requests", "Asked you", "Yes", "No or cancelled", "Allowed by a setting"],
+                       "rows": [(next((r.title for r in work.rules if r.id == k), k), *(prompts.kinds[k][c] for c in ("requests", "asked", "yes", "no", "setting")))
+                                for k in sorted(prompts.kinds, key=lambda k: order.index(k) if k in order else len(order))]})
     reasons = Counter(a.state for a in actions if a.state)
     if reasons:
         tables.append({"title": "Why the others are not linked", "columns": ["Reason", "Actions"], "rows": reasons.most_common()})

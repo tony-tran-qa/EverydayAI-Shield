@@ -47,7 +47,12 @@ It says nothing to the agent and can never answer a question for you. Add all th
   "args": ["-B", "C:\\path\\to\\EverydayAI-Shield\\gate\\answers.py"], "timeout": 15 }] }]
 ```
 
-Undo: remove the blocks. See what it saw: `python -m gate.report 7`.
+Undo: remove the blocks.
+
+**Labels.** Every request is labelled in both logs: run, script, read, create, write, edit, copy, delete, download, upload, install, settings, cloud (its content goes to the AI in the cloud), agent, and the two topics
+**security** and **privacy**. One request can have several. The rules are in `kinds.toml`; they look at the command, the path, the address and the tool's name, not at a file's content, so a label is a
+hint and can be wrong. Add your own patterns in `%USERPROFILE%\EverydayAI\gate\kinds.local.toml`, for example `privacy = ['my private folder']`. The AI Evidence Report counts requests by label and follows
+security and privacy in its trend. See what it saw: `python -m gate.report 7`.
 
 ## Footprint
 

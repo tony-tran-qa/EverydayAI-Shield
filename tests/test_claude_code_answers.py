@@ -238,7 +238,7 @@ def test_a_changed_answers_log_is_not_used(agent):
     path = next(agent.folder.glob("answers-*.jsonl"))
     path.write_text(path.read_text(encoding="utf-8").replace('"asked"', '"ran"'), encoding="utf-8")
     assert "changed outside the program" in read(agent).problem
-    path.write_text(path.read_text(encoding="utf-8").replace('"mode"', '"made"').replace('"event": "ran", "tool": "Bash", "session": "s1", "id": null', '"event": "asked", "tool": "Bash", "session": "s1", "id": null'), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace('"mode"', '"made"').replace('"event": "ran", "kinds"', '"event": "asked", "kinds"'), encoding="utf-8")
     p = read(agent)
     assert '"asked"' in path.read_text(encoding="utf-8") and "changed outside the program" in p.problem and [a.strength for a in p.actions] == [""]
 

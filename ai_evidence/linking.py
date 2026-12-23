@@ -13,8 +13,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from gate import kinds as labels
+
 RULES = Path(__file__).with_name("needs.toml")
 SAME_ACTION = timedelta(seconds=10)         # the program start, the script text and the system monitor each log one action
+TOPICS = ("security", "privacy")
 STRENGTHS = ("confirmed", "seen", "reported")
 _START = r"(?:^|[;&|({]\s*|\n\s*)"
 _TAG = re.compile(r"(?m)#[ \t]*approval[ \t]+((?:A-\d{4,}[ ,]*)+)")
@@ -75,6 +78,9 @@ class Collector:
     """Keeps only when, what kind, and which numbers. Never the command."""
     needs: list = field(default_factory=load_needs)
     actions: list = field(default_factory=list)
+    rules: list = field(default_factory=labels.load)
+    kinds: Counter = field(default_factory=Counter)      # what the actions did, by label
+    topics: dict = field(default_factory=dict)           # day -> Counter of security and privacy
     _last: dict = field(default_factory=dict)
 
     def see(self, row, day: str):
@@ -82,9 +88,15 @@ class Collector:
         last, self._last[key] = self._last.get(key), row.ts
         if last is not None and row.ts - last <= SAME_ACTION:
             return
+        self.count(labels.kinds_of("PowerShell", {"command": row.command}, self.rules), day)
         kinds = needs_of(row.command, self.needs)
         if kinds:
             self.actions.append(Action(row.ts, key, kinds, tags_of(row.command), day))
+
+
+    def count(self, found, day: str):
+        self.kinds.update(found)
+        self.topics.setdefault(day, Counter()).update(k for k in found if k in TOPICS)
 
 
 def _time(text):

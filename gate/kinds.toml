@@ -1,0 +1,91 @@
+# What kind of action is it? Every request gets one or more of these labels. The labels go into the logs; the command does not decide anything here.
+# tools: the agent's own tools that always mean this. any: patterns on the command, the path, the web address and the tool's name, in lower case.
+# "{start}" is the beginning of a command. also: labels that come with this one. topic = true: about security or privacy, whatever the operation is.
+
+[[kind]]
+id = "run"
+title = "Run a command"
+tools = ["Bash", "PowerShell"]
+
+[[kind]]
+id = "script"
+title = "Run a script or code"
+any = ['\b(?:python[\w.]*|py|node|pwsh|powershell|bash|sh|cmd)(?:\.exe)?"?\s[^\n;|]*\.(?:py|ps1|sh|bat|cmd|js|mjs)\b', '\bpython[\w.]*(?:\.exe)?"?\s+(?:-\w+\s+)*-[cm]\s', '<<\s*["\x27]?\w+', '\binvoke-expression\b|\biex\b', '{start}\.?[\\/]\S+\.(?:ps1|sh|bat|cmd)\b']
+
+[[kind]]
+id = "read"
+title = "Read"
+tools = ["Read", "Grep", "Glob", "NotebookRead"]
+any = ['{start}(?:get-content|gc|cat|type|head|tail|more|less|findstr|grep|rg|select-string)\s', '\b(?:read_text|read_bytes|readalltext|import-csv|import-clixml)\b', '\bget-content\b', '\bmcp__[\w-]*[_-](?:read|get|list|search|fetch)']
+also = ["cloud"]
+
+[[kind]]
+id = "create"
+title = "Create a file or folder"
+any = ['\bnew-item\b', '{start}(?:mkdir|md|touch)\s', '\bmcp__[\w-]*[_-]create']
+
+[[kind]]
+id = "write"
+title = "Write a file"
+any = ['\b(?:set-content|add-content|out-file|writealltext|write_text|write_bytes|export-csv)\b', '(?<![0-9&=\->])>>?\s*[^\s&|>=]', '{start}tee\s', '\bmcp__[\w-]*[_-]write']
+
+[[kind]]
+id = "edit"
+title = "Edit a file"
+tools = ["Edit", "MultiEdit", "NotebookEdit"]
+any = ['{start}sed\s+-\w*i', '\bos\.replace\(', '\bmcp__[\w-]*[_-](?:edit|update)']
+
+[[kind]]
+id = "copy"
+title = "Copy, move or rename"
+any = ['\b(?:copy|move|rename)-item\b', '{start}(?:cp|mv|copy|move|ren|robocopy|xcopy)\s']
+
+[[kind]]
+id = "delete"
+title = "Delete"
+any = ['\bremove-item\b', '{start}(?:rm|del|erase|rd|rmdir)\s', '\bshutil\.rmtree\(|\bos\.(?:remove|unlink)\(', '\bmcp__[\w-]*[_-]delete']
+
+[[kind]]
+id = "download"
+title = "Download"
+tools = ["WebFetch"]
+any = ['\binvoke-(?:webrequest|restmethod)\b|{start}(?:curl|wget|iwr|irm)(?:\.exe)?\s', '\bstart-bitstransfer\b', '{start}git\s+(?:clone|pull|fetch)\b', '\bmcp__[\w-]*[_-]download']
+
+[[kind]]
+id = "upload"
+title = "Upload or send out"
+any = ['{start}git\s+(?:-\S+(?:\s+[^\s-]\S*)?\s+)*push\b', '{start}(?:scp|sftp|ftp)\s', '\binvoke-(?:webrequest|restmethod)\b[^\n]*\s-(?:infile|body|form)\b', '\binvoke-(?:webrequest|restmethod)\b[^\n]*\s-method\s+["\x27]?(?:post|put|patch)', '{start}curl(?:\.exe)?\s[^\n]*\s(?:-d|--data\S*|-f|--form|-t|--upload-file)\s', '\bmcp__[\w-]*[_-](?:upload|send|post|publish)']
+
+[[kind]]
+id = "install"
+title = "Install software"
+any = ['\b(?:pip3?|pipx|winget|choco|scoop)\s+(?:install|upgrade)\b', '{start}(?:npm|pnpm|yarn)\s+(?:install|i|add|update)\b', '\binstall-(?:module|package)\b', '{start}(?:npx|uvx|bunx|msiexec)\s']
+also = ["security"]
+
+[[kind]]
+id = "settings"
+title = "Settings, hooks or permissions"
+any = ['\.claude[\W_]{1,6}(?:settings|hooks|commands|skills)', '\bclaude_desktop_config\b|\.mcp\.json\b', '\b(?:claude|agents)\.md\b', '\bsetx\s|{start}reg\s+(?:add|delete|import)\b|\b(?:set|new|remove)-itemproperty\b', '{start}git\s+config\s']
+also = ["security"]
+
+[[kind]]
+id = "cloud"
+title = "Content goes to the AI in the cloud"
+tools = ["WebFetch", "WebSearch"]
+
+[[kind]]
+id = "agent"
+title = "Start another agent"
+tools = ["Agent", "Task"]
+
+[[kind]]
+id = "security"
+title = "Security"
+topic = true
+any = ['(?:^|[\\/\s"\x27])gate[\\/]|\bapprovals\.(?:py|jsonl)\b', '\b(?:passwords?|passwd|secrets?|credentials?|api[_-]?keys?|access[_-]?tokens?)\b|(?:^|[\s\\/"\x27])\.env\b|\bid_(?:rsa|ed25519)\b|\.(?:pem|pfx|kdbx)\b|[\\/]\.ssh\b', '\b(?:set|add)-mppreference\b|\b\w+-netfirewall\w+\b|\bnetsh\b|\bdefender\b', '-verb\s+["\x27]?runas\b|{start}(?:sudo|gsudo|runas)\s', '\b(?:icacls|takeown|set-acl|set-executionpolicy)\b|-executionpolicy\s+bypass', '\b\w+-scheduledtask\b|\bschtasks\b|\b(?:new|set|stop|remove)-service\b']
+
+[[kind]]
+id = "privacy"
+title = "Privacy"
+topic = true
+any = ['[\\/](?:documents|desktop|downloads|pictures|videos)(?:[\\/"\x27\s]|$)', '\b(?:outlook|contacts)\b|\.(?:pst|ost|eml|msg|vcf)\b', '\b(?:resume|cover[ _-]?letter|payroll|tax[ _-]?return)\b', '[\\/]user data[\\/]|\bcookies\b|\blogin data\b', '\bai-activity\b', '\b(?:get|set)-clipboard\b|\bscreenshot\b', '(?<!user\.email=)(?<!user\.email=["\x27])\b[\w+-]+@[a-z0-9-]+\.(?:com|ca|org|net|edu)\b']

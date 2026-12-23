@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -24,6 +25,8 @@ SLACK = timedelta(seconds=1)              # the gate writes whole seconds
 class Prompts:
     actions: list = field(default_factory=list)          # linking.Action, for the ones that ran and needed an approval
     refused: int = 0
+    kinds: dict = field(default_factory=dict)            # label -> Counter of requests, asked, yes, no, by a setting
+    labelled: list = field(default_factory=list)         # (day, labels) of every request
     problem: str = ""
 
 
@@ -51,7 +54,7 @@ def _broken(folder, period) -> bool:
 
 def read(folder, project, period) -> Prompts:
     out = Prompts()
-    calls = [r for r in _rows(folder, "gate-????-??-??.jsonl", period) if r.get("needs") and r.get("action") and project.match(f"{r.get('cwd') or ''}\n{r.get('text') or ''}")]
+    calls = [r for r in _rows(folder, "gate-????-??-??.jsonl", period) if r.get("action") and project.match(f"{r.get('cwd') or ''}\n{r.get('text') or ''}")]
     if not calls:
         return out
     if _broken(folder, period):
@@ -67,10 +70,18 @@ def read(folder, project, period) -> Prompts:
                 asked.add(max(same, key=lambda i: calls[i]["when"]))
     for i, c in enumerate(calls):
         known, did_run = c.get("session") in watched, c.get("id") in ran
+        day = c["when"].date().isoformat()
+        found = [k for k in c.get("kinds") or () if isinstance(k, str)]
+        out.labelled.append((day, found))
+        end = ("yes" if did_run else "no") if i in asked else "setting" if did_run else ""
+        for k in found:
+            out.kinds.setdefault(k, Counter()).update(["requests", *(["asked"] if i in asked else []), *([end] if end else [])])
+        if not c.get("needs"):
+            continue
         if known and not did_run:
             out.refused += i in asked
             continue
-        action = linking.Action(c["when"], c["action"], list(c["needs"]), list(c.get("tags") or ()), c["when"].date().isoformat())
+        action = linking.Action(c["when"], c["action"], list(c["needs"]), list(c.get("tags") or ()), day)
         if known and i in asked:
             action.strength = "seen"
         else:

@@ -40,15 +40,17 @@ def mask(text: str) -> str:
     return _SECRET.sub(lambda m: f"{m.group(1)}=***" if m.group(1) else "***", text)
 
 
-def facts(call: dict) -> dict:
+def facts(call: dict, folder=None) -> dict:
     """What ties this line to the agent's later events and to an approval: numbers, a hash, and which kinds of action need a yes."""
     try:
         from ai_evidence import linking
+        from gate import kinds
         tool_input = call.get("tool_input")
         text = texts(tool_input)
         work = text["command"] or (f"set-content {text['path']}" if call.get("tool_name") in CHANGES_FILES else "")
         return {"id": call.get("tool_use_id"), "cwd": call.get("cwd"), "action": action_hash(call.get("tool_name"), tool_input),
-                "needs": linking.needs_of(work, linking.load_needs()), "tags": linking.tags_of(work)}
+                "needs": linking.needs_of(work, linking.load_needs()), "tags": linking.tags_of(work),
+                "kinds": kinds.kinds_of(call.get("tool_name"), tool_input, kinds.load(local=Path(folder) / kinds.LOCAL_NAME if folder else None))}
     except Exception:
         return {}
 
@@ -85,7 +87,7 @@ def run(raw: str, folder=None, log=None, lookup=None, now=None) -> str:
         log_line(folder, {"ts": now.isoformat(timespec="seconds"), "tool": call.get("tool_name"), "decision": decision, "blocking": blocking,
                           "reasons": [mask(r) for r in reasons], "notes": [mask(n) for n in notes], "text": mask(shown)[:SHOWN],
                           "text_sha256": hashlib.sha256(shown.encode("utf-8", "replace")).hexdigest() if shown else "",
-                          "session": call.get("session_id"), **facts(call), "ms": round((time.perf_counter() - started) * 1000)}, now)
+                          "session": call.get("session_id"), **facts(call, folder), "ms": round((time.perf_counter() - started) * 1000)}, now)
     except OSError:
         pass
     if not blocking or decision == "allow":

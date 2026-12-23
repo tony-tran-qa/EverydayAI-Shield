@@ -13,9 +13,11 @@ import logchain
 from . import VERSION
 
 FILE_NAME = "history.jsonl"
-DAY_FIELDS = ("ai", "started", "program", "unexplained", "chained", "unchained", "needed", "approved")
+DAY_FIELDS = ("ai", "started", "program", "unexplained", "chained", "unchained", "needed", "approved", "security", "privacy")
 MEASURES = (("explained", "Records in this project whose origin is known"), ("linked", "Actions that needed an approval and have one"),
-            ("chained", "Records covered by the tamper check"), ("silent", "Days with commits but no AI record"), ("missing", "Days without records since the first one"))
+            ("chained", "Records covered by the tamper check"), ("silent", "Days with commits but no AI record"), ("missing", "Days without records since the first one"),
+            ("security", "AI actions about security"), ("privacy", "AI actions about privacy"))
+COUNTS = ("silent", "missing", "security", "privacy")
 SHOWN_DAYS = 31
 
 
@@ -31,7 +33,7 @@ def measure(days: dict, silent: int, missing: int) -> dict:
     total = {k: sum(d.get(k, 0) for d in days.values()) for k in DAY_FIELDS}
     known = total["ai"] + total["started"] + total["program"]
     return {"explained": share(known, known + total["unexplained"]), "linked": share(total["approved"], total["needed"]),
-            "chained": share(total["chained"], total["chained"] + total["unchained"]), "silent": silent, "missing": missing}
+            "chained": share(total["chained"], total["chained"] + total["unchained"]), "silent": silent, "missing": missing, "security": total["security"], "privacy": total["privacy"]}
 
 
 def read(folder, project_name) -> tuple:
@@ -73,7 +75,7 @@ def previous(earlier, made) -> dict | None:
 def _text(key, value) -> str:
     if value is None:
         return "nothing to measure"
-    return str(value) if key in ("silent", "missing") else f"{value:g}%"
+    return str(value) if key in COUNTS else f"{value:g}%"
 
 
 def tables(earlier, measures, days, made) -> list:

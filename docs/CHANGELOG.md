@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **AI Evidence Report 0.5.0 and agent gate**: every request is labelled by operation (run, script, read, create, write, edit, delete, upload, download, install, settings and more) and by topic (security, privacy). The labels are in the gate's log and the answers log, the report counts them, and the trend follows security and privacy (`gate/kinds.toml`).
 - **AI Evidence Report 0.4.0 and agent gate**: a yes or no given in Claude Code can be recorded (`gate/answers.py`, an optional second hook) and is linked to the exact action. The gate's own lines now also hold the working folder, the call number, a hash of the action and which approval it needs.
 - **AI Evidence Report**, fixed: cleaning up a temporary folder no longer counts as an action that needs an approval, however the folder name was built, and a real delete in the same command is no longer skipped because of it.
 - **AI Evidence Report 0.3.0**: links approvals to single actions. `python -m ai_evidence.give` writes down what the owner said, with a number, the kinds of action covered and an end time; the number goes in the command (`# approval A-0007`). The report counts only the actions that need an approval (`needs.toml`) and says how many have a valid one, how strong it is, and why the others do not. `approvals.py`: numbered, limited rows that never grant anything to a program.
