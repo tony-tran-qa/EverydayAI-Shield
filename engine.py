@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 from logging.handlers import TimedRotatingFileHandler
 
+import config_layers
+
 # ─── Data Models ──────────────────────────────────────────────────────────────
 
 @dataclass
@@ -234,9 +236,9 @@ class ScanEngine:
 # ─── Config Loader ────────────────────────────────────────────────────────────
 
 def load_config(config_path: Path) -> dict:
-    with open(config_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    """config.json with this PC's config.local.json laid over it (see config_layers.py)."""
+    return config_layers.load(config_path)
 
 def save_config(config: dict, config_path: Path):
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
+    """Save & Apply: values owned by config.local.json go there, never into the tracked config.json."""
+    config_layers.save(config, config_path)

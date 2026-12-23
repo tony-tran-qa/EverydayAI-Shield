@@ -416,6 +416,23 @@ def run(config: dict) -> CheckResult:
 }
 ```
 
+### This PC's own settings: `config.local.json` (git-ignored)
+
+`config.json` is committed, so it holds only generic values. A setting that belongs to this PC only (for example the folder EverydayAI-Handler writes
+the AI Activity log to) goes in `config.local.json`, next to `config.json`. It is never committed (listed in `.gitignore`). Copy
+`config.local.example.json`, keep only the keys you want to change, and set them:
+
+```json
+{ "checks": { "ai_activity_chain": { "activity_dir": "C:\\path\\to\\ai-activity" },
+              "ai_sanity":         { "activity_dir": "C:\\path\\to\\ai-activity" } } }
+```
+
+* Loaded layer by layer by `config_layers.py` (used by `engine.load_config` / `save_config`, so the window, the service and `approve_mcp_baseline.py` all see the same merged settings). Dictionaries merge key by key; a number, text or list in the local file replaces the one in `config.json`; a key it does not mention keeps its `config.json` value.
+* **Save & Apply never writes a local-owned value into `config.json`.** If you change such a value in the window, the new value is written to `config.local.json`. Every other setting is saved to `config.json` as before.
+* A local file that cannot be read is ignored with a warning in the log and is left as it is (nothing personal was loaded, so nothing personal can reach `config.json`).
+* Both files are written by writing a temporary file and swapping it in, so a crash cannot leave half a config.
+* Adding another source later (a SQLite table, a managed policy file) is one more layer in `config_layers.py`; the callers do not change.
+
 ---
 
 ## Architecture
@@ -425,7 +442,9 @@ EverydayAI-Shield/
 ├── everydayai-shield.py              # GUI + system tray (main entry point)
 ├── everydayai-shield_service.py      # Windows service wrapper / headless runner
 ├── engine.py                # CheckResult model, CheckRegistry, ScanEngine, Logger
-├── config.json              # All configuration
+├── config_layers.py         # config.json + git-ignored config.local.json, merged on load, split on save
+├── config.json              # All generic configuration (committed)
+├── config.local.json        # This PC only (git-ignored; see config.local.example.json)
 ├── approve_mcp_baseline.py  # Explicitly writes the MCP baseline (never run by the scan)
 ├── approve_binary_baseline.py  # Explicitly writes the binary-signature baseline (never run by the scan)
 ├── requirements.txt

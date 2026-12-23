@@ -63,3 +63,6 @@ EverydayAI-Shield_Technical_Doc.docx
 
 # Local feature improvement plan (working notes, kept here but not pushed)
 docs/EverydayAI_Feature_Improvement_Plan_*.md
+
+# This PC's own settings laid over config.json (see config_layers.py) - never commit
+config.local.json

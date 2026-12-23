@@ -1,0 +1,14 @@
+{
+  "checks": {
+    "ai_activity_chain": {
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity"
+    },
+    "ai_sanity": {
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "allowlist_file": "%USERPROFILE%\\EverydayAI-Handler\\ai-sanity\\allowlist.txt"
+    },
+    "ai_binary_signatures": {
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity"
+    }
+  }
+}
