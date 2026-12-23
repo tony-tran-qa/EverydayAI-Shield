@@ -389,3 +389,37 @@ def test_approve_records_nothing_unsigned_and_nothing_when_windows_cannot_be_ask
 def test_the_baseline_folder_is_git_ignored():
     lines = [ln.strip() for ln in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()]
     assert "baseline/" in lines
+
+
+# ---- packaged (Store) apps and PATH independence --------------------------------------------------------------------------------------------
+
+STORE = "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.PythonManager_26.5_x64__abc\\python.exe"
+
+
+def test_an_unsigned_file_of_a_store_app_is_a_note_not_a_warning_and_is_not_compared_with_the_baseline():
+    v = bs.evaluate([res(STORE, "NotSigned", signer="")], base_of(res(NODE)))
+    assert v["fails"] == [] and [w for w in v["warns"] if "python.exe" in w] == []
+    assert any("packaged (Microsoft Store) app" in n for n in v["notes"])
+    assert bs.is_packaged(STORE) and bs.is_packaged(STORE.lower()) and not bs.is_packaged("C:\\Python314\\python.exe")
+
+
+def test_a_store_app_file_with_a_broken_signature_still_fails_and_an_unsigned_normal_program_still_warns():
+    assert bs.evaluate([res(STORE, "HashMismatch")], None)["fails"]
+    assert bs.evaluate([res(STORE, "NotTrusted")], None)["fails"]
+    assert any("not signed" in w for w in bs.evaluate([res("C:\\Python314\\python.exe", "NotSigned", signer="")], None)["warns"])
+
+
+def test_approved_programs_that_still_exist_are_always_verified_whatever_the_path_is():
+    baseline = base_of(res(NODE), res(GIT))
+    assert bs.baseline_programs(baseline, isfile=lambda p: "node" in p) == [bs._key(NODE)]
+    assert bs.baseline_programs(None) == [] and bs.baseline_programs({}) == []
+
+
+def test_gather_adds_the_baseline_programs_to_what_the_path_finds(tmp_path, monkeypatch):
+    config = {"binary_baseline_path": str(tmp_path / "b.json"), "checks": {"ai_binary_signatures": {"use_activity_log": False}}}
+    bs.write_baseline(config, bs.build_baseline([res(NODE), res(GIT)]))
+    monkeypatch.setattr(bs, "find_watched", lambda cfg: [STORE])                    # this process's PATH only finds the Store python
+    seen = {}
+    monkeypatch.setattr(bs, "verify", lambda cands, cfg, collector=None: seen.setdefault("c", cands) and [])
+    bs.gather(config, isfile=lambda p: True)
+    assert [ntpath.basename(p) for p, _o in seen["c"]]  == ["python.exe", "git.exe", "node.exe"] and {o for _p, o in seen["c"]} == {"watch"}

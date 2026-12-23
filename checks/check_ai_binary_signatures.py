@@ -5,7 +5,8 @@ do): the assistants' own executables and the interpreters and shells they use, p
 named in the AI Activity log. A trojanized node.exe or a replaced claude.exe is the supply-chain case this exists for.
 
 Watched programs: the names in `watch` (default claude, node, python, git, pwsh, powershell, wsl, cmd, ollama), found on PATH and in
-`extra_dirs`, plus up to `max_log_paths` existing .exe files that commands of an assistant (an actor other than "unknown") named in the
+`extra_dirs`, every program in the approved baseline that still exists (so the PATH of the process that runs the scan does not matter),
+plus up to `max_log_paths` existing .exe files that commands of an assistant (an actor other than "unknown") named in the
 newest day files of the AI Activity log. A name that is not installed is simply not checked.
 
 For each program, from Windows itself (Get-AuthenticodeSignature and Get-FileHash, one hidden PowerShell call for the files that changed):
@@ -17,6 +18,7 @@ FAIL - HashMismatch (the file was changed after it was signed), or, for the watc
 WARN - a watched program is not signed, could not be verified (UnknownError), the baseline has not been approved yet, a program in the
        baseline is gone or changed with a new version (re-approve after an intended update), or a program an assistant's command named
        is NotTrusted. Unsigned programs named only in the log (your own scripts and tools) are counted, not warned about.
+       Files inside a Microsoft Store app folder (WindowsApps) are not signed one by one: an unsigned one is a note, a broken one still FAILs.
 PASS - everything checked is validly signed and matches the baseline.
 SKIP - not Windows.  ERROR - Windows could not be asked.
 
@@ -124,6 +126,11 @@ def _key(path: str) -> str:
     return ntpath.normcase(ntpath.normpath(path))
 
 
+def is_packaged(path: str) -> bool:
+    """A file inside a Microsoft Store (MSIX) app folder. Those files are not Authenticode-signed one by one; the package carries the signature."""
+    return "\\windowsapps\\" in ntpath.normcase(path)
+
+
 def evaluate(results: list, baseline: dict | None) -> dict:
     """-> {'fails': [...], 'warns': [...], 'notes': [...], 'ok': n}. `results` = [{path, origin, status, signer, sha256, version, size}...];
     `baseline` = {normalised path: entry} for the watched programs, or None when none has been approved yet."""
@@ -135,6 +142,8 @@ def evaluate(results: list, baseline: dict | None) -> dict:
             fails.append(f"[!] {name}: the file was changed after it was signed (signature does not match) - {r['path']}")
         elif status == "NotTrusted":
             (fails if watch else warns).append(f"[{'!' if watch else '~'}] {name}: the signature does not chain to a trusted publisher - {r['path']}")
+        elif status == "NotSigned" and is_packaged(r["path"]):
+            notes.append(f"{name} is a file of a packaged (Microsoft Store) app: not signed one by one, Windows protects it through the package - {r['path']}")
         elif status == "NotSigned":
             if watch:
                 warns.append(f"[~] {name}: not signed - {r['path']}")
@@ -154,8 +163,8 @@ def evaluate(results: list, baseline: dict | None) -> dict:
         return {"fails": fails, "warns": warns, "notes": notes, "ok": ok}
     present = {_key(r["path"]) for r in results}
     for r in watched:
-        if r.get("status") in ("Error", ""):
-            continue                                              # could not be read this time: already listed above
+        if r.get("status") in ("Error", "") or (r.get("status") == "NotSigned" and is_packaged(r["path"])):
+            continue                                              # could not be read this time (listed above), or a packaged app's file (noted above)
         name, was = ntpath.basename(r["path"]), baseline.get(_key(r["path"]))
         if was is None:
             warns.append(f"[~] {name}: not in the approved baseline (a new program) - {r['path']}")
@@ -323,10 +332,17 @@ def write_baseline(config: dict, baseline: dict) -> Path:
     return path
 
 
-def gather(config: dict, collector=None) -> tuple:
+def baseline_programs(baseline: dict | None, isfile=os.path.isfile) -> list:
+    """Programs from the approved baseline that still exist. They are always verified, so which folders happen to be on the PATH of the
+    process that runs the scan (the window, the service, a shell) cannot make an approved program look removed."""
+    return [path for path in (baseline or {}) if isfile(path)]
+
+
+def gather(config: dict, collector=None, isfile=os.path.isfile) -> tuple:
     """-> (cfg, results or None, candidates)."""
     cfg = {**DEFAULTS, **config.get("checks", {}).get(CHECK_ID, {})}
-    cands = candidates(find_watched(cfg), find_in_log(cfg), cfg["max_programs"])
+    baseline, _problem = read_baseline(config)
+    cands = candidates(find_watched(cfg) + baseline_programs(baseline, isfile), find_in_log(cfg), cfg["max_programs"])
     return cfg, verify(cands, cfg, collector), cands
 
 
