@@ -169,7 +169,12 @@
       "store_max_mb": 5,
       "store_backups": 5,
       "bad_hashes_file": "",
-      "allow_hashes_file": ""
+      "allow_hashes_file": "",
+      "on_demand_scan": "auto",
+      "on_demand_max_scans": 5,
+      "on_demand_timeout_seconds": 60,
+      "on_demand_total_seconds": 150,
+      "on_demand_max_file_mb": 256
     },
     "ai_binary_signatures": {
       "enabled": true,

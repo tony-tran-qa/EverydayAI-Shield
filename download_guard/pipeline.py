@@ -43,6 +43,13 @@ class Pipeline:
                     enricher.enrich(event)
                 except Exception as exc:
                     event.facts.setdefault("errors", []).append(f"{name}: {type(exc).__name__}")
+        for detector in self.detectors:
+            begin = getattr(detector, "begin", None)          # optional hook: an engine resets its per-poll budget here
+            if begin is not None:
+                try:
+                    begin(events)
+                except Exception:
+                    pass
         verdicts = []
         for event in events:
             verdict = Verdict(event, errors=list(event.facts.get("errors", [])))

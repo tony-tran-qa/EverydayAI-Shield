@@ -26,7 +26,8 @@ FolderSource -> [MotwReader, TypeSniffer, HashEnricher, SignatureEnricher] -> [T
 | `policy.py` + `policy.toml` | Extension classes and every rule's severity and wording, as data | edit the TOML, or override from config (below) |
 | `sources.py` | `FolderSource` (polling, bounded, remembers what it saw) | add a source with `poll() -> list[FileEvent]`, for example one reading Sysmon event 15 |
 | `enrich.py` | The four enrichers | add a class with `begin(events)` and `enrich(event)` |
-| `detectors.py` | `TypeTriage` (rules T01-T10, S01-S03), `LocalHashList` (D01, D02) | add a class with `inspect(event) -> list[Finding]`; an optional engine (Defender on-demand scan, ClamAV, YARA) is just another detector |
+| `detectors.py` | `TypeTriage` (rules T01-T10, S01-S03), `LocalHashList` (D01, D02) | add a class with `inspect(event) -> list[Finding]`; an optional engine (eShield On-Demand scan, ClamAV, YARA) is just another detector |
+| `engines.py` | `EShieldOnDemand` (rules E01, E02): scans a new web-marked program, archive or script with the Microsoft Defender command-line scanner, detection only | another engine (ClamAV, YARA) is one more class with `begin(events)` and `inspect(event)` |
 | `responders.py` | `AlertOnly` (changes nothing) | a quarantine responder is a later, opt-in step: it would change files |
 | `store.py` | `JsonlStore` (size-rotated JSON lines) | a `SqliteStore` needs only `append`, `recent`, `keys` |
 | `pipeline.py` | Wires the parts; failures in one part never stop a scan | nothing to change |
@@ -36,6 +37,16 @@ FolderSource -> [MotwReader, TypeSniffer, HashEnricher, SignatureEnricher] -> [T
 T01 program from the web, T02 file is not what its name says, T03 double extension, T04 hidden text-direction character, T05 script, T06 shortcut,
 T07 disk image, T08 macro document, T09 risky type without a web mark, T10 download from a bare IP address, S01 unsigned program from the web,
 S02 broken or untrusted signature, S03 signed program (info), D01 your known-bad hash, D02 your allow list (silences the file).
+E01 the eShield On-Demand scan found a threat (HIGH), E02 it could not scan the file (LOW).
+
+## eShield On-Demand
+
+A scan of each new web-marked program, archive or script, run once per file with `MpCmdRun.exe -Scan -ScanType 3 -File <path> -DisableRemediation`
+(the Microsoft Defender command-line scanner; detection only, nothing is removed, quarantined or sent anywhere by eShield). `on_demand_scan`:
+`auto` (default) runs only while Defender is the active antivirus, `always` also runs it in passive mode (for testing; Microsoft's pages disagree on
+whether passive mode scans on demand, so this is not verified on a PC with another antivirus active), `off` never. Bounded per poll by
+`on_demand_max_scans` (5), `on_demand_timeout_seconds` (60 per file), `on_demand_total_seconds` (150) and `on_demand_max_file_mb` (256). The tray menu has a
+tick item "eShield On-Demand": on = the download guard is enabled and `on_demand_scan` is not `off`; unticking sets only `on_demand_scan` to `off`.
 Extension lists follow the types Outlook blocks by default plus the disk-image and shortcut types used to get around the web mark.
 
 Override from `config.local.json` (`checks -> download_guard -> policy`):

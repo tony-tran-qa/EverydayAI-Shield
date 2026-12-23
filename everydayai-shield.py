@@ -30,6 +30,8 @@ from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEn
 from history import History, summary
 import ack_all
 import version
+import restart
+import on_demand_setting
 from gui_widgets import RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
@@ -172,14 +174,32 @@ class TrayIcon:
         if not TRAY_AVAILABLE:
             return
         img = create_tray_image("gray")
-        menu = pystray.Menu(
-            pystray.MenuItem("Open Dashboard", self._open, default=True),
-            pystray.MenuItem("Run Scan Now", self._scan_now),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit EverydayAI-Shield", self._quit),
-        )
+        menu = pystray.Menu(*[
+            pystray.Menu.SEPARATOR if label is None else
+            pystray.MenuItem(label, action, default=(label == "Open Dashboard"), **({"checked": checked} if checked else {}))
+            for label, action, checked in self.menu_spec()])
         self.icon = pystray.Icon("EverydayAI-Shield", img, "EverydayAI-Shield — Initializing", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
+
+    def menu_spec(self):
+        """The right-click menu as (label, action, checked) rows; a label of None is a separator, `checked` is None for a plain item."""
+        return [
+            ("Open Dashboard", self._open, None),
+            ("Run Scan Now", self._scan_now, None),
+            (None, None, None),
+            ("eShield On-Demand", self._toggle_on_demand, lambda item: self.app.on_demand_enabled()),
+            (None, None, None),
+            ("Restart EverydayAI-Shield", self._restart, None),
+            ("Quit EverydayAI-Shield", self._quit, None),
+        ]
+
+    def refresh_menu(self):
+        """Redraw the menu so the tick of a checked item follows the setting."""
+        if self.icon:
+            try:
+                self.icon.update_menu()
+            except Exception:
+                pass
 
     def update(self, status: str, unreviewed: int = 0):
         if not TRAY_AVAILABLE or not self.icon:
@@ -195,6 +215,12 @@ class TrayIcon:
 
     def _scan_now(self):
         self.app.run_scan_now()
+
+    def _toggle_on_demand(self):
+        self.app.toggle_on_demand()
+
+    def _restart(self):
+        self.app.restart_app()
 
     def _quit(self):
         self.app.quit_app()
@@ -802,6 +828,42 @@ def run(config: dict) -> CheckResult:
             self.root.withdraw()
         else:
             self.quit_app()
+
+    def on_demand_enabled(self) -> bool:
+        """The tray tick for eShield On-Demand: the download guard is on and its on-demand scan is not off."""
+        return on_demand_setting.is_on(self.config)
+
+    def toggle_on_demand(self):
+        """Tray item: switch the eShield On-Demand scan on or off, save config.json and log every changed setting."""
+        turn_on = not self.on_demand_enabled()
+        changes = on_demand_setting.set_on(self.config, turn_on)
+        for name, (old, new) in changes.items():
+            self.logger.info(f"setting: {name}: {old} -> {new}")
+        try:
+            save_config(self.config, CONFIG_PATH)
+        except OSError as exc:
+            self.logger.error(f"eShield On-Demand: could not save config.json ({type(exc).__name__}); the change lasts until restart")
+        self.logger.info(f"eShield On-Demand switched {'on' if turn_on else 'off'} from the tray")
+        var = getattr(self, "_check_vars", {}).get(on_demand_setting.CHECK_ID)
+        if var is not None:                                  # keep the Configure tab's Enabled box in step
+            var.set(bool(self.config["checks"][on_demand_setting.CHECK_ID].get("enabled", False)))
+        self.tray.refresh_menu()
+
+    def restart_app(self):
+        """Tray item: start a helper that waits for this copy to end and launches a new one, then quit. Stays running if the helper cannot start."""
+        if getattr(self, "_restarting", False):
+            return
+        if getattr(sys, "frozen", False):
+            self.logger.warning("Restart from the tray is not available in a packaged build yet; use Quit and start it again")
+            return
+        self._restarting = True
+        command = restart.app_command(sys.executable, str(Path(__file__).resolve()), sys.argv[1:])
+        if not restart.spawn_restart(os.getpid(), command, str(LOG_DIR / "restart.log"), str(BASE_DIR)):
+            self._restarting = False
+            self.logger.error("Restart: the helper could not be started; EverydayAI-Shield keeps running")
+            return
+        self.logger.info("Restart requested from the tray: the helper starts a new copy after this one has ended")
+        self.quit_app()
 
     def quit_app(self):
         self.engine.stop()

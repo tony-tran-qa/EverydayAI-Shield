@@ -23,6 +23,9 @@ Settings (config.json -> checks -> download_guard): enabled, severity (default H
 depth (1), max_files (200 per scan), max_age_days (14), settle_seconds (10), max_hash_mb_per_scan (256), max_hash_file_mb (128),
 check_signatures (true), signature_batch (20), signature_timeout_seconds (60), alert_hours (48), store_path (logs/download_guard.jsonl),
 store_max_mb (5), store_backups (5), bad_hashes_file, allow_hashes_file, policy.
+eShield On-Demand (a scan of each new web-marked program, archive or script with the Microsoft Defender command-line scanner, detection only, nothing
+removed): on_demand_scan ("auto" = only while Defender is the active antivirus, "always" = also in passive mode, "off"), on_demand_max_scans (5 per poll),
+on_demand_timeout_seconds (60 per file), on_demand_total_seconds (150 per poll), on_demand_max_file_mb (256). The tray menu has a tick item for it.
 
 Growth: the store holds only flagged files, about 0.5 KB each, rotated at store_max_mb with store_backups old files (about 30 MB at most).
 Work per scan is bounded by max_files, max_hash_mb_per_scan and signature_batch, and a file is looked at once unless it changes.
@@ -46,6 +49,7 @@ IS_WINDOWS = os.name == "nt"                       # a module flag, so tests can
 DEFAULTS = {
     "folders": [], "depth": 1, "max_files": 200, "max_age_days": 14, "settle_seconds": 10, "max_hash_mb_per_scan": 256, "max_hash_file_mb": 128,
     "check_signatures": True, "signature_batch": 20, "signature_timeout_seconds": 60, "alert_hours": 48,
+    "on_demand_scan": "auto", "on_demand_max_scans": 5, "on_demand_timeout_seconds": 60, "on_demand_total_seconds": 150, "on_demand_max_file_mb": 256,
     "store_path": "logs/download_guard.jsonl", "store_max_mb": 5, "store_backups": 5, "bad_hashes_file": "", "allow_hashes_file": "", "policy": {},
 }
 REMEDIATION = ("Do not open the flagged file. If you did not expect it, delete it and check the site it came from; if you did, scan it with your "
@@ -77,7 +81,13 @@ def build(cfg: dict, env=None, verifier=None, base=BASE_DIR):
         verify = verifier or dg.powershell_verifier(float(cfg["signature_timeout_seconds"]), run=run_hidden)
         enrichers.append(dg.SignatureEnricher(policy, verify, int(cfg["signature_batch"])))
     store = dg.JsonlStore(resolve(cfg["store_path"], base), int(float(cfg["store_max_mb"]) * (1 << 20)), int(cfg["store_backups"]))
-    pipeline = dg.Pipeline(source, enrichers, [dg.TypeTriage(policy), dg.LocalHashList(policy, bad, allow)], dg.AlertOnly(), store, clock=_now)
+    detectors = [dg.TypeTriage(policy), dg.LocalHashList(policy, bad, allow)]
+    if cfg["on_demand_scan"] in ("auto", "always"):
+        detectors.append(dg.EShieldOnDemand(
+            policy, dg.subprocess_runner(run_hidden), lambda: dg.locate_mpcmdrun(env), dg.powershell_mode_probe(run_hidden), mode=cfg["on_demand_scan"],
+            max_scans=int(cfg["on_demand_max_scans"]), timeout=float(cfg["on_demand_timeout_seconds"]), total_seconds=float(cfg["on_demand_total_seconds"]),
+            max_file_bytes=int(cfg["on_demand_max_file_mb"]) << 20, allow=allow))
+    pipeline = dg.Pipeline(source, enrichers, detectors, dg.AlertOnly(), store, clock=_now)
     return pipeline, store, policy, problems, folders
 
 

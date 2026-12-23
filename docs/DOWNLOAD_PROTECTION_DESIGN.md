@@ -1,6 +1,6 @@
 # Download and email-attachment protection: feasibility and design
 
-Status: 2026-12-23. Phase 1 (`check_download_gates`) is built and on. Phase 2 (`download_guard` package and `check_download_guard`, alert only) is built and off by default. Phases 3 to 5 are design only.
+Status: 2026-12-23. Phase 1 (`check_download_gates`) is built and on. Phase 2 (`download_guard` package and `check_download_guard`, alert only) is built and off by default. Phase 4a (eShield On-Demand: the Defender command-line scanner as an optional engine, detection only) is built, runs only while Defender is the active antivirus, and is switched from the tray; whether Defender scans on demand while another antivirus is primary is still unverified. Phases 3, 4b (ClamAV, YARA) and 5 are design only.
 
 Context (2026-12-23): the third-party antivirus on this PC expires soon, so Microsoft Defender becomes the active engine. Shield and the guard supplement Defender: `download_gates` then enforces the Defender gates (cloud protection, block at first sight, scan downloads), and the Phase 4 Defender on-demand detector moves up in priority because it needs no new program.
 

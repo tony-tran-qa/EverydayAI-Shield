@@ -16,7 +16,7 @@ archive      = ["zip", "rar", "7z", "gz", "tgz", "cab", "arj", "lzh", "xz", "bz2
 decoys  = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "zip"]
 partial = ["crdownload", "part", "tmp", "download", "partial", "opdownload"]
 
-# T: what the file is and where it came from.  S: its signature.  D: your own lists.
+# T: what the file is and where it came from.  S: its signature.  D: your own lists.  E: an optional scan engine's answer.
 [rules.T01]
 severity = "MEDIUM"
 title = "Program downloaded from the web"
@@ -77,3 +77,11 @@ detail = ""
 severity = "INFO"
 title = "File is on your allow list"
 detail = ""
+[rules.E01]
+severity = "HIGH"
+title = "eShield On-Demand scan reports a threat in this file"
+detail = "Found by an on-demand scan; nothing was removed or moved. Delete or quarantine it from Windows Security."
+[rules.E02]
+severity = "LOW"
+title = "eShield On-Demand could not scan this file"
+detail = "The scan failed, timed out or gave an answer that could not be read. This does not mean the file is bad."

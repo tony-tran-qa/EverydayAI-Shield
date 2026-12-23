@@ -81,7 +81,12 @@ def test_build_uses_settings_for_folders_store_and_signature_checking(tmp_path):
     assert folders == [str(tmp_path / "dl")] and problems == [] and store.path == tmp_path / "out" / "dg.jsonl"
     assert store.max_bytes == 1 << 20 and store.backups == 2
     assert [type(e).__name__ for e in pipeline.enrichers] == ["MotwReader", "TypeSniffer", "HashEnricher", "SignatureEnricher"]
-    assert [type(d).__name__ for d in pipeline.detectors] == ["TypeTriage", "LocalHashList"]
+    assert [type(d).__name__ for d in pipeline.detectors] == ["TypeTriage", "LocalHashList", "EShieldOnDemand"]
+    off = cdg.build(cfg(on_demand_scan="off"), verifier=verifier, base=tmp_path)[0]
+    assert [type(d).__name__ for d in off.detectors] == ["TypeTriage", "LocalHashList"]
+    always = cdg.build(cfg(on_demand_scan="always", on_demand_max_scans=2, on_demand_timeout_seconds=9, on_demand_total_seconds=30, on_demand_max_file_mb=1),
+                       verifier=verifier, base=tmp_path)[0].detectors[2]
+    assert (always.mode, always.max_scans, always.timeout, always.total, always.max_bytes) == ("always", 2, 9.0, 30.0, 1 << 20)
     p2 = cdg.build(cfg(check_signatures=False), base=tmp_path)[0]
     assert "SignatureEnricher" not in [type(e).__name__ for e in p2.enrichers]
 

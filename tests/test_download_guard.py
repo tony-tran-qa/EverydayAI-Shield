@@ -71,7 +71,7 @@ def test_record_has_no_file_contents_no_query_and_a_version():
 # ---- policy ----------------------------------------------------------------------------------------------------------------
 
 def test_shipped_policy_loads_clean_and_classifies_extensions():
-    assert POLICY.problems == [] and len(POLICY.rules) == 15
+    assert POLICY.problems == [] and len(POLICY.rules) == 17
     assert POLICY.class_of("EXE") == "executable" and POLICY.class_of(".ps1") == "script" and POLICY.class_of("iso") == "diskimage"
     assert POLICY.class_of("txt") is None and POLICY.class_of("") is None
     assert "crdownload" in POLICY.partial and "pdf" in POLICY.decoys
@@ -613,3 +613,237 @@ def test_signature_check_sees_the_facts_of_the_earlier_enrichers(tmp_path):
     assert asked == [str(exe)]
     assert "S01" in {f.rule_id for f in out["setup.exe"].effective}
     assert out["notes.txt"].severity == "INFO"
+
+
+# ---------------------------------------------------------------- engines: eShield On-Demand (the Microsoft Defender scanner as engine)
+from download_guard import engines as eng      # noqa: E402
+
+CLEAN_TEXT = "Scan starting...\nScan finished.\nScanning C:\\x\\a.exe found no threats.\n"
+THREAT_TEXT = "Scan starting...\nScan finished.\nScanning C:\\x\\a.exe found 1 threats.\nThreat                  : Virus:DOS/EICAR_Test_File\nResources: 1 total\n"
+
+
+@pytest.mark.parametrize("code,text,expected", [
+    (0, CLEAN_TEXT, ("clean", "")),
+    (0, "", ("clean", "")),                                              # another language: the exit code alone says clean
+    (0, "Der Scan ist beendet.", ("clean", "")),
+    (2, THREAT_TEXT, ("threat", "Virus:DOS/EICAR_Test_File")),
+    (2, "Scanning C:\\x\\a.exe found 1 threats.", ("threat", "")),
+    (0, THREAT_TEXT, ("threat", "Virus:DOS/EICAR_Test_File")),            # a threat in the text wins over a clean exit code
+    (2, "", ("unknown", "")),                                             # exit 2 alone is a threat or an error
+    (2, "scan error 0x8050111c", ("unknown", "")),
+    (None, "", ("unknown", "")),
+    (1, "", ("unknown", "")),
+    (0, CLEAN_TEXT + "found 1 threats", ("unknown", "")),                  # contradicting text is not trusted
+])
+def test_parse_scan_output(code, text, expected):
+    assert eng.parse_scan_output(code, text) == expected
+
+
+def test_parse_scan_output_threat_name_is_cut_to_80_characters_and_text_none_is_safe():
+    assert len(eng.parse_scan_output(2, "found 1 threats\nThreat : " + "A" * 200)[1]) == 80
+    assert eng.parse_scan_output(0, None) == ("clean", "")
+
+
+def test_scan_command_is_a_list_with_detection_only_and_the_path_as_one_argument():
+    argv = eng.scan_command("C:\\MpCmdRun.exe", "C:\\dl\\-Scan evil & calc.exe")
+    assert argv == ["C:\\MpCmdRun.exe", "-Scan", "-ScanType", "3", "-File", "C:\\dl\\-Scan evil & calc.exe", "-DisableRemediation"]
+
+
+def test_locate_prefers_the_newest_platform_folder_then_program_files():
+    env = {"ProgramData": "/pd", "ProgramFiles": "/pf"}
+    exists = lambda p: True                                                                   # noqa: E731
+    listing = lambda d: ["4.18.2009.7-0", "4.18.26110.3-0", "4.18.999.0-0", "4.18.2111.1-0"]                  # noqa: E731
+    assert eng.locate_mpcmdrun(env, listing, exists).replace("\\", "/") == "/pd/Microsoft/Windows Defender/Platform/4.18.26110.3-0/MpCmdRun.exe"
+    only_pf = lambda p: p.replace("\\", "/").startswith("/pf")                                # noqa: E731
+    assert eng.locate_mpcmdrun(env, listing, only_pf).replace("\\", "/") == "/pf/Windows Defender/MpCmdRun.exe"
+    assert eng.locate_mpcmdrun(env, listing, lambda p: False) is None
+    def boom(d): raise OSError("no folder")                                                    # noqa: E704
+    assert eng.locate_mpcmdrun({"ProgramFiles": "/pf"}, boom, only_pf).replace("\\", "/") == "/pf/Windows Defender/MpCmdRun.exe"
+    assert eng.locate_mpcmdrun({}, boom, lambda p: True) is None
+
+
+class FakeRun:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, argv, timeout):
+        self.calls.append((argv, timeout))
+        return self.answers.pop(0) if self.answers else (0, CLEAN_TEXT)
+
+
+def web_event(name="setup.exe", key_size=10, **facts):
+    base = {"has_mark": True, "zone_id": 3, "ext": name.rsplit(".", 1)[-1], "true_type": ""}
+    base.update(facts)
+    return dg.FileEvent("C:\\dl\\" + name, key_size, 1, base)
+
+
+def engine(run, mode_value="Normal", mode="auto", exe="C:\\MpCmdRun.exe", clock=None, **kw):
+    probes = []
+    e = eng.EShieldOnDemand(POLICY, run, lambda: exe, lambda: probes.append(1) or mode_value, mode=mode, clock=clock or (lambda: 0.0), **kw)
+    e.probes = probes
+    return e
+
+
+def scan(e, events):
+    e.begin(events)
+    return [e.inspect(ev) for ev in events]
+
+
+def test_on_demand_clean_file_gives_no_finding_and_threat_gives_e01_high():
+    run = FakeRun([(0, CLEAN_TEXT), (2, THREAT_TEXT)])
+    e = engine(run)
+    out = scan(e, [web_event("a.exe"), web_event("b.exe")])
+    assert out[0] == []
+    assert [f.rule_id for f in out[1]] == ["E01"] and out[1][0].severity == "HIGH" and "EICAR_Test_File" in out[1][0].detail
+    assert run.calls[0][0][-1] == "-DisableRemediation" and run.calls[0][0][5] == "C:\\dl\\a.exe" and run.calls[0][1] == 60.0
+
+
+def test_on_demand_unreadable_answer_gives_e02_low_and_never_raises():
+    e = engine(FakeRun([(2, ""), (None, ""), (None, CLEAN_TEXT)]))          # a run that did not finish gives no verdict, whatever text it left
+    out = scan(e, [web_event("a.exe"), web_event("b.exe"), web_event("c.exe")])
+    assert [[f.rule_id for f in x] for x in out] == [["E02"], ["E02"], ["E02"]] and out[0][0].severity == "LOW"
+
+    def explode(argv, timeout):
+        raise RuntimeError("boom")
+    assert scan(engine(explode), [web_event("a.exe")]) == [[]]
+
+
+@pytest.mark.parametrize("mode_value,mode,runs", [
+    ("Normal", "auto", 1), ("Passive", "auto", 0), ("SxS Passive Mode", "auto", 0), ("", "auto", 0), ("EDR Block Mode", "auto", 0),
+    ("SxS Passive Mode", "always", 1), ("Normal", "off", 0), ("Normal", "nonsense", 0),
+])
+def test_on_demand_runs_only_in_the_allowed_mode(mode_value, mode, runs):
+    run = FakeRun([])
+    scan(engine(run, mode_value=mode_value, mode=mode), [web_event("a.exe")])
+    assert len(run.calls) == runs
+
+
+def test_on_demand_always_mode_does_not_query_the_mode_and_off_does_nothing():
+    e = engine(FakeRun([]), mode="always")
+    scan(e, [web_event("a.exe")])
+    assert e.probes == []
+    e2 = engine(FakeRun([]), mode="off")
+    scan(e2, [web_event("a.exe")])
+    assert e2.probes == []
+
+
+def test_on_demand_mode_is_asked_once_per_poll_and_only_when_a_file_is_worth_scanning():
+    e = engine(FakeRun([]))
+    scan(e, [web_event("a.exe"), web_event("b.exe")])
+    assert len(e.probes) == 1
+    e2 = engine(FakeRun([]))
+    scan(e2, [web_event("notes.txt", ext="txt")])
+    assert e2.probes == []
+
+
+def test_on_demand_skips_files_it_should_not_scan():
+    run = FakeRun([])
+    e = engine(run, max_file_bytes=100, allow={"c" * 64: "ok"})
+    events = [web_event("notes.txt", ext="txt"),                                   # not a risky class
+              dg.FileEvent("C:\\dl\\local.exe", 10, 1, {"has_mark": False, "ext": "exe"}),    # no web mark
+              web_event("big.exe", key_size=101),                                     # over the size limit
+              web_event("known.exe", sha256="c" * 64),                                # on the allow list
+              web_event("disguised.pdf", ext="pdf", true_type="executable")]          # the real type is a program
+    out = scan(e, events)
+    assert [len(c) for c in out] == [0, 0, 0, 0, 0] and len(run.calls) == 1
+    assert run.calls[0][0][5].endswith("disguised.pdf")
+
+
+def test_on_demand_budget_per_poll_resets_each_poll_and_a_file_is_scanned_once():
+    run = FakeRun([])
+    e = engine(run, max_scans=2)
+    events = [web_event(f"f{i}.exe") for i in range(4)]
+    scan(e, events)
+    assert len(run.calls) == 2
+    scan(e, events)                                                       # next poll: the two scanned are remembered, two more scan
+    assert len(run.calls) == 4
+    scan(e, events)
+    assert len(run.calls) == 4
+
+
+def test_on_demand_remembered_threat_is_reported_again_without_a_second_scan():
+    run = FakeRun([(2, THREAT_TEXT)])
+    e = engine(run)
+    ev = web_event("a.exe")
+    assert [f.rule_id for f in scan(e, [ev])[0]] == ["E01"]
+    assert [f.rule_id for f in scan(e, [ev])[0]] == ["E01"] and len(run.calls) == 1
+
+
+def test_on_demand_stops_when_the_time_for_one_poll_is_used_up():
+    now = [0.0]
+
+    def clock():
+        return now[0]
+
+    def slow(argv, timeout):
+        now[0] += 100
+        return 0, CLEAN_TEXT
+    e = engine(slow, clock=clock, total_seconds=150, max_scans=10)
+    events = [web_event(f"f{i}.exe") for i in range(5)]
+    e.begin(events)
+    for ev in events:
+        e.inspect(ev)
+    assert now[0] == 200            # two scans ran (100 s each); the third found the 150 s limit used up
+
+
+def test_on_demand_not_installed_or_probe_failing_means_no_scan_and_no_error():
+    run = FakeRun([])
+    assert scan(engine(run, exe=None), [web_event("a.exe")]) == [[]] and run.calls == []
+
+    def bad_probe():
+        raise OSError("x")
+    e = eng.EShieldOnDemand(POLICY, run, lambda: "C:\\MpCmdRun.exe", bad_probe)
+    assert scan(e, [web_event("a.exe")]) == [[]] and run.calls == []
+
+
+def test_on_demand_memory_is_bounded():
+    e = engine(FakeRun([]), max_remembered=3, max_scans=100)
+    events = [web_event(f"f{i}.exe") for i in range(6)]
+    scan(e, events)
+    assert len(e._done) == 3
+
+
+def test_subprocess_runner_and_mode_probe_wrap_failures():
+    class Done:
+        def __init__(self, code, out, err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+    assert eng.subprocess_runner(lambda *a, **k: Done(2, "out", "err"))(["x"], 5) == (2, "outerr")
+    assert eng.subprocess_runner(lambda *a, **k: (_ for _ in ()).throw(OSError()))(["x"], 5) == (None, "")
+    assert eng.powershell_mode_probe(lambda *a, **k: Done(0, "Normal\r\n"))() == "Normal"
+    assert eng.powershell_mode_probe(lambda *a, **k: Done(1, "Normal"))() == ""
+    assert eng.powershell_mode_probe(lambda *a, **k: Done(0, "  \n"))() == ""
+    assert eng.powershell_mode_probe(lambda *a, **k: (_ for _ in ()).throw(OSError()))() == ""
+    seen = []
+    eng.powershell_mode_probe(lambda argv, **k: seen.append((argv, k)) or Done(0, "Normal"), timeout=7)()
+    assert seen[0][0][-1] == eng.MODE_COMMAND == "(Get-MpComputerStatus).AMRunningMode" and seen[0][1]["timeout"] == 7
+
+
+def test_pipeline_calls_begin_on_detectors_and_survives_a_failing_one(tmp_path):
+    calls = []
+
+    class Eng:
+        def begin(self, events):
+            calls.append(len(events))
+
+        def inspect(self, event):
+            return []
+
+    class BadBegin(Eng):
+        def begin(self, events):
+            raise RuntimeError("x")
+
+    class NoBegin:
+        def inspect(self, event):
+            return []
+    pipe = dg.Pipeline(ListSource([web_event("a.exe")]), [], [BadBegin(), Eng(), NoBegin()], dg.AlertOnly(), st.JsonlStore(tmp_path / "x.jsonl"))
+    assert len(pipe.run_once()) == 1 and calls == [1]
+
+
+def test_on_demand_threat_flows_through_the_pipeline_as_a_high_verdict(tmp_path):
+    ev = web_event("setup.exe")
+    ev.facts["signature"], ev.facts["signer"] = "Valid", "CN=Someone"
+    store = st.JsonlStore(tmp_path / "x.jsonl")
+    pipe = dg.Pipeline(ListSource([ev]), [], [dg.TypeTriage(POLICY), engine(FakeRun([(2, THREAT_TEXT)]))], dg.AlertOnly(), store)
+    verdict = pipe.run_once()[0]
+    assert verdict.severity == "HIGH" and "E01" in {f.rule_id for f in verdict.effective}
+    assert "E01" in json.dumps(store.recent(1)[0])

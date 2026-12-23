@@ -3,7 +3,8 @@
   TypeTriage     the rules in policy.toml (T01-T10, S01-S03): what the file is, whether it is what it says, where it came from, its signature
   LocalHashList  your own lists: known-bad SHA-256 values (D01) and an allow list (D02) that silences a file
 
-Optional engines (Defender on-demand, ClamAV, YARA) are further Detectors that load only when installed; see docs/DOWNLOAD_PROTECTION_DESIGN.md.
+Optional engines (eShield On-Demand now, ClamAV and YARA later) are further Detectors in engines.py; see docs/DOWNLOAD_PROTECTION_DESIGN.md.
+A Detector may also have `begin(events)`, called once per poll before `inspect`, for a per-poll budget (the pipeline ignores a missing one).
 """
 from __future__ import annotations
 
