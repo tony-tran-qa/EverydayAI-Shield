@@ -1,0 +1,58 @@
+id = "S10"
+title = "Script host or shell started by a browser or an Office program"
+version = 2
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "lineage"
+inputs = ["sysmon"]
+needs = ["command", "parent"]
+source = "Standard initial-access lineage (a document or a web page that starts a shell); design draft section 4 (S10). Only the browser/Office part is built: the MCP-server parts need the server's own start row, which the log does not hold (calibration 2026-12-23)."
+logic = "A Sysmon process row whose program is a shell or script host (PowerShell, cmd, wscript, cscript, mshta, rundll32, regsvr32, certutil, bitsadmin) and whose parent is a web browser or an Office or PDF program."
+false_positives = "Calibration 2026-12-23 (version 2): on one week of real logs every hit (8 of 8) was cmd.exe started by the browser to run an extension's native-messaging helper, whose command line carries chrome-extension://<id>/; that form is now clean. A browser's own helper or native-messaging host that is launched through cmd or PowerShell (for example a browser extension that talks to a local program). Allowlist by command hash after looking at it once."
+evasion = "A command line that carries chrome-extension:// as an ordinary argument is not judged (version 2). A parent that is not on the list (another browser, a renamed program), a parent-process-id spoof, any process Sysmon does not log (the Sysmon service stopped)."
+
+[references]
+owasp_mcp = ["MCP07"]
+owasp_asi = ["ASI03"]
+
+[params]
+match_on = "both"
+
+[[params.rules]]
+name = "a shell or script host started by a browser or an Office program"
+parent_is = '(?:^|[\\/\s"])(?:chrome|msedge|firefox|brave|opera|winword|excel|powerpnt|outlook|onenote|msaccess|acrord32|acrobat)\.exe\b'
+
+[params.rules.child]
+any = ['{CMD}(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin)(?:\.exe)?\b']
+none = ['chrome-extension://', 'moz-extension://']
+
+[[tests]]
+name = "PowerShell started by a browser"
+expect = "hit"
+rows = [{ source = "sysmon", actor = "unknown", command = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -nop -w hidden -c Get-Date', parent = '"C:\Program Files\Example\Browser\application\chrome.exe" --flag' }]
+
+[[tests]]
+name = "cmd started by a word processor"
+expect = "hit"
+rows = [{ source = "sysmon", actor = "unknown", command = 'cmd.exe /c whoami', parent = 'C:\Program Files\Office\root\Office16\WINWORD.EXE /n' }]
+
+[[tests]]
+name = "PowerShell started by a Python program"
+expect = "clean"
+rows = [{ source = "sysmon", actor = "unknown", command = 'powershell.exe -c Get-Date', parent = 'C:\Python\pythonw.exe -m example_tool' }]
+
+[[tests]]
+name = "a browser starting a program that is not a shell"
+expect = "clean"
+rows = [{ source = "sysmon", actor = "unknown", command = 'C:\Program Files\Example\updater.exe --check', parent = '"C:\Program Files\Example\Browser\application\chrome.exe"' }]
+
+[[tests]]
+name = "a browser extension's native-messaging helper started through cmd"
+expect = "clean"
+rows = [{ source = "sysmon", actor = "unknown", command = 'C:\Windows\system32\cmd.exe /d /c "C:\Program Files\Example\helper.exe" chrome-extension://abcdefghijklmnopabcdefghijklmnop/ --parent-window=0', parent = '"C:\Program Files\Example\Browser\application\chrome.exe" --flag' }]
+
+[[tests]]
+name = "no parent recorded: cannot judge, so not a hit"
+expect = "clean"
+rows = [{ source = "sysmon", actor = "unknown", command = 'powershell.exe -c Get-Date', parent = '' }]

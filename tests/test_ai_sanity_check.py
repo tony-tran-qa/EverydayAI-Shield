@@ -38,7 +38,8 @@ def row(i, **kw):
 
 
 BASELINE = [row(100, command="Get-Date"), row(101, source="proc", command="cmd /c ver"), row(102, source="ps5", command="Get-Date"),
-            row(103, source="mcpstate", command="Status: Enabled (first check)"), row(104, source="chromestate", command="Status: Enabled (first check)")]
+            row(103, source="mcpstate", command="Status: Enabled (first check)"), row(104, source="chromestate", command="Status: Enabled (first check)"),
+            row(105, source="sysmon", command="notepad.exe", parent="explorer.exe")]
 
 
 def write_day(folder, rows, name=DAY):

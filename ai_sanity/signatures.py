@@ -17,7 +17,7 @@ ID_RX = re.compile(r"^S\d{2,3}$")
 SOURCE_RX = re.compile(r"^[a-z0-9_]+$")
 REFERENCE_KEYS = ("owasp_mcp", "owasp_asi", "owasp_llm", "attack", "other")
 TOP_KEYS = {"id", "title", "version", "status", "severity", "confidence", "rule_type", "inputs", "needs", "source", "logic",
-            "false_positives", "evasion", "references", "where", "params", "tests"}
+            "false_positives", "evasion", "references", "where", "params", "tests", "fixture_context"}
 REQUIRED_KEYS = ("id", "title", "version", "status", "severity", "confidence", "rule_type", "inputs", "needs", "source", "params",
                  "tests")
 WHERE_KEYS = {"actors", "not_actors", "tool_types", "parent_regex"}
@@ -45,6 +45,7 @@ class Signature:
     evasion: str = ""
     file: str = ""
     sha256: str = ""
+    fixture_context: dict = field(default_factory=dict)      # run-time settings the signature's own fixtures run with (neutral values only)
 
 
 def _strings(value, label: str, problems: list, allowed=None, rx=None) -> tuple:
@@ -141,6 +142,10 @@ def build(data: dict, file: str, sha256: str, rule_types: dict) -> tuple[Signatu
                 break
     if tests and expects != {"hit", "clean"}:
         problems.append("tests need at least one hit and one clean fixture")
+    fixture_context = data.get("fixture_context", {})
+    if not isinstance(fixture_context, dict):
+        problems.append("fixture_context must be a table")
+        fixture_context = {}
     for key in ("logic", "false_positives", "evasion"):
         if key in data and not isinstance(data[key], str):
             problems.append(f"{key} must be text")
@@ -150,4 +155,4 @@ def build(data: dict, file: str, sha256: str, rule_types: dict) -> tuple[Signatu
                      confidence=data["confidence"], rule_type=rtype, inputs=inputs, needs=needs, source=data["source"],
                      params=params, where=where, references=refs, tests=tuple(tests), logic=data.get("logic", ""),
                      false_positives=data.get("false_positives", ""), evasion=data.get("evasion", ""), file=file,
-                     sha256=sha256), []
+                     sha256=sha256, fixture_context=fixture_context), []

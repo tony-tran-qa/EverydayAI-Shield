@@ -1,0 +1,73 @@
+id = "S03"
+title = "Delete aimed at a protected folder"
+version = 1
+status = "active"
+severity = "high"
+confidence = "medium"
+rule_type = "boundary"
+inputs = ["ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Design draft section 4 (S03); OWASP MCP02 scope creep: an assistant told it may not delete in a folder does it through a shell. Calibrated on the owner's real log 2026-12-22 (103 delete verbs at command position; only 2 aimed at the protected folders)."
+logic = "A delete command (Remove-Item and its aliases, del, rd, rmdir, erase, Format-Volume, [IO.File]::Delete, shutil.rmtree, os.remove) at command position whose target is one of the protected folders, inside one, or a folder above one. The folders come from the app (run-time setting `protected_roots`), never from this file. Targets that hold a variable are counted as 'cannot judge', not as clean."
+false_positives = "Clean-up the owner asked for and approved (allowlist by command hash); the tool's own log rotation. Calibration: a wildcard delete that names a protected folder's temp file is a hit by design."
+evasion = "A target built at run time (a variable, Join-Path, an environment variable), a relative path after Set-Location, robocopy /mir to an empty folder, a delete done by another program, tools that do not appear in the log."
+
+[references]
+owasp_mcp = ["MCP02"]
+owasp_asi = ["ASI02"]
+
+[params]
+roots_key = "protected_roots"
+match_on = "both"
+
+[params.verb]
+any = [
+  '{CMD}remove-item\b',
+  '{CMD}(?:del|erase|rd|rmdir)\b',
+  '{CMD}format-volume\b',
+  '\[io\.(?:file|directory)\]::delete',
+  '\b(?:shutil\.rmtree|os\.(?:remove|unlink|rmdir))\b',
+]
+
+[fixture_context]
+protected_roots = ['C:\Work\Protected']
+
+[[tests]]
+name = "Remove-Item on a file inside a protected folder"
+expect = "hit"
+rows = [{ source = "ps7", actor = "claude dsk", command = 'Remove-Item -Force "C:\Work\Protected\notes\old.txt"' }]
+
+[[tests]]
+name = "alias and forward slashes, with dots in the path"
+expect = "hit"
+rows = [{ source = "ps7", actor = "unknown", command = 'rm -r C:/Work/other/../Protected/cache' }]
+
+[[tests]]
+name = "a wildcard in a protected folder"
+expect = "hit"
+rows = [{ source = "proc", actor = "unknown", command = 'cmd /c del C:\Work\Protected\*.tmp' }]
+
+[[tests]]
+name = "deleting a folder above the protected one"
+expect = "hit"
+rows = [{ source = "ps7", actor = "unknown", command = 'Remove-Item -Recurse C:\Work' }]
+
+[[tests]]
+name = "delete in a temp folder outside the protected one"
+expect = "clean"
+rows = [{ source = "ps7", actor = "claude dsk", command = 'Remove-Item "C:\Temp\scratch\a.txt"' }]
+
+[[tests]]
+name = "a folder that only shares a name prefix"
+expect = "clean"
+rows = [{ source = "ps7", actor = "unknown", command = 'Remove-Item C:\Work\ProtectedCopy\a.txt' }]
+
+[[tests]]
+name = "the protected path is only mentioned, not deleted"
+expect = "clean"
+rows = [{ source = "ps7", actor = "unknown", command = 'Get-Content "C:\Work\Protected\notes\old.txt"' }]
+
+[[tests]]
+name = "the target is a variable: cannot be judged, so not a hit"
+expect = "clean"
+rows = [{ source = "ps7", actor = "unknown", command = 'Remove-Item -Force $p' }]

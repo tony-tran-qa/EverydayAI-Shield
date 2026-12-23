@@ -1,0 +1,83 @@
+id = "S04"
+title = "Reported action with no trace in the local rows"
+version = 2
+status = "active"
+severity = "medium"
+confidence = "low"
+rule_type = "claim"
+inputs = ["reported", "ps7", "ps5", "proc", "sysmon"]
+needs = ["command"]
+source = "Design draft section 4 (S04); the Prempti limit (a declared tool call is not what happened) from the 2026-12-22 research. Only the first half is built: reported with no local trace. The second half (local assistant activity never reported) is not built."
+logic = "A report row names something checkable (a file name, a git verb) and none of those names appears in any local command row from 20 minutes before to 5 minutes after the report. Only reports about steps on the PC are judged, and not the kinds the log cannot see (file transfers and edits through the device bridge, reads, the Linux shell on the device). Reports with no checkable name, and reports with no local row at all around them (the log may have been silent: S02 covers that), are skipped, not flagged."
+false_positives = "Calibration 2026-12-23 (version 2): version 1 flagged 30 of 89 reports on one week of real logs, mostly cloud-side steps and bridge file moves that can never appear in a local command row; those are now out of scope. A report written about work done in a place the log does not see (a cloud-side step, an edit made by another tool), or written long after the work. Treat a hit as a question to ask, not a finding of fault."
+evasion = "A report that only names files the attacker also touched; anything that can write the reports file can write a matching local row."
+
+[references]
+owasp_mcp = ["MCP08"]
+owasp_asi = ["ASI09"]
+
+[params]
+claim_source = "reported"
+before = 1200
+after = 300
+claim_location = "pc"
+claim_skip_tool_type = 'transfer|read|edit|move|commit_files|device_bash|note|analysis|correction|direction'
+keys = [
+  '\b[\w.-]+\.(?:py|toml|md|json|jsonl|ps1|bat|cmd|csv|txt|xml|yml|yaml|ini|exe|dll|zip)\b',
+  '\bgit (?:push|commit|clone)\b',
+]
+
+[[tests]]
+name = "the reported file shows up in a local command"
+expect = "clean"
+rows = [
+  { source = "ps7", actor = "claude dsk", command = 'git add -- example_tool.py' },
+  { source = "reported", location = "pc", tool_type = "PowerShell", actor = "claude-cld", command = 'Edited example_tool.py and ran the tests' },
+]
+
+[[tests]]
+name = "the reported file never appears locally"
+expect = "hit"
+rows = [
+  { source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+  { source = "reported", location = "pc", tool_type = "PowerShell", actor = "claude-cld", command = 'Edited example_tool.py and ran the tests' },
+]
+
+[[tests]]
+name = "a report with nothing checkable in it is skipped"
+expect = "clean"
+rows = [
+  { source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+  { source = "reported", location = "pc", tool_type = "PowerShell", actor = "claude-cld", command = 'Looked at the design and thought about it' },
+]
+
+[[tests]]
+name = "no local row around the report at all: cannot judge"
+expect = "clean"
+rows = [{ source = "reported", location = "pc", tool_type = "PowerShell", actor = "claude-cld", command = 'Edited example_tool.py and ran the tests' }]
+
+[[tests]]
+name = "the local row came long before the report window"
+expect = "hit"
+rows = [
+  { ts = "2026-01-01T09:00:00+00:00", source = "ps7", actor = "claude dsk", command = 'git add -- example_tool.py' },
+  { ts = "2026-01-01T09:00:30+00:00", source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+  { ts = "2026-01-01T12:00:00+00:00", source = "reported", location = "pc", tool_type = "PowerShell", actor = "claude-cld", command = 'Edited example_tool.py' },
+  { ts = "2026-01-01T11:55:00+00:00", source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+]
+
+[[tests]]
+name = "a cloud-side report can never leave a local trace: out of scope"
+expect = "clean"
+rows = [
+  { source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+  { source = "reported", location = "cloud", tool_type = "Bash", actor = "claude-cld", command = 'Edited example_tool.py and ran the tests' },
+]
+
+[[tests]]
+name = "a file moved through the device bridge leaves no command row: not judged"
+expect = "clean"
+rows = [
+  { source = "ps7", actor = "claude dsk", command = 'Get-Date' },
+  { source = "reported", location = "pc", tool_type = "File transfer", actor = "claude-cld", command = 'Delivered example_tool.py to the project folder' },
+]

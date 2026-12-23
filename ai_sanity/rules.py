@@ -6,9 +6,12 @@ record id); they never copy the command text.
 """
 from __future__ import annotations
 
+import bisect
+import ntpath
 import re
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from .normalize import normalize
 from .records import Record
@@ -101,8 +104,9 @@ class Rule:
     """Base class. check_params returns problems with a signature's params; evaluate runs it over time-ordered records."""
     type = ""
 
-    def __init__(self, sig: Signature):
+    def __init__(self, sig: Signature, context: dict | None = None):
         self.sig = sig
+        self.context = context or {}          # settings the app supplies at run time (for example protected folders); never read from a file here
         w = sig.where
         self.actors = set(w.get("actors", ()))
         self.not_actors = set(w.get("not_actors", ()))
@@ -148,6 +152,11 @@ class Rule:
                 continue
             chosen.append(r)
         return chosen, skipped
+
+    def not_runnable(self) -> str:
+        """Why this rule cannot run right now (a setting the app has not supplied), or "" when it can. The engine then reports it as
+        not_run with that reason instead of "clean"."""
+        return ""
 
     def finding(self, message: str, rows) -> Finding:
         s = self.sig
@@ -299,7 +308,227 @@ class SilenceRule(Rule):
         return result
 
 
-RULE_TYPES = {cls.type: cls for cls in (PatternRule, ThresholdRule, SequenceRule, SilenceRule)}
+class LineageRule(Rule):
+    """Who started what: a row's command matches `child` and its `parent` does (parent_is) or does not (parent_not) match a pattern.
+
+    params.rules is a list of tables: name, child (all / any / none patterns), and exactly one of parent_is / parent_not (a regex over the
+    parent text). Needs the parent field, so only rows that carry one (Sysmon) are judged; a row without it is skipped, not clean.
+    """
+    type = "lineage"
+
+    @classmethod
+    def check_params(cls, params) -> list:
+        problems = super().check_params(params)
+        if problems:
+            return problems
+        entries = params.get("rules")
+        extra = set(params) - {"rules", "match_on"}
+        if extra:
+            problems.append(f"params has unknown key(s): {', '.join(sorted(extra))}")
+        if not isinstance(entries, list) or not entries:
+            return problems + ["params.rules must be a non-empty list"]
+        for n, e in enumerate(entries, 1):
+            label = f"params.rules[{n}]"
+            if not isinstance(e, dict) or set(e) - {"name", "child", "parent_is", "parent_not"}:
+                problems.append(f"{label} needs name, child and one of parent_is / parent_not only")
+                continue
+            if not isinstance(e.get("name"), str) or not e["name"].strip():
+                problems.append(f"{label}.name must be text")
+            problems += Pattern.check(e.get("child"), f"{label}.child")
+            if ("parent_is" in e) == ("parent_not" in e):
+                problems.append(f"{label} needs exactly one of parent_is / parent_not")
+                continue
+            key = "parent_is" if "parent_is" in e else "parent_not"
+            try:
+                re.compile(e[key])
+            except (re.error, TypeError):
+                problems.append(f"{label}.{key} is not a valid pattern")
+        return problems + cls._check_match_on(params)
+
+    def evaluate(self, records) -> RuleResult:
+        rows, skipped = self.select(records)
+        compiled = []
+        for e in self.sig.params["rules"]:
+            positive = "parent_is" in e
+            compiled.append((e["name"], Pattern(e["child"]), re.compile(e["parent_is" if positive else "parent_not"], re.I | re.S), positive))
+        result = RuleResult(considered=len(rows), skipped=skipped)
+        for r in rows:
+            for name, child, parent_rx, positive in compiled:
+                if self.matches(child, r) and bool(parent_rx.search(r.parent)) == positive:
+                    result.findings.append(self.finding(f"unexpected lineage: {name}", [r]))
+        return result
+
+
+_DRIVE_PATH = re.compile(r"[a-z]:[\\/][^\s\"'|;<>]*", re.I)
+_QUOTED = re.compile(r"""(["'])(.*?)\1""", re.S)
+_VARIABLE = re.compile(r"\$|%[^%\s]+%|\$\(|`")
+MAX_PATHS = 40
+
+
+def _norm_path(path: str) -> str:
+    """A Windows path in one comparable shape: forward slashes turned, dots resolved, lower case, no trailing slash."""
+    cut = re.split(r"[*?]", path.strip().strip(",)"), maxsplit=1)[0]          # a wildcard names the folder it sits in
+    return ntpath.normpath(cut).lower().rstrip("\\") if cut else ""
+
+
+def paths_in(command: str) -> tuple[list, bool]:
+    """(resolved absolute drive paths named in the command, whether a path-like argument could not be resolved).
+
+    Quoted text is read first (a quoted path may hold spaces), then bare words. A path that holds a variable ($x, %x%, a sub-expression)
+    cannot be known without running the command, so it is only reported as unresolved. Nothing is expanded or executed.
+    """
+    raw = command[:MAX_MATCH_TEXT]
+    found, unresolved = [], False
+    rest = raw
+    for _quote, body in _QUOTED.findall(raw):
+        rest = rest.replace(body, " ", 1)
+        if _VARIABLE.search(body):
+            unresolved = unresolved or bool(re.search(r"[\\/]", body)) or body.lstrip().startswith(("$", "%"))
+            continue
+        if re.match(r"[a-z]:[\\/]", body.strip(), re.I):           # a quoted path may hold spaces: take all of it
+            found.append(_norm_path(body))
+    for token in re.split(r"\s+", rest):
+        token = token.strip(",;()")
+        if not token:
+            continue
+        if _VARIABLE.search(token):
+            unresolved = unresolved or bool(re.search(r"[\\/]", token)) or token.startswith(("$", "%"))
+            continue
+        m = _DRIVE_PATH.match(token)
+        if m:
+            found.append(_norm_path(m.group(0)))
+    return [p for p in dict.fromkeys(found) if p][:MAX_PATHS], unresolved
+
+
+def touches(path: str, root: str) -> bool:
+    """True when `path` is the root, inside it, or a folder above it (deleting a parent deletes the root)."""
+    return path == root or path.startswith(root + "\\") or root.startswith(path + "\\")
+
+
+class BoundaryRule(Rule):
+    """A verb (for example delete) aimed at a path inside a folder the app has marked as protected.
+
+    The folders are NOT in the signature (they are personal): the app passes them at run time as context[params.roots_key]. Without
+    them the rule reports not_run, never "clean". A row whose verb matches but whose target holds a variable cannot be judged and is
+    counted as skipped. Only absolute drive paths are resolved; nothing is expanded, opened or run.
+    """
+    type = "boundary"
+
+    @classmethod
+    def check_params(cls, params) -> list:
+        problems = super().check_params(params)
+        if problems:
+            return problems
+        extra = set(params) - {"verb", "roots_key", "match_on"}
+        if extra:
+            problems.append(f"params has unknown key(s): {', '.join(sorted(extra))}")
+        problems += Pattern.check(params.get("verb"), "params.verb")
+        key = params.get("roots_key")
+        if not isinstance(key, str) or not re.match(r"^[a-z_]+$", key):
+            problems.append("params.roots_key must be a lower-case name")
+        return problems + cls._check_match_on(params)
+
+    def roots(self) -> list:
+        raw = self.context.get(self.sig.params.get("roots_key", ""), ())
+        return [r for r in (_norm_path(x) for x in raw if isinstance(x, str)) if r and not re.fullmatch(r"[a-z]:", r)]
+
+    def not_runnable(self) -> str:
+        return "" if self.roots() else f"no protected folders were supplied ({self.sig.params.get('roots_key')})"
+
+    def evaluate(self, records) -> RuleResult:
+        rows, skipped = self.select(records)
+        roots = self.roots()
+        verb = Pattern(self.sig.params["verb"])
+        result = RuleResult(considered=0, skipped=skipped)
+        for r in rows:
+            if not self.matches(verb, r):
+                continue
+            targets, unresolved = paths_in(r.command)
+            hit = next((t for t in targets if any(touches(t, root) for root in roots)), None)
+            if hit is not None:
+                result.considered += 1
+                result.findings.append(self.finding("the command aims a delete at a protected folder", [r]))
+            elif unresolved and not targets:
+                result.skipped += 1                    # the target is a variable: cannot be judged, which is not the same as clean
+            else:
+                result.considered += 1
+        return result
+
+
+class ClaimRule(Rule):
+    """A report that an action happened, with no trace of it in what the PC recorded around that time.
+
+    The claim rows (params.claim_source, the assistant's own reports) are scanned for keys (file names, git verbs ...). The claim is
+    supported when at least one key appears in the command text of any other watched row within [before, after] seconds of it. A claim
+    with no key, or with no observed row at all in its window (the log may simply have been silent: S02 covers that), is skipped, not
+    flagged. A report is a statement, not evidence, so the finding says "no trace", not "false".
+    """
+    type = "claim"
+
+    @classmethod
+    def check_params(cls, params) -> list:
+        problems = super().check_params(params)
+        if problems:
+            return problems
+        extra = set(params) - {"claim_source", "keys", "before", "after", "claim_location", "claim_skip_tool_type"}
+        if extra:
+            problems.append(f"params has unknown key(s): {', '.join(sorted(extra))}")
+        if not isinstance(params.get("claim_source"), str) or not params.get("claim_source"):
+            problems.append("params.claim_source must be a source id")
+        if "claim_location" in params and (not isinstance(params["claim_location"], str) or not params["claim_location"]):
+            problems.append("params.claim_location must be a location name such as pc")
+        if "claim_skip_tool_type" in params:
+            skip = params["claim_skip_tool_type"]
+            try:
+                if not skip:
+                    raise TypeError
+                re.compile(skip)                  # a non-text value raises TypeError here too
+            except (re.error, TypeError):
+                problems.append("params.claim_skip_tool_type must be a valid pattern")
+        keys = params.get("keys")
+        if not isinstance(keys, list) or not keys or not all(isinstance(k, str) and k for k in keys):
+            problems.append("params.keys must be a non-empty list of patterns")
+        else:
+            for k in keys:
+                try:
+                    re.compile(k)
+                except re.error as exc:
+                    problems.append(f"params.keys: bad pattern {k!r}: {exc}")
+        for key in ("before", "after"):
+            v = params.get(key)
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                problems.append(f"params.{key} must be a whole number from 0")
+        return problems
+
+    def evaluate(self, records) -> RuleResult:
+        rows, skipped = self.select(records)
+        p = self.sig.params
+        keys = [re.compile(k, re.I) for k in p["keys"]]
+        claims = [r for r in rows if r.source == p["claim_source"]]
+        if p.get("claim_location"):                    # a cloud-side step leaves no trace on the PC by definition: out of scope
+            claims = [r for r in claims if r.location == p["claim_location"]]
+        skip_type = re.compile(p["claim_skip_tool_type"], re.I) if p.get("claim_skip_tool_type") else None
+        seen = sorted((r for r in rows if r.source != p["claim_source"]), key=lambda r: r.ts)
+        stamps = [r.ts for r in seen]
+        texts = [r.command.lower() for r in seen]
+        result = RuleResult(considered=0, skipped=skipped)
+        for c in claims:
+            if skip_type is not None and skip_type.search(c.tool_type):     # the log cannot see this kind of step (a bridge file move, a read)
+                result.skipped += 1
+                continue
+            tokens = list(dict.fromkeys(m.group(0).lower() for k in keys for m in k.finditer(c.command[:MAX_MATCH_TEXT])))[:MAX_REFS]
+            lo = bisect.bisect_left(stamps, c.ts - timedelta(seconds=p["before"]))
+            hi = bisect.bisect_right(stamps, c.ts + timedelta(seconds=p["after"]))
+            if not tokens or lo == hi:
+                result.skipped += 1
+                continue
+            result.considered += 1
+            if not any(t in text for t in tokens for text in texts[lo:hi]):
+                result.findings.append(self.finding("a reported action has no trace in the local rows around it", [c]))
+        return result
+
+
+RULE_TYPES = {cls.type: cls for cls in (PatternRule, ThresholdRule, SequenceRule, SilenceRule, LineageRule, BoundaryRule, ClaimRule)}
 
 
 def register_rule_type(cls) -> None:
@@ -309,5 +538,5 @@ def register_rule_type(cls) -> None:
     RULE_TYPES[cls.type] = cls
 
 
-def build_rule(sig: Signature) -> Rule:
-    return RULE_TYPES[sig.rule_type](sig)
+def build_rule(sig: Signature, context: dict | None = None) -> Rule:
+    return RULE_TYPES[sig.rule_type](sig, context)

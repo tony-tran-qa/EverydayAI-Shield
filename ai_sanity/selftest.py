@@ -24,7 +24,7 @@ def rows_to_records(rows: list):
 def run_fixtures(signature) -> list:
     """Failures as sentences; empty when every fixture behaves as declared."""
     failures = []
-    rule = build_rule(signature)
+    rule = build_rule(signature, signature.fixture_context)
     for test in signature.tests:
         try:
             records = rows_to_records(test["rows"])

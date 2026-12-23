@@ -24,6 +24,7 @@ class Outcome:
     considered: int = 0
     skipped: int = 0
     hits: int = 0
+    note: str = ""        # why a signature was not run when the reason is a missing setting (never row content)
 
 
 @dataclass
@@ -59,15 +60,16 @@ class RunResult:
 
 
 class Engine:
-    def __init__(self, signatures, allowlist: Allowlist | None = None, integrity=(), load_problems=()):
+    def __init__(self, signatures, allowlist: Allowlist | None = None, integrity=(), load_problems=(), context: dict | None = None):
         self.signatures = list(signatures)
+        self.context = dict(context or {})        # run-time settings for rules that need them, e.g. {"protected_roots": [...]}
         self.allowlist = allowlist or Allowlist()
         self.integrity = list(integrity)
         self.load_problems = list(load_problems)
 
     @classmethod
-    def from_loaded(cls, loaded, allowlist: Allowlist | None = None) -> "Engine":
-        return cls(loaded.signatures, allowlist, loaded.integrity, loaded.problems)
+    def from_loaded(cls, loaded, allowlist: Allowlist | None = None, context: dict | None = None) -> "Engine":
+        return cls(loaded.signatures, allowlist, loaded.integrity, loaded.problems, context)
 
     def run(self, source: RecordSource, sink: FindingSink | None = None, now: datetime | None = None) -> RunResult:
         result = RunResult(started=(now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
@@ -83,7 +85,11 @@ class Engine:
             if sig.status != "active":
                 result.outcomes.append(Outcome(sig.id, "not_run"))
                 continue
-            rule = build_rule(sig)
+            rule = build_rule(sig, self.context)
+            why = rule.not_runnable()
+            if why:
+                result.outcomes.append(Outcome(sig.id, "not_run", note=why))
+                continue
             if not present.intersection(sig.inputs):
                 result.outcomes.append(Outcome(sig.id, "no_input"))
                 continue

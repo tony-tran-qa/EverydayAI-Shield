@@ -1,6 +1,6 @@
 # ai_sanity - the AI/LLM sanity-check engine (shared by EverydayAI-Handler and EverydayAI-Shield)
 
-Version 0.3.2 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
+Version 0.4.0 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
 
 **What it does.** Reads the AI Activity records (what AI tools ran on this PC), runs a set of *signatures* (data files that each describe one
 suspicious pattern, with the source it came from), and reports *findings* that point at a file, line and record id. It never runs, opens
@@ -74,14 +74,25 @@ Command line (run from the folder that contains `ai_sanity`): `python -m ai_sani
 One file per signature, named `Snn.toml`. Required: `id`, `title`, `version`, `status` (draft | active | retired), `severity`, `confidence`,
 `rule_type`, `inputs` (source ids), `needs` (record fields), `source` (where the pattern came from - a public report, advisory or standard),
 `logic`, `false_positives`, `evasion`, `[params]`, and **fixtures**: at least one `expect = "hit"` and one `expect = "clean"`. Optional
-`[references]` (`owasp_mcp`, `owasp_asi`, `attack` tags) and `where` (`actors`, `tool_types`, `parent_regex`). Unknown keys are rejected.
+`[references]` (`owasp_mcp`, `owasp_asi`, `attack` tags), `where` (`actors`, `tool_types`, `parent_regex`) and `[fixture_context]` (the run-time context the fixtures need, see `boundary`). Unknown keys are rejected.
 Patterns use TOML literal strings (single quotes) so regexes need no double escaping. After a reviewed change run
 `python -m ai_sanity manifest write`, then `python -m ai_sanity selftest`, then the tests, then copy to the apps and run the drift check.
 
 Rule types: `pattern` (`all` / `any` / `none`, `match_on` = normalized | raw | both), `threshold` (`match`, `count`, `window` seconds,
 non-overlapping bursts), `sequence` (`first`, `then`, `within` seconds, `same_actor`), `silence` (`max_gap` seconds, `others_min`: one of the
-watched `inputs` stops writing while the others keep writing; nothing is reported when every source is silent). A new kind of rule is one
+watched `inputs` stops writing while the others keep writing; nothing is reported when every source is silent), `lineage` (`rules = [{name, child,
+parent_is | parent_not}]`: a program started by a parent it should not have, or not started by the parent it should; a row with no parent is skipped),
+`boundary` (`verb`, `roots_key`: a delete aimed at a folder the app has marked protected) and `claim` (`claim_source`, `keys`, `before`, `after`, optional `claim_location`
+and `claim_skip_tool_type`: an action an assistant reported that has no trace in the PC's own rows around that time; the optional two keep out reports the log can
+never see, such as cloud-side steps and file moves through the device bridge). A new kind of rule is one
 class registered with `register_rule_type()`; nothing else changes.
+
+**Run-time context.** Some rules need something personal that must never be in git, so the app passes it when it runs:
+`run_folder(..., context={"protected_roots": [r"C:\\folder", ...]})` (also `Engine(..., context=...)`). A `boundary` rule reads its folders from
+`context[params.roots_key]`. Without them the rule reports `not_run` with a note, never "clean", and the run stays healthy. Only absolute drive
+paths are resolved (dots, slashes and case normalised, a wildcard names its folder); a target held in a variable cannot be known without running the
+command, so that row is counted as skipped. Nothing is expanded, opened or run. A `claim` rule skips a report it cannot judge (no key in it, or no
+local row at all in its window) and says "no trace", never "false".
 
 **Pattern macros.** A pattern may use `{CMD}`, defined once in `rules.py` (`PATTERN_MACROS`): "a program name starts here" - the start of the
 command (behind an optional path), after `;` `&` `|` or a new line, after `cmd /c`, `powershell -c` / `-command`, or after `start`,
@@ -125,6 +136,11 @@ still reported under `suppressed` with its reason, so accepted risks stay visibl
 
 ## Changes
 
+* **0.4.0** (feature, no contract change): rule types `lineage`, `boundary`, `claim`; run-time `context`; signature key `fixture_context`; `Outcome.note`.
+  New signatures S10 (a shell started by a browser or an Office program), S03 (a delete aimed at a protected folder; needs `protected_roots`, otherwise
+  `not_run`) and S04 (a reported file or git action with no trace in the local rows; only that half of the catalogue entry is built).
+  Calibration on one week of real logs (2026-12-23): S10 version 2 leaves out a browser extension's native-messaging helper (8 of 8 first hits); S04 version 2
+  judges only reports about steps on the PC (version 1 flagged 30 of 89, nearly all cloud-side or bridge steps).
 * **0.3.2** (fix, no contract change): the hashes of the signature files (the manifest and the `sha256` in each signature) are taken after CRLF is read as LF. A fresh clone with git's autocrlf on Windows wrote the signature files with CRLF and every manifest check failed; now the same file has the same hash either way, and any other change still changes it. Projects that use git also set `*.toml` and `*.sha256` to `eol=lf` in `.gitattributes`.
 * **0.3.1** (data, no contract change): S05 version 2 uses `{CMD}` (match_on both). Calibration: on 2026-12-22 an assistant command that only quoted `sysmon -u` inside a script was a high finding; it is now clean, while a real Sysmon uninstall (plain, behind a path, `cmd /c`, after `;`), a cleared event log and Defender switched off still hit.
 * **0.3.0** (feature, no contract change): `{CMD}` pattern macro (see "Writing a signature"); S18 version 2 uses it. Calibration: on 2026-12-22 an assistant command that only quoted `cloudflared tunnel` in a test script was a high finding; it is now clean, and a real launch (plain, behind a path, `cmd /c`, `Start-Process`, after `;`, at the start of a line) still hits. Signature files and callers from 0.2.x load unchanged.

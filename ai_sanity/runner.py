@@ -21,13 +21,14 @@ from .sources import DEFAULT_MAX_FILES, DEFAULT_MAX_ROWS, DEFAULT_PATTERN, DayFi
 
 
 def run_folder(folder, *, allowlist_path=None, max_files: int = DEFAULT_MAX_FILES, max_rows: int = DEFAULT_MAX_ROWS,
-               sink: FindingSink | None = None, now: datetime | None = None) -> RunResult:
+               sink: FindingSink | None = None, now: datetime | None = None, context: dict | None = None) -> RunResult:
     """Run every signature over the newest `max_files` day files in `folder`. Read-only over the folder and the allowlist.
 
     Problems (an unreadable folder, a changed rule file, a signature without input) come back inside the result, not as exceptions;
-    see `RunResult.healthy`. A missing allowlist file is an empty allowlist."""
+    see `RunResult.healthy`. A missing allowlist file is an empty allowlist. `context` carries run-time settings for rules that need them
+    (for example {"protected_roots": [folders]} for S03); a rule whose setting is missing is reported not_run, not clean."""
     allowlist = Allowlist.load(allowlist_path) if allowlist_path else Allowlist()
-    engine = Engine.from_loaded(load_signatures(), allowlist)
+    engine = Engine.from_loaded(load_signatures(), allowlist, context)
     return engine.run(DayFileSource(folder, max_files=max_files, max_rows=max_rows), sink, now)
 
 
