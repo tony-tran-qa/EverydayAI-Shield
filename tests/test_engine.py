@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
+import check_trust
 from engine import CheckResult, load_config, save_config, ScanEngine, CheckRegistry
 
 
@@ -176,6 +177,7 @@ class TestCheckRegistry:
             }
         }
 
+        check_trust.write(checks_dir)
         registry = CheckRegistry(checks_dir=checks_dir, config=config, logger=mock_logger)
         results = registry.run_all()
 
@@ -201,6 +203,7 @@ class TestCheckRegistry:
             }
         }
 
+        check_trust.write(checks_dir)
         registry = CheckRegistry(checks_dir=checks_dir, config=config, logger=mock_logger)
         results = registry.run_all()
 
@@ -224,6 +227,7 @@ class TestCheckRegistry:
             }
         }
 
+        check_trust.write(checks_dir)
         registry = CheckRegistry(checks_dir=checks_dir, config=config, logger=mock_logger)
         results = registry.run_all()
 

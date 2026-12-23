@@ -82,7 +82,7 @@ tools = ["Agent", "Task"]
 id = "security"
 title = "Security"
 topic = true
-any = ['(?:^|[\\/\s"\x27])gate[\\/]|\bapprovals\.(?:py|jsonl)\b', '\b(?:passwords?|passwd|secrets?|credentials?|api[_-]?keys?|access[_-]?tokens?)\b|(?:^|[\s\\/"\x27])\.env\b|\bid_(?:rsa|ed25519)\b|\.(?:pem|pfx|kdbx)\b|[\\/]\.ssh\b', '\b(?:set|add)-mppreference\b|\b\w+-netfirewall\w+\b|\bnetsh\b|\bdefender\b', '-verb\s+["\x27]?runas\b|{start}(?:sudo|gsudo|runas)\s', '\b(?:icacls|takeown|set-acl|set-executionpolicy)\b|-executionpolicy\s+bypass', '\b\w+-scheduledtask\b|\bschtasks\b|\b(?:new|set|stop|remove)-service\b']
+any = ['(?:^|[\\/\s"\x27])gate[\\/]|\b(?:approvals\.(?:py|jsonl)|approve_\w+\.py|check_trust\.py)\b', '\b(?:passwords?|passwd|secrets?|credentials?|api[_-]?keys?|access[_-]?tokens?)\b|(?:^|[\s\\/"\x27])\.env\b|\bid_(?:rsa|ed25519)\b|\.(?:pem|pfx|kdbx)\b|[\\/]\.ssh\b', '\b(?:set|add)-mppreference\b|\b\w+-netfirewall\w+\b|\bnetsh\b|\bdefender\b', '-verb\s+["\x27]?runas\b|{start}(?:sudo|gsudo|runas)\s', '\b(?:icacls|takeown|set-acl|set-executionpolicy)\b|-executionpolicy\s+bypass', '\b\w+-scheduledtask\b|\bschtasks\b|\b(?:new|set|stop|remove)-service\b']
 
 [[kind]]
 id = "privacy"

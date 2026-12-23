@@ -128,6 +128,7 @@ class _BudgetedEngine:
         self._exe = None
         self._scans = 0
         self._started = 0.0
+        self.postponed: list = []                        # files this poll had no budget left for; the pipeline brings them back
 
     def _may_run(self) -> bool:
         raise NotImplementedError
@@ -147,7 +148,7 @@ class _BudgetedEngine:
 
     def begin(self, events) -> None:
         """Once per poll: reset the budget and decide whether the engine may run (only when there is a file worth scanning)."""
-        self._scans, self._ready, self._started = 0, False, self._clock()
+        self._scans, self._ready, self._started, self.postponed = 0, False, self._clock(), []
         if not self._may_run() or not any(self.wanted(e) for e in events):
             return
         try:
@@ -173,6 +174,7 @@ class _BudgetedEngine:
         if event.key in self._done:
             return self._findings(self._done[event.key])
         if self._scans >= self.max_scans or self._clock() - self._started >= self.total:
+            self.postponed.append(event)
             return []
         self._scans += 1
         verdict = self._scan(event)

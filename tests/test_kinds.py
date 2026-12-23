@@ -36,7 +36,7 @@ def of(tool, exists=lambda p: False, **given):
     ("pip install x", ["run", "install", "security"]), ("npx x", ["run", "install", "security"]), ("npm test", ["run"]),
     ("git config a b", ["run", "settings", "security"]), ("setx A 1", ["run", "settings", "security"]), ("Set-ItemProperty HKCU:\\x", ["run", "settings", "security"]),
     ("Set-MpPreference -x 1", ["run", "security"]), ("netsh advfirewall", ["run", "security"]), ("echo $env:API_KEY", ["run", "security"]), ("ls .env", ["run", "security"]), ("ls .environment", ["run"]), ("icacls a", ["run", "security"]),
-    ("schtasks /query", ["run", "security"]), ("Start-Process x -Verb RunAs", ["run", "security"]), ("ls C:\\Users\\me\\.ssh", ["run", "security"]), ("ls gate\\hook.py", ["run", "security"]),
+    ("schtasks /query", ["run", "security"]), ("Start-Process x -Verb RunAs", ["run", "security"]), ("ls C:\\Users\\me\\.ssh", ["run", "security"]), ("ls gate\\hook.py", ["run", "security"]), ("cat approve_check.py", ["run", "read", "cloud", "security"]),
     ("ls C:\\Users\\me\\Documents", ["run", "privacy"]), ("ls documents.md", ["run"]), ("ls my-resume.docx", ["run", "privacy"]), ("ls ai-activity", ["run", "privacy"]), ("echo tony@example.com", ["run", "privacy"]),
     ("git -c user.email=\"a@example.com\" commit", ["run"]), ("git -c user.email=a@example.com commit", ["run"]), ("echo @x/pkg@1.2.3", ["run"]), ("Get-Clipboard", ["run", "privacy"])])
 def test_commands(command, expected):

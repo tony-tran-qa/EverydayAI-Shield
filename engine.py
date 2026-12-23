@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from logging.handlers import TimedRotatingFileHandler
 
+import check_trust
 import config_layers
 import finding
 from check_runner import CheckRunner, limit_for, slowest
@@ -67,24 +68,29 @@ def setup_logger(log_dir: Path, retention_days: int = 30) -> logging.Logger:
 # ─── Check Registry ───────────────────────────────────────────────────────────
 
 class CheckRegistry:
-    """Auto-discovers and loads check modules from the checks/ directory."""
+    """Finds the check files in the checks/ directory and loads the ones that may run (check_trust.py)."""
 
-    def __init__(self, checks_dir: Path, config: dict, logger: logging.Logger):
+    def __init__(self, checks_dir: Path, config: dict, logger: logging.Logger, trust=None):
         self.checks_dir = checks_dir
         self.config = config
         self.logger = logger
         self._checks = {}
+        self._blocked = {}                  # check_id -> check_trust.Checked, for files that were not loaded
+        self._trust = trust or check_trust.CheckTrust(checks_dir)
         self._runner = CheckRunner()
         self._load_checks()
 
     def _load_checks(self):
-        for py_file in sorted(self.checks_dir.glob("check_*.py")):
-            module_name = py_file.stem
-            check_id = module_name.replace("check_", "")
+        for item in self._trust.scan():
+            check_id, module_name, py_file = item.check_id, Path(item.name).stem, self.checks_dir / item.name
+            if item.state not in check_trust.MAY_RUN:
+                self._blocked[check_id] = item
+                self.logger.warning(f"Check file not loaded ({item.state}): {item.name}")
+                continue
             try:
                 spec = importlib.util.spec_from_file_location(module_name, py_file)
                 module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
+                exec(compile(item.raw, str(py_file), "exec", dont_inherit=True), module.__dict__)       # the bytes that were checked, not a second read or a cached copy
                 if hasattr(module, "run"):
                     self._checks[check_id] = module
                     self.logger.info(f"Loaded check: {check_id}")
@@ -96,6 +102,7 @@ class CheckRegistry:
     def reload(self):
         """Hot-reload all checks (call after adding a new check file)."""
         self._checks.clear()
+        self._blocked.clear()
         self._load_checks()
 
     def run_all(self) -> list[CheckResult]:
@@ -120,10 +127,22 @@ class CheckRegistry:
             for d in result.details or []:
                 self.logger.debug(f"  └─ {d}")
 
+        for check_id in self._blocked:
+            result = self._not_loaded(check_id)
+            results.append(result)
+            self.logger.info(f"[{result.status}] {check_id}: {result.message}")
         return results
+
+    def _not_loaded(self, check_id) -> CheckResult:
+        status, message, details, remediation = check_trust.explain(self._blocked[check_id])
+        result = CheckResult(check_id, status, "HIGH", message, details, remediation=remediation)
+        finding.attach(result)
+        return result
 
     def run_one(self, check_id: str) -> Optional[CheckResult]:
         module = self._checks.get(check_id)
+        if check_id in self._blocked:
+            return self._not_loaded(check_id)
         if not module:
             return None
         return self._run(check_id, module, self.config.get("checks", {}).get(check_id, {}))

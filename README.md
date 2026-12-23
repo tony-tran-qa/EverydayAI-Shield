@@ -463,7 +463,13 @@ def run(config: dict) -> CheckResult:
 }
 ```
 
-4. Click **↺ Reload All Checks** in the dashboard → **Configure** tab
+4. Approve the file: `python approve_check.py check_<yourname>.py`. It shows the file's facts and asks you in the terminal. A check is code that runs with your rights, so Shield
+   loads only its own unchanged files (`checks/MANIFEST.sha256`) and files you approved. The approval is for exactly this content: after an edit, approve it again.
+5. Click **↺ Reload All Checks** in the dashboard → **Configure** tab
+
+A file that is not approved is not run. The Dashboard shows it: WARN for a new file, FAIL when one of Shield's own files was changed, WARN when one is gone.
+`python approve_check.py` lists what is waiting, `--remove` takes an approval back. The Windows service reads the approvals of the account it runs as.
+After a reviewed change to one of Shield's own checks, run `python check_trust.py write`; a test fails until the manifest is up to date.
 
 ---
 
@@ -512,6 +518,8 @@ EverydayAI-Shield/
 ├── everydayai-shield_service.py      # Windows service wrapper / headless runner
 ├── engine.py                # CheckResult model, CheckRegistry, ScanEngine, Logger
 ├── check_runner.py          # Runs one check inside a time limit
+├── check_trust.py           # Which check files may run: Shield's own unchanged files and files you approved
+├── approve_check.py         # Approve a check file you added or changed (asks you in the terminal)
 ├── finding.py               # A result's findings as data (kind, exact target, stable id)
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
 ├── gate/                    # Agent gate: judges an AI agent's tool call before it runs; watches and logs only (see gate/README.md)

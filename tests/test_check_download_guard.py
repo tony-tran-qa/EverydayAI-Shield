@@ -1,6 +1,7 @@
 """Tests for checks/check_download_guard.py - the adapter between Shield's config and the download_guard package.
 Nothing here needs Windows: the web mark, PowerShell and the clock are replaced by fakes, and the folders are temp folders."""
 
+import types
 import importlib.util
 import json
 import os
@@ -305,3 +306,20 @@ def test_a_data_problem_found_when_building_is_shown_next_to_the_live_source_pro
                                             "quarantine": "on", "quarantine_min_severity": "LOW", "quarantine_dir": str(tmp_path / "q")}}}
     r = cdg.run(config)
     assert r.status == "WARN" and "[~] quarantine_min_severity must be HIGH or MEDIUM; HIGH is used" in r.details
+
+
+def test_a_second_record_of_the_same_file_replaces_the_first():
+    first, second = {**rec("MEDIUM", "a.exe"), "key": "k"}, {**rec("HIGH", "a.exe"), "key": "k"}
+    other = {**rec("MEDIUM", "b.exe"), "key": "m"}
+    got = cdg.active_records(types.SimpleNamespace(recent=lambda n: [first, other, second]), 48, NOW)
+    assert [(r["key"], r["severity"]) for r in got] == [("k", "HIGH"), ("m", "MEDIUM")]
+
+
+def test_the_card_says_how_many_files_wait_for_a_scan(monkeypatch):
+    monkeypatch.setattr(cdg, "IS_WINDOWS", True)
+    pipeline = types.SimpleNamespace(run_once=lambda: [], source=None, store_errors=0, waiting=7, dropped=0)
+    monkeypatch.setattr(cdg, "pipeline_for", lambda cfg: (pipeline, types.SimpleNamespace(recent=lambda n: []), None))
+    assert "7 waiting for a scan engine" in cdg.run({}).message and "not scanned" not in cdg.run({}).message
+    pipeline.waiting, pipeline.dropped = 0, 3
+    result = cdg.run({})
+    assert "waiting for" not in result.message and "3 not scanned (waiting list full)" in result.details[-1]

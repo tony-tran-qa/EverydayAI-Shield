@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 import engine                                               # noqa: E402
 import check_runner as cr                                   # noqa: E402
+import check_trust                                          # noqa: E402
 from engine import CheckRegistry, CheckResult, ScanEngine    # noqa: E402
 
 
@@ -67,6 +68,7 @@ def registry(tmp_path, config=None, **checks):
     folder.mkdir()
     for name, body in checks.items():
         (folder / f"check_{name}.py").write_text("from engine import CheckResult\n" + body, encoding="utf-8")
+    check_trust.write(folder)
     return CheckRegistry(folder, config or {"checks": {}}, logging.getLogger("test-runner"))
 
 

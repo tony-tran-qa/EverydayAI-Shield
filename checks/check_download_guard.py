@@ -159,7 +159,8 @@ def pipeline_for(cfg: dict):
 
 def active_records(store, hours: float, now) -> list:
     cutoff = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
-    return [r for r in store.recent(1000) if str(r.get("ts", "")) >= cutoff and rank(r.get("severity", "INFO")) >= rank("LOW")]
+    newest = {r.get("key", n): r for n, r in enumerate(store.recent(1000))}          # a file scanned later has a second, fuller record
+    return [r for r in newest.values() if str(r.get("ts", "")) >= cutoff and rank(r.get("severity", "INFO")) >= rank("LOW")]
 
 
 def describe(record: dict) -> str:
@@ -211,6 +212,10 @@ def run(config: dict) -> CheckResult:
     status, message, details = evaluate(records, list(_state["problems"]) + (list(live()) if live else []), missing)
     errors = sum(len(v.errors) for v in verdicts) + pipeline.store_errors
     tail = f"{_state['checked']} file(s) checked since start" + (f", {errors} read problem(s)" if errors else "")
+    if pipeline.waiting:
+        tail += f", {pipeline.waiting} waiting for a scan engine"
+    if pipeline.dropped:
+        tail += f", {pipeline.dropped} not scanned (waiting list full)"
     details.append(tail)
     return CheckResult(CHECK_ID, status, severity, f"{message} ({tail})" if status == "PASS" else message, details,
                        remediation=REMEDIATION if status in ("FAIL", "WARN") else "")

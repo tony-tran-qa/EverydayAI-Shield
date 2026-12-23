@@ -48,6 +48,7 @@ A scan of each new web-marked program, archive or script, run once per file with
 whether passive mode scans on demand, so this is not verified on a PC with another antivirus active), `off` never. Bounded per poll by
 `on_demand_max_scans` (5), `on_demand_timeout_seconds` (60 per file), `on_demand_total_seconds` (150) and `on_demand_max_file_mb` (256). The tray menu has a
 tick item "Defender scan of downloads (eShield On-Demand)", also shown inside the `download_guard` row of the Configure tab: on = the download guard is enabled and `on_demand_scan` is not `off`; unticking sets only `on_demand_scan` to `off`.
+Files left over when the budget of a poll is used up wait (at most 1,000) and are scanned in the next polls, oldest first; the same holds for ClamAV and YARA. A file that changed or went away is dropped from the list.
 ## ClamAV and YARA (off by default; Shield installs neither)
 
 Two more engines, each a separate program that must already be on the PC, started with a fixed argument list (no shell) on the same kind of

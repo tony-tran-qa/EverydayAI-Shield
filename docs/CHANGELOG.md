@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Approval for check files** (`check_trust.py`, `approve_check.py`): Shield loads only its own unchanged check files (`checks/MANIFEST.sha256`) and files you approved with exactly that content. A new, changed or missing check file is shown on the Dashboard and is not run.
+- **Files waiting for a scan engine**: when the eShield On-Demand, ClamAV or YARA budget of a poll is used up, the remaining files wait and are scanned in the next polls, oldest first. The card says how many are waiting.
 - **AI Evidence Report 0.5.0 and agent gate**: every request is labelled by operation (run, script, read, create, write, edit, delete, upload, download, install, settings and more) and by topic (security, privacy). The labels are in the gate's log and the answers log, the report counts them, and the trend follows security and privacy (`gate/kinds.toml`).
 - **AI Evidence Report 0.4.0 and agent gate**: a yes or no given in Claude Code can be recorded (`gate/answers.py`, an optional second hook) and is linked to the exact action. The gate's own lines now also hold the working folder, the call number, a hash of the action and which approval it needs.
 - **AI Evidence Report**, fixed: cleaning up a temporary folder no longer counts as an action that needs an approval, however the folder name was built, and a real delete in the same command is no longer skipped because of it.
