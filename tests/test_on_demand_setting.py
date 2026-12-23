@@ -46,3 +46,21 @@ def test_a_config_without_a_guard_block_gets_a_minimal_one_when_switched_on_and_
     changes = s.set_on(c, True)
     assert c == {"checks": {"download_guard": {"severity": "HIGH", "enabled": True}}} and "download_guard (added)" in changes
     assert s.is_on(c)
+
+
+def test_the_state_in_words():
+    assert s.state({}) == s.state(cfg(enabled=True, on_demand_scan="off"), "Normal") == "off"
+    assert s.state(cfg(enabled=False), "Normal") == "guard off"
+    assert s.state(cfg(enabled=True, on_demand_scan="always"), "Passive Mode") == "always"
+    assert [s.state(cfg(enabled=True), m) for m in ("", "Normal", "Passive Mode")] == ["waiting", "active", "paused"]
+    assert set(s.STATUS) == {"guard off", "off", "always", "paused", "active", "waiting"}
+    assert s.menu_text(cfg(enabled=True), "Passive Mode") == s.FULL_NAME + ": paused" and s.menu_text(cfg(enabled=False), "Passive Mode") == s.FULL_NAME
+
+
+def test_wanted_does_not_look_at_the_guard():
+    assert s.wanted(cfg(enabled=False)) and not s.wanted(cfg(enabled=True, on_demand_scan="off")) and not s.wanted({"checks": {"download_guard": 5}})
+
+
+def test_active_means_the_same_as_in_the_engine():
+    from download_guard import engines
+    assert s.ACTIVE_MODE == engines.ACTIVE_MODE

@@ -45,6 +45,7 @@ class FakeTray:
     def __init__(self, app): self.updates, self.icon, self.started = [], None, False
     def start(self): self.started = True
     def update(self, status, count=0): self.updates.append((status, count))
+    def refresh_menu(self): pass
 class FakeRegistry:
     def __init__(self, *a): self._checks = {"claude_desktop_update": Waiting()}; self.check_ids = list(self._checks); self.reloaded = 0
     def reload(self): self.reloaded += 1

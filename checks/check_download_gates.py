@@ -226,6 +226,12 @@ def snapshot(cfg: dict, collector=None, clock=time.monotonic):
     return snap
 
 
+def defender_mode() -> str:
+    """Defender's running mode from the last answer Windows gave ("Normal", "Passive Mode" ...), or "" when there is none. Starts nothing."""
+    defender = (_cache["snapshot"] or {}).get("defender") or {}
+    return "" if "error" in defender else str(defender.get("mode") or "")
+
+
 def run(config: dict) -> CheckResult:
     own = config.get("checks", {}).get(CHECK_ID, {})
     cfg = {**DEFAULTS, **own}

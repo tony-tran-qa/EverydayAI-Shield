@@ -212,7 +212,7 @@ class TrayIcon:
             ("Open Dashboard", self._open, None),
             ("Run eShield Scan Now", self._scan_now, None),
             (None, None, None),
-            ("eShield On-Demand", self._toggle_on_demand, lambda item: self.app.on_demand_enabled()),
+            (lambda item: self.app.on_demand_text(), self._toggle_on_demand, lambda item: self.app.on_demand_enabled()),
             (None, None, None),
             ("Help", [("About EverydayAI-Shield", self._about, None), ("Open README", self._open_readme, None)], None),
             (None, None, None),
@@ -616,6 +616,9 @@ class EverydayAIShieldApp:
         name = self._cfg_names.get(check_id)
         if name is not None:
             name.configure(fg="#fff" if self._check_vars[check_id].get() else COLORS["text_muted"])
+        if check_id == on_demand_setting.CHECK_ID:
+            self._show_on_demand()
+            self.tray.refresh_menu()
 
     def _refresh_config_counts(self):
         enabled = self._cfg_enabled()
@@ -701,6 +704,22 @@ class EverydayAIShieldApp:
         cb = tk.Checkbutton(row, variable=var, bg=BG_CARD, activebackground=BG_CARD, fg="#fff", selectcolor=BG_MAIN,
                             text="Enabled", font=FONT_LABEL, command=lambda c=check_id: self._on_check_toggled(c))
         cb.grid(row=0, column=2, sticky="ne")
+        if check_id == on_demand_setting.CHECK_ID:
+            self._render_on_demand_switch(row)
+
+    def _render_on_demand_switch(self, row):
+        """The Defender scan is a step of the download guard, so its switch sits inside the guard's row, under the guard's own switch."""
+        self._od_var = tk.BooleanVar(value=on_demand_setting.wanted(self.config))
+        tk.Label(row, text=f"└ {on_demand_setting.FULL_NAME}", font=FONT_LABEL, fg=COLORS["text_body"], bg=BG_CARD,
+                 anchor="w").grid(row=1, column=0, columnspan=2, sticky="w", padx=(12, 0), pady=(8, 0))
+        self._od_box = tk.Checkbutton(row, variable=self._od_var, bg=BG_CARD, activebackground=BG_CARD, fg="#fff", selectcolor=BG_MAIN,
+                                      disabledforeground=COLORS["text_hint"], text="On", font=FONT_LABEL,
+                                      command=lambda: self._set_on_demand(self._od_var.get(), "Configure tab"))
+        self._od_box.grid(row=1, column=2, sticky="nw", pady=(8, 0))
+        self._od_note = tk.Label(row, font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD, anchor="w", justify="left", wraplength=240)
+        self._od_note.grid(row=2, column=0, columnspan=3, sticky="we", padx=(26, 0))
+        self._od_note.bind("<Configure>", lambda e, lbl=self._od_note: lbl.configure(wraplength=max(120, e.width - 4)))
+        self._show_on_demand()
 
     def _build_status_bar(self):
         bar = tk.Frame(self.root, bg=BG_SURFACE, height=24)
@@ -995,6 +1014,8 @@ class EverydayAIShieldApp:
             self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
             self.tab_bar.set_right_text(f"Last scan: {self.engine.last_scan_time}")
             self._update_tray(status)
+            self._show_on_demand()
+            self.tray.refresh_menu()
 
         self.root.after(0, _update)
 
@@ -1120,9 +1141,33 @@ class EverydayAIShieldApp:
         """The tray tick for eShield On-Demand: the download guard is on and its on-demand scan is not off."""
         return on_demand_setting.is_on(self.config)
 
+    def _defender_mode(self) -> str:
+        """What Windows last told the download_gates check about Defender, or "". Nothing is asked again."""
+        ask = getattr(self.registry._checks.get("download_gates"), "defender_mode", None)
+        return ask() if ask else ""
+
+    def on_demand_text(self) -> str:
+        """The tray label; it says "paused" while the scan is on but Defender is not the active antivirus."""
+        return on_demand_setting.menu_text(self.config, self._defender_mode())
+
+    def _show_on_demand(self):
+        """Bring the switch inside the download guard's row up to date (the row may be folded away or filtered out)."""
+        box = getattr(self, "_od_box", None)
+        if box is None or not box.winfo_exists():
+            return
+        state = on_demand_setting.state(self.config, self._defender_mode())
+        self._od_var.set(on_demand_setting.wanted(self.config))
+        box.configure(state="disabled" if not self.config["checks"][on_demand_setting.CHECK_ID].get("enabled", False) else "normal")
+        self._od_note.configure(text=on_demand_setting.STATUS[state])
+        guard = self._check_vars[on_demand_setting.CHECK_ID].get()              # the tray can switch the guard on as well
+        self._cfg_names[on_demand_setting.CHECK_ID].configure(fg="#fff" if guard else COLORS["text_muted"])
+
     def toggle_on_demand(self):
-        """Tray item: switch the eShield On-Demand scan on or off, save config.json and log every changed setting."""
-        turn_on = not self.on_demand_enabled()
+        """Tray item. The tray has its own thread, so the window's part runs in the window's thread."""
+        self.root.after(0, lambda: self._set_on_demand(not self.on_demand_enabled(), "tray"))
+
+    def _set_on_demand(self, turn_on, where):
+        """Switch the Defender scan of downloads on or off (one setting for the tray and the Configure tab), save it and log every change."""
         changes = on_demand_setting.set_on(self.config, turn_on)
         for name, (old, new) in changes.items():
             self.logger.info(f"setting: {name}: {old} -> {new}")
@@ -1130,10 +1175,13 @@ class EverydayAIShieldApp:
             save_config(self.config, CONFIG_PATH)
         except OSError as exc:
             self.logger.error(f"eShield On-Demand: could not save config.json ({type(exc).__name__}); the change lasts until restart")
-        self.logger.info(f"eShield On-Demand switched {'on' if turn_on else 'off'} from the tray")
+        self.logger.info(f"eShield On-Demand switched {'on' if turn_on else 'off'} from the {where}")
         var = getattr(self, "_check_vars", {}).get(on_demand_setting.CHECK_ID)
         if var is not None:                                  # keep the Configure tab's Enabled box in step
             var.set(bool(self.config["checks"][on_demand_setting.CHECK_ID].get("enabled", False)))
+            if hasattr(self, "_cfg_summary"):
+                self._refresh_config_counts()
+        self._show_on_demand()
         self.tray.refresh_menu()
 
     def restart_app(self):

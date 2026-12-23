@@ -26,6 +26,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Changed
 
+- **Defender scan of downloads (eShield On-Demand)**: the switch is now also in the Configure tab, inside the `download_guard` row, and has a clearer name. The tray and the tab change the same setting. Both say "paused" while Defender is not the active antivirus, and the switch is greyed out while the download guard is off. The scan itself is unchanged.
 - **Add Check tab removed**: it only showed sample code. Custom checks work as before (see "Adding Custom Checks" in the README); **Reload All Checks** is now on the Configure tab.
 
 ### Added (release 1.2.1.1, PATCH)

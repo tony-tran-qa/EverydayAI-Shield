@@ -220,3 +220,9 @@ def test_run_maps_results_and_severity_and_skips_off_windows(monkeypatch):
     assert dg.run({}).status == "ERROR" and dg.run({}).severity == "MEDIUM"
     monkeypatch.setattr(dg, "IS_WINDOWS", False)
     assert dg.run({}).status == "SKIP"
+
+
+def test_defender_mode_repeats_the_last_answer_and_asks_nothing(monkeypatch):
+    for snapshot, expected in ((None, ""), ({}, ""), ({"defender": {"error": "X", "mode": "Normal"}}, ""), ({"defender": {"mode": None}}, ""), ({"defender": {"mode": "Passive Mode"}}, "Passive Mode")):
+        monkeypatch.setitem(dg._cache, "snapshot", snapshot)
+        assert dg.defender_mode() == expected

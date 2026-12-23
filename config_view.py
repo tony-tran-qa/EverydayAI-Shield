@@ -20,6 +20,7 @@ FILTER_ENABLED = "Enabled"
 FILTER_DISABLED = "Disabled"
 DEFAULT_COLLAPSED = ()
 MAX_QUERY = 60
+ALSO_FOUND_BY = {"download_guard": "defender scan of downloads eshield on-demand"}      # words of a switch inside the row
 
 
 @dataclass
@@ -105,7 +106,7 @@ def matches(entry: Entry, enabled: dict, selected: str, query: str) -> bool:
         return False                                  # one severity was chosen
     q = clean_query(query).lower()
     if q:
-        hay = f"{entry.check_id} {entry.description}".lower()
+        hay = f"{entry.check_id} {entry.description} {ALSO_FOUND_BY.get(entry.check_id, '')}".lower()
         return all(word in hay for word in q.split())
     return True
 

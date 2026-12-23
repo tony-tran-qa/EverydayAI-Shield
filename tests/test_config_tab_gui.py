@@ -37,7 +37,7 @@ def root():
 
 METHODS = ("_build_config_tab", "_build_config_view_bar", "_cfg_enabled", "_on_cfg_filter", "_on_cfg_view_change", "_toggle_cfg_group",
            "_on_check_toggled", "_refresh_config_counts", "_render_config_rows", "_render_cfg_group_header", "_render_cfg_row",
-           "_scroll_router")
+           "_scroll_router", "_render_on_demand_switch", "_show_on_demand", "_set_on_demand", "_defender_mode", "on_demand_enabled")
 
 
 def build(shield, root, width=1000, height=700, tab="Configure", config=None):
@@ -46,7 +46,10 @@ def build(shield, root, width=1000, height=700, tab="Configure", config=None):
     frame.pack(fill="both", expand=True)
     shield.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.json"      # the view settings are saved beside this path: never the real one
     app = types.SimpleNamespace(root=root, cfg_frame=frame, config=config or {"checks": CHECKS, "scan_interval_seconds": 180},
-                                _save_config_changes=lambda: None, _reload_checks=lambda: None, _active_tab=tab, logger=logging.getLogger("cfgtab-test"))
+                                _save_config_changes=lambda: None, _reload_checks=lambda: None, _active_tab=tab, mode="", redrawn=[],
+                                logger=logging.getLogger("cfgtab-test"))
+    app.registry = types.SimpleNamespace(_checks={"download_gates": types.SimpleNamespace(defender_mode=lambda: app.mode)})
+    app.tray = types.SimpleNamespace(refresh_menu=lambda: app.redrawn.append(1))
     for name in METHODS:
         setattr(app, name, types.MethodType(getattr(cls, name), app))
     cls._build_config_tab(app)
@@ -266,3 +269,80 @@ def test_every_enabled_box_stays_inside_its_row_with_grouping(shield, root, widt
     for cb in rows_of(app):
         assert cb.winfo_rootx() + cb.winfo_width() <= cb.master.winfo_rootx() + cb.master.winfo_width()
         assert cb.master.winfo_rootx() + cb.master.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+
+
+# ---- the Defender scan of downloads, a switch inside the download guard's row
+
+@pytest.fixture
+def guard_tab(shield, root, monkeypatch):
+    saved = []
+    monkeypatch.setattr(shield, "save_config", lambda cfg, path: saved.append(dict(cfg["checks"]["download_guard"])))
+
+    def make(width=1000, **own):
+        config = {"scan_interval_seconds": 180, "checks": {**CHECKS, "download_guard": {"severity": "HIGH", "description": "Looks at new downloads", **own}}}
+        app = build(shield, root, width=width, config=config)
+        app.saved = saved
+        app._save_config_changes = lambda: config["checks"]["download_guard"].update(enabled=app._check_vars["download_guard"].get())
+        return app
+    return make
+
+
+def guard_box(app):
+    return next(w for w in app._od_box.master.winfo_children() if w.winfo_class() == "Checkbutton" and w is not app._od_box)
+
+
+@pytest.mark.parametrize("width", [560, 800, 1180])
+def test_the_scan_switch_sits_inside_the_guards_row_and_is_not_cut_off(root, guard_tab, width):
+    app = guard_tab(width=width, enabled=True)
+    row, name = app._od_box.master, app._cfg_names["download_guard"]
+    label = next(w for w in row.winfo_children() if w.winfo_class() == "Label" and w.cget("text").startswith("└"))
+    assert label.cget("text") == "└ Defender scan of downloads (eShield On-Demand)" and name.master is row
+    assert label.winfo_rooty() >= name.winfo_rooty() + name.winfo_height() and label.winfo_rootx() > name.winfo_rootx()
+    assert label.winfo_width() >= label.winfo_reqwidth() and label.winfo_rootx() + label.winfo_width() <= app._od_box.winfo_rootx()
+    assert app._od_box.winfo_rootx() == guard_box(app).winfo_rootx()                  # the two boxes stand under each other
+    for w in (app._od_box, app._od_note):
+        assert w.winfo_ismapped() and w.winfo_rootx() + w.winfo_width() <= row.winfo_rootx() + row.winfo_width()
+    assert app._od_note.winfo_rooty() >= label.winfo_rooty() + label.winfo_height()
+    assert app._cfg_summary.cget("text").startswith("25 checks")      # not a check of its own
+
+
+def test_it_says_what_the_scan_is_doing(guard_tab):
+    app = guard_tab(enabled=True)
+    assert app._od_note.cget("text").startswith("On, but only while") and app._od_var.get()
+    for mode, words in (("Passive Mode", "Paused: Defender is not the active antivirus"), ("Normal", "On: Defender scans")):
+        app.mode = mode
+        app._show_on_demand()
+        assert app._od_note.cget("text").startswith(words)
+
+
+def test_it_is_greyed_out_while_the_guard_is_off_and_comes_back_with_it(root, guard_tab):
+    app = guard_tab(enabled=False)
+    assert str(app._od_box.cget("state")) == "disabled" and app._od_note.cget("text").startswith("Off: it is part of the download guard")
+    guard_box(app).invoke()
+    assert str(app._od_box.cget("state")) == "normal" and app.redrawn == [1]
+
+
+def test_clicking_it_changes_only_the_scan_and_the_tray_follows(guard_tab, caplog):
+    app = guard_tab(enabled=True, on_demand_scan="auto")
+    with caplog.at_level(logging.INFO, logger="cfgtab-test"):
+        app._od_box.invoke()
+    assert app.saved[-1]["on_demand_scan"] == "off" and app.saved[-1]["enabled"] is True and app._od_note.cget("text") == "Off" and app.redrawn == [1]
+    assert "eShield On-Demand switched off from the Configure tab" in caplog.text
+    app._od_box.invoke()
+    assert app.saved[-1]["on_demand_scan"] == "auto" and app._od_var.get()
+
+
+def test_the_tray_switch_shows_in_the_tab(guard_tab):
+    app = guard_tab(enabled=False, on_demand_scan="off")
+    before = app._cfg_summary.cget("text")
+    app._set_on_demand(True, "tray")
+    assert app._od_var.get() and app._check_vars["download_guard"].get() and str(app._od_box.cget("state")) == "normal"
+    assert app._cfg_summary.cget("text") != before and app._cfg_names["download_guard"].cget("fg") == "#fff"
+
+
+def test_nothing_fails_while_the_row_is_not_drawn(guard_tab):
+    app = guard_tab(enabled=True)
+    app._cfg_query.set("check_number_05")
+    app._set_on_demand(False, "tray")
+    app._cfg_query.set("defender scan")
+    assert app._od_box.winfo_exists() and app._od_var.get() is False

@@ -210,3 +210,10 @@ def test_tint_mixes_a_colour_into_the_background():
 def test_tint_rejects_a_bad_colour(bad):
     with pytest.raises((ValueError, IndexError)):
         cv.tint(bad, "#000000")
+
+
+def test_the_switch_inside_the_download_guard_is_found_by_its_own_name():
+    e = cv.Entry("download_guard", "HIGH", "files")
+    other = cv.Entry("clipboard_exfil", "HIGH", "text")
+    for words in ("defender scan", "On-Demand", "eshield"):
+        assert cv.matches(e, {}, "Show All", words) and not cv.matches(other, {}, "Show All", words)
