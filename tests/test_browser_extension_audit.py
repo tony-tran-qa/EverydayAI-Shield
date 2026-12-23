@@ -92,11 +92,11 @@ class TestRun:
         assert r.status == "PASS" and any("whitelisted" in d for d in r.details)
 
     def test_whitelist_ignores_trademark_symbols_and_spacing(self, chrome):
-        chrome("McAfee®  WebAdvisor", permissions=["nativeMessaging"])
-        assert be.run(cfg(whitelist=["McAfee WebAdvisor"])).status == "PASS"
+        chrome("Example®  Tool", permissions=["nativeMessaging"])
+        assert be.run(cfg(whitelist=["Example Tool"])).status == "PASS"
 
     def test_normalize_name(self):
-        assert be.normalize_name("McAfee® WebAdvisor") == be.normalize_name("mcafee webadvisor")
+        assert be.normalize_name("Example® Tool") == be.normalize_name("example tool")
         assert be.normalize_name("Foo™   Bar") == "foo bar"
         assert be.normalize_name(None) == ""
         assert be.normalize_name("Claude") != be.normalize_name("Claude Evil Clone")

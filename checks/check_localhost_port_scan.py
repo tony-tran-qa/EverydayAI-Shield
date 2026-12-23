@@ -44,8 +44,6 @@ WINDOWS_SYSTEM_PROCS = {
     "SearchIndexer.exe", "MsMpEng.exe",
     # Lenovo
     "SmartConnect.exe", "NahimicService.exe", "LenovoVantageService.exe",
-    # McAfee
-    "McAfee", "mcshield.exe", "mfemms.exe",
 }
 AI_TOOL_PORTS = {
     11434: "Ollama",

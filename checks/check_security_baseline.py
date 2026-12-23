@@ -11,7 +11,7 @@ WARN - protection is on, but one of these is not as it should be:
          * Defender is the active engine and its signatures are older than `max_signature_age_days` (default 3)
          * a registered third-party product reports itself out of date / snoozed / expired (a hint from Windows Security Center)
          * a Windows Firewall profile (Domain, Private, Public) is off and no other firewall is registered as on
-PASS - protection is on and the points above are fine. The message names who is protecting (for example "McAfee (real-time on);
+PASS - protection is on and the points above are fine. The message names who is protecting (for example "ExampleAV (real-time on);
        Microsoft Defender passive").
 SKIP - not Windows.  ERROR - Windows could not be asked (the details name the part that failed; no command text is stored).
 

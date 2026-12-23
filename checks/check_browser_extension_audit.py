@@ -48,8 +48,8 @@ KNOWN_RISKY_EXTENSIONS = [
 
 
 def normalize_name(name: str) -> str:
-    """Case-fold and drop trademark symbols / extra spaces so 'McAfee(R) WebAdvisor'
-    matches a whitelist entry written as 'McAfee WebAdvisor'. Still an exact-name match."""
+    """Case-fold and drop trademark symbols / extra spaces so 'Example(R) Tool'
+    matches a whitelist entry written as 'Example Tool'. Still an exact-name match."""
     cleaned = (name or "").replace("®", "").replace("™", "").replace("©", "")
     return " ".join(cleaned.split()).casefold()
 

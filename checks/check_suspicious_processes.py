@@ -20,7 +20,7 @@ from engine import CheckResult
 
 
 SAFE_SCHTASK_OWNERS = {
-    "microsoft", "windows", "mcafee", "intel", "nvidia",
+    "microsoft", "windows", "intel", "nvidia",
     "adobe", "google", "mozilla", "system"
 }
 
@@ -241,7 +241,7 @@ def run(config: dict) -> CheckResult:
                 "1. Review scheduled tasks: schtasks /query /fo LIST /v\n"
                 "2. Clean registry Run keys: regedit → HKCU/HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n"
                 "3. Kill suspicious PowerShell: taskkill /IM powershell.exe /F (with caution)\n"
-                "4. Run McAfee full scan immediately if persistence is detected"
+                "4. Run a full scan with your antivirus (Windows Security > Virus & threat protection) immediately if persistence is detected"
             )
         )
 

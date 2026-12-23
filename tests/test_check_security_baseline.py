@@ -19,7 +19,7 @@ sb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sb)
 
 FW_ON = [{"name": n, "enabled": True} for n in ("Domain", "Private", "Public")]
-MCAFEE_ON, MCAFEE_STALE, DEFENDER_OFF, DEFENDER_ON = 266240, 266256, 393472, 397568     # 0x41000, 0x41010, 0x60100, 0x61000
+THIRD_PARTY_ON, THIRD_PARTY_STALE, DEFENDER_OFF, DEFENDER_ON = 266240, 266256, 393472, 397568     # 0x41000, 0x41010, 0x60100, 0x61000
 
 
 def defender(mode="Normal", realtime=True, antivirus=True, tamper=True, age=0, **extra):
@@ -38,7 +38,7 @@ def verdict(s, age=3):
 # ---- decoding the Security Center number (a hint) --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("state, realtime, signatures", [
-    (MCAFEE_ON, "on", "current"), (MCAFEE_STALE, "on", "out of date"), (DEFENDER_OFF, "off", "current"), (DEFENDER_ON, "on", "current"),
+    (THIRD_PARTY_ON, "on", "current"), (THIRD_PARTY_STALE, "on", "out of date"), (DEFENDER_OFF, "off", "current"), (DEFENDER_ON, "on", "current"),
     (0x42000, "snoozed", "current"), (0x43000, "expired", "current"), (0x4F000, "unknown", "current"), ("x", "unknown", "unknown"), (None, "unknown", "unknown")])
 def test_product_state_decoding(state, realtime, signatures):
     assert sb.decode_state(state) == {"realtime": realtime, "signatures": signatures}
@@ -51,10 +51,10 @@ def test_defender_active_with_tamper_protection_and_fresh_signatures_passes():
     assert status == "PASS" and "Microsoft Defender (active)" in message and "Windows Firewall on in all profiles" in message and details == [message.replace("Protection active: ", "")]
 
 
-def test_this_pcs_state_with_mcafee_primary_and_defender_passive_passes_and_says_who_protects():
-    s = snap(defender(mode="SxS Passive Mode", realtime=False), [{"name": "Windows Defender", "state": DEFENDER_OFF}, {"name": "McAfee", "state": MCAFEE_ON}])
+def test_this_pcs_state_with_another_antivirus_primary_and_defender_passive_passes_and_says_who_protects():
+    s = snap(defender(mode="SxS Passive Mode", realtime=False), [{"name": "Windows Defender", "state": DEFENDER_OFF}, {"name": "ExampleAV", "state": THIRD_PARTY_ON}])
     status, message, _d, _r = verdict(s)
-    assert status == "PASS" and "McAfee (real-time on)" in message and "sxs passive mode" in message and "Defender (active)" not in message
+    assert status == "PASS" and "ExampleAV (real-time on)" in message and "sxs passive mode" in message and "Defender (active)" not in message
 
 
 def test_after_the_third_party_product_is_gone_and_defender_stays_passive_it_fails():
@@ -76,13 +76,13 @@ def test_a_product_that_is_snoozed_or_expired_does_not_count_as_protecting():
 
 
 def test_a_third_party_product_that_is_on_makes_a_defender_that_is_off_acceptable():
-    assert verdict(snap(defender(realtime=False), [{"name": "SomeAV", "state": MCAFEE_ON}]))[0] == "PASS"
+    assert verdict(snap(defender(realtime=False), [{"name": "SomeAV", "state": THIRD_PARTY_ON}]))[0] == "PASS"
 
 
 def test_tamper_protection_off_warns_only_when_defender_is_the_active_engine():
     status, _m, details, _r = verdict(snap(defender(tamper=False)))
     assert status == "WARN" and any("Tamper Protection is off" in d and d.startswith("[~]") for d in details)
-    passive = snap(defender(mode="SxS Passive Mode", realtime=False, tamper=False), [{"name": "McAfee", "state": MCAFEE_ON}])
+    passive = snap(defender(mode="SxS Passive Mode", realtime=False, tamper=False), [{"name": "ExampleAV", "state": THIRD_PARTY_ON}])
     assert verdict(passive)[0] == "PASS"
 
 
@@ -94,18 +94,18 @@ def test_old_defender_signatures_warn_at_the_limit_plus_one_and_not_at_the_limit
 
 
 def test_a_third_party_product_out_of_date_or_snoozed_warns_as_a_hint():
-    out_of_date = snap(defender(mode="Passive Mode", realtime=False), [{"name": "McAfee", "state": MCAFEE_STALE}])
+    out_of_date = snap(defender(mode="Passive Mode", realtime=False), [{"name": "ExampleAV", "state": THIRD_PARTY_STALE}])
     status, _m, details, _r = verdict(out_of_date)
-    assert status == "WARN" and any("McAfee" in d and "out of date" in d and "hint" in d for d in details)
+    assert status == "WARN" and any("ExampleAV" in d and "out of date" in d and "hint" in d for d in details)
 
 
 def test_a_firewall_profile_that_is_off_warns_unless_another_firewall_is_registered_as_on():
     off = [{"name": "Domain", "enabled": True}, {"name": "Private", "enabled": True}, {"name": "Public", "enabled": False}]
     status, _m, details, _r = verdict(snap(firewall=off))
     assert status == "WARN" and any("off for: Public" in d for d in details)
-    other = [{"name": "Windows Firewall", "state": MCAFEE_ON}, {"name": "McAfee Firewall", "state": MCAFEE_ON}]
+    other = [{"name": "Windows Firewall", "state": THIRD_PARTY_ON}, {"name": "ExampleFW", "state": THIRD_PARTY_ON}]
     assert verdict(snap(firewall=off, firewalls=other))[0] == "PASS"
-    only_windows = [{"name": "Windows Firewall", "state": MCAFEE_ON}]
+    only_windows = [{"name": "Windows Firewall", "state": THIRD_PARTY_ON}]
     assert verdict(snap(firewall=off, firewalls=only_windows))[0] == "WARN"
 
 

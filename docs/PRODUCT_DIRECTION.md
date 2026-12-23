@@ -136,15 +136,15 @@ Detect DLLs that were added, removed or changed since an approved baseline.
 - **To decide:** optional password-protected (AES-256) copy of the baseline for off-machine backup, made by the owner. Shield sends nothing by email.
 - **Before release:** measure run time, CPU and baseline file size.
 
-#### Notes: what Windows and McAfee already do (2026-12-16, to research further)
+#### Notes: what Windows and a general antivirus already do (2026-12-16, to research further)
 These are working claims, not verified on this laptop.
 
 | Claim | Source | Still to check |
 |---|---|---|
 | `sfc /verifyonly` (admin) checks Windows protected system files without repairing them. | https://learn.microsoft.com/windows-server/administration/windows-commands/sfc | Does it report a new DLL added to System32? Assumed no, not tested. It is not expected to cover third-party app folders. |
 | Smart App Control judges apps when they try to run (cloud reputation, then signature). It is not a change detector. | https://support.microsoft.com/kb/5008908 | How it treats DLLs loaded by an allowed app. |
-| McAfee real-time scanning checks files when they are accessed and looks for threats. | https://download.mcafee.com/products/webhelp/4/1033/GUID-6FE31471-36A8-441E-B337-95D38BA0AFAB.html (older help version) | App behaviour monitoring and cloud threat intelligence in the current version. |
-| McAfee Total Protection has no baseline-and-compare feature. | None. Only "none found" in a quick search. | Check current McAfee documentation and the installed product's settings. |
+| Consumer antivirus suites scan files in real time when they are accessed and look for threats. | Vendor help page (older version); the product name and link were removed from this project. | Behaviour monitoring and cloud threat intelligence in the current version of the product actually installed. |
+| A consumer antivirus suite has no baseline-and-compare feature. | None. Only "none found" in a quick search. | Check the documentation and settings of the product actually installed. |
 
 ## 8. Measures of success
 
