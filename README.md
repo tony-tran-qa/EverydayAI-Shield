@@ -5,8 +5,8 @@
 A modular Windows security tool that monitors your laptop for threats
 specific to AI tools: Claude, ChatGPT, MCP servers, Ollama, and Claude Code.
 
-Designed to complement McAfee (not replace it) — focuses on AI-specific
-attack surfaces McAfee doesn't know about.
+Designed to complement your antivirus (not replace it) — focuses on AI-specific
+attack surfaces a general antivirus doesn't know about.
 
 ---
 
@@ -37,6 +37,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ai_sanity` | HIGH | A signature found something in the AI Activity log (a tunnel started, a fetched script piped into a shell, an assistant's MCP config rewritten, security tooling switched off, a log source gone silent ...). See [AI sanity check](#ai-sanity-check-signatures-over-the-ai-activity-log) |
 | `security_baseline` | HIGH | Nothing is actively protecting this PC (Defender passive or off and no other antivirus on), Defender Tamper Protection off, old Defender signatures, a product reporting itself out of date, a Windows Firewall profile off. See [Security baseline](#security-baseline-is-something-actually-protecting-this-pc) |
 | `ai_binary_signatures` | HIGH | A program an AI tool relies on (the assistants' own executables, node, python, git, the shells, ollama, any .exe an assistant's command named) has a changed signature, a changed signer, changed content with an unchanged version, or is unsigned. See [Binary signatures](#binary-signatures-are-the-programs-ai-tools-run-the-genuine-ones) |
+| `download_gates` | MEDIUM | A Windows protection that stops bad downloads and email attachments is switched off: the Mark of the Web policy (attachments no longer tagged), SmartScreen, and, while Defender is the active antivirus, its cloud protection, block at first sight, scanning of downloaded files and attachments. Attack surface reduction (ASR) rules are listed as notes. See [Download gates](#download-gates-are-the-protections-against-bad-downloads-switched-on) |
 
 ---
 
@@ -155,9 +156,9 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 
 `security_baseline` asks Windows, read-only, who is protecting this PC and whether the basics are on. It does not care which antivirus you run, so it keeps working when a product is installed, replaced or removed.
 
-- **FAIL** when no antivirus is actively protecting: Defender is not the active engine (passive mode, or real-time protection off) and no other registered product reports real-time protection on. This is the check that tells you Defender did not take over after a third-party suite (for example a McAfee trial) was uninstalled.
+- **FAIL** when no antivirus is actively protecting: Defender is not the active engine (passive mode, or real-time protection off) and no other registered product reports real-time protection on. This is the check that tells you Defender did not take over after a third-party suite (for example a trial of another suite) was uninstalled.
 - **WARN** when protection is on but: Defender is the active engine and Tamper Protection is off; Defender is the active engine and its signatures are older than `max_signature_age_days`; another product reports itself out of date, snoozed or expired (a hint from Windows Security Center); or a Windows Firewall profile is off and no other firewall is registered as on.
-- **PASS** names who protects, for example `McAfee (real-time on); Microsoft Defender sxs passive mode; Windows Firewall on in all profiles`.
+- **PASS** names who protects, for example `ExampleAV (real-time on); Microsoft Defender sxs passive mode; Windows Firewall on in all profiles`.
 - How: one hidden PowerShell call with a fixed script (`Get-MpComputerStatus`, `Get-NetFirewallProfile`, and the Security Center `AntiVirusProduct` / `FirewallProduct` classes). It only reads, prints JSON and sends nothing anywhere; a test fails if the script ever contains a changing verb. The Security Center `productState` number is decoded as a hint only (community-documented, not an official contract); Defender's own cmdlet is authoritative for Defender.
 - Cost: one PowerShell start per refresh, the answer is kept in memory for `max_cache_age_seconds` (default 900). Not measured inside the running Shield.
 - Revert: set `"enabled": false` for `security_baseline` in `config.json`. Settings: `severity`, `max_signature_age_days` (3), `max_cache_age_seconds` (900), `query_timeout_seconds` (60).
@@ -166,14 +167,25 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 
 `ai_binary_signatures` checks the programs themselves, not what they do: is `node.exe`, `python.exe`, `git.exe`, the shells, `ollama.exe`, the assistants' own `claude.exe` still the signed, unchanged program it was? A replaced interpreter is the supply-chain case an AI tool would run without noticing.
 
-- **Which programs:** the names in `watch` found on PATH and in `extra_dirs`, plus up to `max_log_paths` existing `.exe` paths that an assistant's own commands named in the newest AI Activity day files (the log stores shell command lines, not the path of each program, so only paths written out in a command can be found; a bare `node` is covered by the watch list instead).
+- **Which programs:** the names in `watch` found on PATH and in `extra_dirs`, every program in the approved baseline that still exists (so the PATH of the process that runs the scan, a window or a service, never makes an approved program look removed), plus up to `max_log_paths` existing `.exe` paths that an assistant's own commands named in the newest AI Activity day files (the log stores shell command lines, not the path of each program, so only paths written out in a command can be found; a bare `node` is covered by the watch list instead).
 - **How:** Windows itself (`Get-AuthenticodeSignature`, `Get-FileHash`, one hidden PowerShell call for the files whose size or modification time changed). Paths travel to PowerShell in an environment variable, never inside the command text. Nothing is sent anywhere: no VirusTotal, no hash lookup. Windows may contact the certificate authority to check revocation when it verifies a signature, as for any signed program; that is the operating system's behaviour.
 - **FAIL:** the signature no longer matches the file (changed after signing); a watched program whose signature is not trusted; a watched program that differs from the approved baseline in a way an update does not explain (the signer changed, or the content changed while the version did not).
-- **WARN:** a watched program is unsigned or could not be verified; no baseline approved yet; a program in the baseline is gone, or changed with a new version (re-approve after you checked it was your update); a program an assistant's command named is not trusted. Unsigned programs named only in the log (your own tools) are counted, not warned about.
+- **WARN:** a watched program is unsigned or could not be verified; no baseline approved yet; a program in the baseline is gone, or changed with a new version (re-approve after you checked it was your update); a program an assistant's command named is not trusted. Unsigned programs named only in the log (your own tools) are counted, not warned about. A file inside a Microsoft Store app folder (`WindowsApps`) is not signed one by one, so an unsigned one is a note, not a warning; a broken signature there still fails.
 - **Baseline:** `baseline\binary_baseline.json` (git-ignored, like the MCP baseline), written only by `python approve_binary_baseline.py` (`--dry-run` shows, `--yes` skips the prompt). It records only programs Windows reports as validly signed. A scan never writes it.
 - Cost: the first scan reads every program once (hashing large executables takes a moment); later scans reread only a file that changed, or after `max_cache_age_seconds` (default 6 hours). Not measured inside the running Shield.
 - Evidence, not a lock: the baseline file can be edited by anything that can write the Shield folder, and a signed program can still be malicious. A PASS means "signed by a trusted publisher and unchanged since you approved it".
 - Revert: set `"enabled": false` for `ai_binary_signatures` in `config.json`. Settings: `severity`, `watch`, `extra_dirs`, `use_activity_log`, `activity_dir`, `max_files`, `max_log_paths`, `max_programs`, `max_cache_age_seconds`, `query_timeout_seconds`; optional top-level `binary_baseline_path`.
+
+## Download gates: are the protections against bad downloads switched on?
+
+`download_gates` asks Windows, read-only, whether the protections that actually stop a bad download or email attachment are on. It scans no files and changes no setting; it names the gate that is open and the command you would run yourself. Design and the research behind it (how Defender, Sophos, Norton and others do it, what a user-mode tool can and cannot do): `docs/DOWNLOAD_PROTECTION_DESIGN.md`.
+
+- **Windows gates, whatever antivirus you run:** the Attachment Manager policy "Do not preserve zone information in file attachments" (`SaveZoneInformation = 1`) stops Windows tagging attachments with their origin, and SmartScreen, Office and antivirus products rely on that tag (`[!]`); SmartScreen app reputation switched off (`[~]`).
+- **Defender gates, only while Defender is the active engine:** cloud protection off, sample submission set to "always prompt" or "never send" (block at first sight does not work then), block at first sight off, scanning of downloaded files and attachments off, behaviour monitoring or script scanning off. While another antivirus is active (Defender passive) these are listed as "not enforced now" with what would apply when Defender takes over; they do not raise a warning.
+- **ASR rules:** email executables, downloaded scripts, unproven executables, obfuscated scripts and Office-created executables. Listed as notes (how many are in Block or Warn mode). Set `require_asr` to `true` to warn on the ones that are off or in audit mode. ASR works only with Defender as the antivirus.
+- **How:** one hidden PowerShell call (`Get-MpComputerStatus`, `Get-MpPreference`, four registry reads); the command text is fixed and nothing from the PC goes into it. Nothing is sent anywhere. Kept in memory for `max_cache_age_seconds` (default 900).
+- Not a blocker: this audits the gates; it does not scan or stop a file. A later phase (design, section 7) adds a read-only look at newly landed files.
+- Revert: set `"enabled": false` for `download_gates` in `config.json`. Settings: `severity`, `require_asr`, `asr_rules`, `max_cache_age_seconds`, `query_timeout_seconds`.
 
 ## Ollama exposure: expected status loopback only
 
@@ -443,6 +455,7 @@ EverydayAI-Shield/
 ├── everydayai-shield_service.py      # Windows service wrapper / headless runner
 ├── engine.py                # CheckResult model, CheckRegistry, ScanEngine, Logger
 ├── config_layers.py         # config.json + git-ignored config.local.json, merged on load, split on save
+├── version.py               # The one place the version number is written (MAJOR.MINOR.PATCH.BUILD); the status bar reads it
 ├── config.json              # All generic configuration (committed)
 ├── config.local.json        # This PC only (git-ignored; see config.local.example.json)
 ├── approve_mcp_baseline.py  # Explicitly writes the MCP baseline (never run by the scan)
@@ -476,6 +489,7 @@ EverydayAI-Shield/
 │   ├── check_ai_sanity.py                # Signatures over the AI Activity log (tunnels, piped installers, MCP config changes ...)
 │   ├── check_security_baseline.py        # Is an antivirus actively on, Defender tamper/signatures, firewall profiles (read-only)
 │   ├── check_ai_binary_signatures.py     # Authenticode signature + baseline of the programs AI tools run (read-only, nothing sent out)
+│   ├── check_download_gates.py           # Are SmartScreen, Mark of the Web, Defender cloud/download scanning and ASR rules on (read-only)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log
@@ -483,9 +497,9 @@ EverydayAI-Shield/
 
 ---
 
-## McAfee + EverydayAI-Shield: Division of Labour
+## Antivirus + EverydayAI-Shield: Division of Labour
 
-| Threat | McAfee | EverydayAI-Shield |
+| Threat | Antivirus | EverydayAI-Shield |
 |--------|--------|----------|
 | Known malware signatures | ✅ | — |
 | Ransomware behavior | ✅ | — |

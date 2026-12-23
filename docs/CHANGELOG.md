@@ -9,7 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ## [Unreleased]
 
-### Added (planned release 1.1.0, MINOR)
+### Added (release 1.2.0.0, MINOR)
+
+- Version: the interface now shows **v1.2.0.0** (it showed a hard-coded v1.0). The number lives in one file, `version.py` (MAJOR.MINOR.PATCH.BUILD; the status bar reads it, and an installer or an About box can read it the same way). A test fails if a version number is typed into the interface code again.
+- Status bar: removed leftover text that named another product (typed into the interface code, not detected, so it appeared on every PC). The bar now reads `EverydayAI-Shield v1.2.0.0 | N checks | Last: ...`.
+- No third-party antivirus product is named in code, docs or tests any more (a test guards it). What was vendor-specific is now per PC in the git-ignored `config.local.json`: `allowed_processes` (verified by path and signer), the browser-extension `whitelist`. Tests use neutral names (`ExampleAV`).
 
 - CI dependency audit: known findings that cannot be fixed yet are listed in `pip-audit-ignore.txt` with the reason and a review-by date; `audit_ignore.py` passes only the unexpired ones to `pip-audit --ignore-vuln`, and `tests/test_audit_ignore.py` fails after the date, so an exception cannot be forgotten. First entry: Pillow CVE-2026-137940 (ImageMath divide, fixed in Pillow 13.1.0, not released yet; Shield never uses ImageMath).
 - Claude Desktop Update card: counts install attempts per target version (events less than 10 minutes apart are one attempt) and shows first and last attempt time and whether it is installed. Only the newest 2 target versions are kept; counting starts at the first scan after this change.
@@ -134,7 +138,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - Browser extension audit false positives: `tabs` and `bookmarks` permissions demoted
   to informational (INFO tier), no longer trigger FAIL
 - Localhost port scan false positives: Windows system process safelist added
-  (svchost, lsass, wininit, services.exe, Lenovo, McAfee); Lenovo-specific ports
+  (svchost, lsass, wininit, services.exe, Lenovo); Lenovo-specific ports
   (50715, 9080), Ollama ports (11434, 60104), and Windows ports (5040, 7680) added
   to default safe list
 - `{checks,logs,assets}` bash brace expansion artifact removed from package

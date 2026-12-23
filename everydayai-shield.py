@@ -29,6 +29,7 @@ sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
 from history import History, summary
 import ack_all
+import version
 from gui_widgets import (RoundButton, RoundBadge, SHADOW, TabBar, AutoScrollbar, shade, needs_scrollbar,
                          wheel_steps)
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
@@ -532,7 +533,7 @@ def run(config: dict) -> CheckResult:
         bar.pack_propagate(False)
 
         self.status_bar_lbl = tk.Label(bar,
-            text="EverydayAI-Shield v1.0 | McAfee + EverydayAI-Shield | Checks: 0 loaded",
+            text=f"{version.display()} | Checks: 0 loaded",
             font=("Segoe UI", 8), fg=COLORS["text_hint"], bg=BG_SURFACE)
         self.status_bar_lbl.pack(side="left", padx=10)
 
@@ -587,7 +588,7 @@ def run(config: dict) -> CheckResult:
             self._render_card(r)
 
         self.status_bar_lbl.configure(
-            text=f"EverydayAI-Shield v1.0 | McAfee + EverydayAI-Shield | {len(results)} checks | "
+            text=f"{version.display()} | {len(results)} checks | "
                  f"Last: {self.engine.last_scan_time or '—'}"
         )
         self._update_ack_all(results)

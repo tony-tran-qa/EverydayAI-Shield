@@ -49,7 +49,6 @@
         "BlazeMeter | The Continuous Testing Platform",
         "JMeter Script Generator",
         "Adobe Acrobat: PDF edit, convert, sign tools",
-        "McAfee WebAdvisor",
         "ResumeGPT : AI Job Autofill & Best Resume"
       ]
     },
@@ -140,6 +139,14 @@
       "severity": "HIGH",
       "description": "Asks Windows (read-only) whether something is actively protecting this PC: FAIL when no antivirus is on (Defender passive or off and no other product on), WARN for Defender Tamper Protection off, old Defender signatures, a product that reports itself out of date, or a Windows Firewall profile off with no other firewall on. Works whichever antivirus is installed, so it also catches Defender not taking over after a third-party suite is removed.",
       "max_signature_age_days": 3,
+      "max_cache_age_seconds": 900,
+      "query_timeout_seconds": 60
+    },
+    "download_gates": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Asks Windows (read-only) whether the protections that stop bad downloads and email attachments are on: the Mark of the Web policy, SmartScreen and, while Defender is the active antivirus, its cloud protection, block at first sight and scanning of downloaded files. ASR rules are notes unless require_asr is true. Changes nothing, scans no files, sends nothing.",
+      "require_asr": false,
       "max_cache_age_seconds": 900,
       "query_timeout_seconds": 60
     },
