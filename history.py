@@ -20,7 +20,7 @@ STAMP = "%Y-%m-%d %H:%M:%S"
 MARKERS = {"\u26a0": None, "[!]": None, "\u26a1": "WARN", "[~]": "WARN", "[WARN]": "WARN"}
 
 
-def _key(status, text):
+def identity(status, text):
     """Identity of a finding. Process ids change between runs, so they are ignored."""
     return status, re.sub(r"(?i)\bpid\b[ =:#]*\d+", "pid", text)
 
@@ -34,7 +34,7 @@ def findings(result) -> dict:
         for marker, status in MARKERS.items():
             if line.startswith(marker):
                 status = status or result.status
-                found[_key(status, line)] = (status, line)
+                found[identity(status, line)] = (status, line)
     if not found:
         text = " ".join(result.message.split())[:300]
         found[(result.status, re.sub(r"\d+", "#", text))] = (result.status, text)
@@ -43,7 +43,7 @@ def findings(result) -> dict:
 
 def _row_key(row):
     if any(row["detail"].startswith(m) for m in MARKERS):
-        return _key(row["status"], row["detail"])
+        return identity(row["status"], row["detail"])
     return row["status"], re.sub(r"\d+", "#", row["detail"])
 
 

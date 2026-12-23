@@ -38,6 +38,7 @@ from datetime import date
 from pathlib import Path
 
 from engine import CheckResult
+from finding import Issue, from_issues
 
 CHECK_ID = "mcp_injection_exposure"
 
@@ -92,8 +93,8 @@ def scan_desktop_extensions(ext_dir: Path, patterns: list[str]):
         hit = matches_high_priv(ext_id, patterns)
         state = "ENABLED" if enabled else "disabled"
         if hit and enabled:
-            issues.append(f"Claude Desktop extension '{ext_id}' is ENABLED "
-                          f"(high-privilege: '{hit}')")
+            issues.append(Issue(f"Claude Desktop extension '{ext_id}' is ENABLED "
+                                f"(high-privilege: '{hit}')", "mcp_server", client="claude_desktop_extension", name=ext_id, file=str(f)))
         else:
             tag = " [high-privilege]" if hit else ""
             details.append(f"Extension {ext_id}: {state}{tag}")
@@ -115,8 +116,8 @@ def scan_mcp_server_files(paths: list[str], patterns: list[str]):
         for name, cfg in servers.items():
             hit = matches_high_priv(_server_text(name, cfg or {}), patterns)
             if hit:
-                issues.append(f"Manual MCP server '{name}' in {p.name} is configured "
-                              f"(always on while the client runs; high-privilege: '{hit}')")
+                issues.append(Issue(f"Manual MCP server '{name}' in {p.name} is configured "
+                                    f"(always on while the client runs; high-privilege: '{hit}')", "mcp_server", client="manual", name=name, file=str(p)))
     return issues, details
 
 
@@ -145,8 +146,8 @@ def scan_claude_code_config(path: Path, patterns: list[str]):
                 continue
             hit = matches_high_priv(_server_text(name, cfg or {}), patterns)
             if hit:
-                issues.append(f"Claude Code MCP server '{name}' ({scope}) is configured "
-                              f"(high-privilege: '{hit}')")
+                issues.append(Issue(f"Claude Code MCP server '{name}' ({scope}) is configured "
+                                    f"(high-privilege: '{hit}')", "mcp_server", client="claude_code", name=name, scope=scope, file=str(path)))
     details.append(f"Claude Code: {total} MCP server(s) configured across scopes")
     return issues, details
 
@@ -167,8 +168,8 @@ def scan_claude_code_allow_rules(path: Path, patterns: list[str]):
         server = r[len("mcp__"):].split("__", 1)[0]
         hit = matches_high_priv(server, patterns)
         if hit:
-            issues.append(f"Claude Code auto-approves '{r}' - no human approval "
-                          f"before high-privilege MCP tool calls ('{hit}')")
+            issues.append(Issue(f"Claude Code auto-approves '{r}' - no human approval "
+                                f"before high-privilege MCP tool calls ('{hit}')", "allow_rule", client="claude_code", rule=r, file=str(path)))
     return issues, details
 
 
@@ -253,6 +254,7 @@ def run(config: dict) -> CheckResult:
             message=f"{len(issues)} high-privilege MCP server(s) active - "
                     f"prompt injection can act on this PC: {issues[0]}",
             details=details + [f"⚠ {i}" for i in issues],
+            findings=from_issues(CHECK_ID, "FAIL", severity, issues, prefix="⚠ "),
             remediation=(
                 "1. Claude Desktop: Settings > Extensions > toggle the flagged extension OFF. "
                 "Turn it on only for a session that needs it, and off again after.\n"

@@ -16,6 +16,8 @@ from typing import Optional
 from logging.handlers import TimedRotatingFileHandler
 
 import config_layers
+import finding
+from check_runner import CheckRunner, limit_for, slowest
 
 # ─── Data Models ──────────────────────────────────────────────────────────────
 
@@ -28,6 +30,8 @@ class CheckResult:
     details: list = field(default_factory=list)
     timestamp: str = field(default_factory=lambda: datetime.now().isoformat())
     remediation: str = ""
+    findings: list = field(default_factory=list)   # the same findings as data (finding.py); filled after the check has run
+    seconds: float = 0.0                           # how long the check took
 
 
 # ─── Logger Setup ─────────────────────────────────────────────────────────────
@@ -70,6 +74,7 @@ class CheckRegistry:
         self.config = config
         self.logger = logger
         self._checks = {}
+        self._runner = CheckRunner()
         self._load_checks()
 
     def _load_checks(self):
@@ -108,22 +113,12 @@ class CheckRegistry:
                 ))
                 continue
 
-            try:
-                self.logger.debug(f"Running check: {check_id}")
-                result = module.run(self.config)
-                results.append(result)
-                self.logger.info(f"[{result.status}] {check_id}: {result.message}")
-                if result.details:
-                    for d in result.details:
-                        self.logger.debug(f"  └─ {d}")
-            except Exception as e:
-                self.logger.error(f"Check {check_id} raised exception: {e}")
-                results.append(CheckResult(
-                    check_id=check_id,
-                    status="ERROR",
-                    severity=check_cfg.get("severity", "MEDIUM"),
-                    message=f"Check crashed: {e}"
-                ))
+            self.logger.debug(f"Running check: {check_id}")
+            result = self._run(check_id, module, check_cfg)
+            results.append(result)
+            self.logger.info(f"[{result.status}] {check_id}: {result.message}")
+            for d in result.details or []:
+                self.logger.debug(f"  └─ {d}")
 
         return results
 
@@ -131,13 +126,29 @@ class CheckRegistry:
         module = self._checks.get(check_id)
         if not module:
             return None
-        try:
-            return module.run(self.config)
-        except Exception as e:
-            return CheckResult(
-                check_id=check_id, status="ERROR",
-                severity="MEDIUM", message=str(e)
-            )
+        return self._run(check_id, module, self.config.get("checks", {}).get(check_id, {}))
+
+    def _run(self, check_id, module, check_cfg) -> CheckResult:
+        """One check, inside its time limit. Always gives a CheckResult: a crash, a time-out or a wrong answer becomes an ERROR result."""
+        limit = limit_for(check_cfg, module)
+        outcome = self._runner.run(check_id, lambda: module.run(self.config), limit)
+        if outcome.state == "done" and isinstance(getattr(outcome.value, "status", None), str):
+            result = outcome.value
+            result.seconds = outcome.seconds
+            try:
+                if not finding.attach(result):
+                    self.logger.warning(f"Check {check_id}: its finding objects did not match its text; the text was used")
+            except Exception as e:                  # an extra view of the result must never cost the result itself
+                result.findings = []
+                self.logger.error(f"Check {check_id}: findings could not be read as data: {type(e).__name__}")
+            return result
+        message = {"done": "Check crashed: it did not return a result",
+                   "crashed": f"Check crashed: {outcome.error}",
+                   "timeout": f"Check did not finish within {limit:.0f} seconds; the other checks carried on",
+                   "busy": "Check is still running from an earlier scan; it was not started again"}[outcome.state]
+        self.logger.error(f"Check {check_id}: {message}")
+        return CheckResult(check_id=check_id, status="ERROR", severity=check_cfg.get("severity", "MEDIUM"), message=message,
+                           seconds=outcome.seconds)
 
     @property
     def check_ids(self) -> list[str]:
@@ -207,7 +218,7 @@ class ScanEngine:
             warns = [r for r in results if r.status == "WARN"]
             risks = [r for r in results if r.status == "WARN-RISK"]
             self.logger.info(f"Scan complete: {len(results)} checks | {len(fails)} FAIL | "
-                             f"{len(risks)} WARN-RISK | {len(warns)} WARN")
+                             f"{len(risks)} WARN-RISK | {len(warns)} WARN" + (f" | slowest: {slow}" if (slow := slowest(results)) else ""))
 
             for cb in self._callbacks:
                 try:

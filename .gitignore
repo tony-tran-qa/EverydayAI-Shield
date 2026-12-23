@@ -66,3 +66,8 @@ docs/EverydayAI_Feature_Improvement_Plan_*.md
 
 # This PC's own settings laid over config.json (see config_layers.py) - never commit
 config.local.json
+
+# Internal documents belong outside this folder; these patterns are a second barrier (see tests/test_private_documents.py)
+INTERNAL/
+docs/REDESIGN_*
+approvals.jsonl
