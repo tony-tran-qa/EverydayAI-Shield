@@ -12,7 +12,7 @@ import pytest
 import approvals
 import logchain
 from ai_evidence import __main__ as cli
-from ai_evidence import activity, inventory, model, report, trust
+from ai_evidence import activity, inventory, model, origin, report, trend, trust
 from ai_evidence.model import NOT_SHOWN, PARTLY, SHOWN, Period, Project
 
 HOME = "C:\\Work\\Demo-Project"
@@ -99,9 +99,9 @@ def test_counts(tmp_path, project):
     write_day(tmp_path, D2, [row("second " + here, day=D2)])
     t = activity.tally(tmp_path, project, PERIOD)
     assert t.ai == Counter(path=4, name=1) and t.in_project == 5
-    assert (t.ai_all, t.unknown, t.self_reported, t.unreadable, t.cut_short, t.problem) == (6, 2, 1, 0, 0, "")
+    assert (t.ai_all, t.unknown, t.started, t.self_reported, t.unreadable, t.cut_short, t.problem) == (6, 0, 2, 1, 0, 0, "")
     assert t.actors == Counter({"claude dsk": 4, "claude-cld": 1}) and t.tools["cmd.exe"] == 1
-    assert t.days == Counter({"2026-03-10": 4, "2026-03-11": 1}) and len(t.commands) == 4
+    assert t.days == {"2026-03-10": Counter(ai=4, started=2), "2026-03-11": Counter(ai=1)} and len(t.commands) == 4
     assert t.files == ["ai-activity-2026-03-10.jsonl", "ai-activity-2026-03-11.jsonl"]
 
 
@@ -109,7 +109,7 @@ def test_day_is_the_local_day_and_commands_without_a_hash_still_differ(tmp_path,
     early = datetime(2026, 3, 10, 0, 30).astimezone().astimezone(timezone(timedelta(hours=-12)))       # still the 9th over there
     write_day(tmp_path, D1, [row(HOME, ts=early.isoformat(), command_sha1=""), row(HOME + " b", command_sha1="")])
     t = activity.tally(tmp_path, project, PERIOD)
-    assert t.days == Counter({"2026-03-10": 2}) and len(t.commands) == 2
+    assert t.days == {"2026-03-10": Counter(ai=2)} and len(t.commands) == 2
 
 
 def test_old_actor_names_count_as_ai(tmp_path, project):
@@ -168,9 +168,9 @@ def test_answer_results(tmp_path, project):
     write_day(tmp_path, D1, [row(HOME), row(HOME, actor="other-ai")])
     named = activity.answer(activity.tally(tmp_path, project, PERIOD), Counter())
     assert named.tables[0]["rows"] == [(activity.LABELS["claude dsk"], 1), ("other-ai", 1)]
-    write_day(tmp_path, D1, [row(HOME), row(HOME, actor="unknown")])
+    write_day(tmp_path, D1, [row(HOME), row(HOME, actor="unknown", pid=9)])
     part = activity.answer(activity.tally(tmp_path, project, PERIOD), Counter())
-    assert part.result == PARTLY and part.limits[0].startswith("1 record(s) name the project") and not any("gate" in f[0] for f in part.facts)
+    assert part.result == PARTLY and part.limits[0].startswith("1 record(s) name the project, but nothing says") and not any("gate" in f[0] for f in part.facts)
 
 
 def test_command_text_never_reaches_the_answer(tmp_path, project):
@@ -259,7 +259,9 @@ def three_days(folder):
 def test_intact(tmp_path, log):
     three_days(tmp_path / "a")
     write_day(tmp_path / "a", D1 - timedelta(9), [row(day=D1 - timedelta(9))])
-    a, prints = trust.trust_answer(tmp_path / "a", log, PERIOD, D3)
+    a, extra = trust.trust_answer(tmp_path / "a", log, PERIOD, D3)
+    prints = extra["prints"]
+    assert extra["days"] == {"2026-03-10": (2, 0), "2026-03-11": (2, 0), "2026-03-12": (2, 0)} and extra["missing"] == 0
     assert a.result == SHOWN and a.summary == "No sign of editing in 6 record(s) over 3 day(s)."
     assert dict(a.facts) == {"Days in the period / days with records": "3 / 3", "Oldest record kept": "2026-03-01 (11 days ago)",
                              "Records that follow the tamper chain": 6, "Breaks in the chain: open / accepted by the owner": "0 / 0", "Approvals log": "intact"}
@@ -294,20 +296,27 @@ def test_a_broken_line_is_a_break(tmp_path, log):
     three_days(tmp_path)
     p = tmp_path / f"ai-activity-{D1}.jsonl"
     p.write_text("broken\n" + p.read_text(encoding="utf-8"), encoding="utf-8")
-    a, prints = trust.trust_answer(tmp_path, log, PERIOD, D3)
-    assert a.result == NOT_SHOWN and len(prints) == 3 and prints[0][2]
+    a, extra = trust.trust_answer(tmp_path, log, PERIOD, D3)
+    assert a.result == NOT_SHOWN and len(extra["prints"]) == 3 and extra["prints"][0][2]
 
 
 def test_gaps_make_it_partly(tmp_path, log):
     write_day(tmp_path / "b", D1, [row()])
     a, _ = trust.trust_answer(tmp_path / "b", log, PERIOD, D2)
     assert a.result == PARTLY and "1 day(s): 2026-03-11." in a.limits[0]                     # the 12th is still to come
+    assert trust.trust_answer(tmp_path / "b", log, PERIOD, D3)[1]["missing"] == 2
+    write_day(tmp_path / "e", D3, [row(day=D3)])
+    a, extra = trust.trust_answer(tmp_path / "e", log, PERIOD, D3)
+    assert a.result == PARTLY and extra["missing"] == 0 and "PC may have been off" not in text_of(a)
+    assert a.limits[0] == "The first 2 day(s) of the period are before the first record kept (2026-03-12). Nothing can be shown for them."
     three_days(tmp_path / "c")
     write_day(tmp_path / "c", D1, [row()], chained=False)
     heads = logchain.load_heads(tmp_path / "c")
     logchain.forget(heads, [f"ai-activity-{D1}.jsonl"])
     logchain.save_heads(tmp_path / "c", heads)
-    a, prints = trust.trust_answer(tmp_path / "c", log, PERIOD, D3)
+    a, extra = trust.trust_answer(tmp_path / "c", log, PERIOD, D3)
+    prints = extra["prints"]
+    assert extra["days"]["2026-03-10"] == (0, 1)
     assert a.result == PARTLY and "1 record(s) are from before the tamper chain started." in a.limits and prints[0][2] == ""
     three_days(tmp_path / "d")
     (tmp_path / "d" / logchain.HEADS_NAME).write_text("broken", encoding="utf-8")
@@ -325,8 +334,8 @@ def test_damaged_approvals_lower_the_trust_answer(tmp_path, log):
 
 def test_nothing_to_check(tmp_path, log):
     for folder in (tmp_path / "none", tmp_path):
-        a, prints = trust.trust_answer(folder, log, PERIOD, D3)
-        assert a.result == NOT_SHOWN and prints == []
+        a, extra = trust.trust_answer(folder, log, PERIOD, D3)
+        assert a.result == NOT_SHOWN and extra == {"prints": [], "days": {}, "missing": 0}
     write_day(tmp_path, D3 + timedelta(1), [row()])
     assert trust.trust_answer(tmp_path, log, PERIOD, D3)[0].result == NOT_SHOWN
 
@@ -337,13 +346,13 @@ def test_check_that_cannot_read(tmp_path, log, monkeypatch):
     def no(*a, **k):
         raise PermissionError
     monkeypatch.setattr(logchain, "check_folder", no)
-    a, prints = trust.trust_answer(tmp_path, log, PERIOD, D3)
-    assert a.result == NOT_SHOWN and "PermissionError" in a.summary and prints == []
+    a, extra = trust.trust_answer(tmp_path, log, PERIOD, D3)
+    assert a.result == NOT_SHOWN and "PermissionError" in a.summary and extra == {"prints": [], "days": {}, "missing": 0}
 
 
 def test_day_list():
     days = Period(D1, D1 + timedelta(11)).days()
-    assert trust.day_list(days[:10]).endswith("2026-03-19") and trust.day_list(days).endswith("2026-03-19 and 2 more")
+    assert model.day_list(days[:10]).endswith("2026-03-19") and model.day_list(days).endswith("2026-03-19 and 2 more")
 
 
 # ---- question 1
@@ -500,17 +509,30 @@ def test_data_is_plain_json(project):
 def test_build_puts_the_four_answers_together(tmp_path, pc, log):
     write_day(tmp_path / "act", D1, [row(HOME), row("elsewhere")])
     record(log)
-    answers, prints = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
+    answers, prints, measures, days = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
     assert [a.number for a in answers] == [1, 2, 3, 7] and [a.result for a in answers] == [NOT_SHOWN, SHOWN, PARTLY, PARTLY]
     assert dict(answers[2].facts) == {"AI log records in this project with a linked approval": "0 of 1"} and len(prints) == 1
+    assert days == {"2026-03-10": {"ai": 1, "chained": 2, "unchained": 0}}
+    assert measures == {"explained": 100.0, "linked": 0.0, "chained": 100.0, "silent": 0, "missing": 2}
+
+
+def test_build_compares_commits_with_the_records(tmp_path, pc, log):
+    (tmp_path / "Proj-One/.git/logs").mkdir(parents=True)
+    stamps = [int(datetime(2026, 3, d, 12).timestamp()) for d in (9, 10, 11, 12)]
+    (tmp_path / "Proj-One/.git/logs/HEAD").write_text("".join(f"0 1 A <a@b.c> {s} -0500\tcommit: x\n" for s in stamps), encoding="utf-8")
+    write_day(tmp_path / "act", D1, [row(str(tmp_path / "Proj-One"))])
+    write_day(tmp_path / "act", D2, [row("elsewhere", day=D2)])
+    answers, _p, measures, _d = cli.build(Project(tmp_path / "Proj-One"), PERIOD, folder=tmp_path / "act", gate=tmp_path, log=log, inventory=pc(), now=NOW)
+    assert measures["silent"] == 1 and answers[1].result == PARTLY and answers[1].limits[0].startswith("1 day(s) have commits but no AI record: 2026-03-11.")
 
 
 def test_arguments(tmp_path, capsys):
-    p, period, out = cli.parse([str(tmp_path)], D3)
+    p, period, out, name = cli.parse([str(tmp_path)], D3)
+    assert name is None and cli.parse([str(tmp_path), "--name", "a.exe=B"], D3)[3] == "a.exe=B"
     assert p.name == tmp_path.name and period == Period(D3 - timedelta(29), D3) and out == cli.default_out()
     assert cli.parse([str(tmp_path), "--days", "1"], D3)[1] == Period(D3, D3)
     assert cli.parse([str(tmp_path), "--from", "2026-03-10", "--to", "2026-03-11"], D3)[1] == Period(D1, D2)
-    assert cli.parse([str(tmp_path), "--to", "2026-03-11", "--days", "2", "--out", "x"], D3)[1:] == (Period(D1, D2), Path("x"))
+    assert cli.parse([str(tmp_path), "--to", "2026-03-11", "--days", "2", "--out", "x"], D3)[1:3] == (Period(D1, D2), Path("x"))
     for bad in ([str(tmp_path / "none")], [str(tmp_path), "--days", "0"], [str(tmp_path), "--from", "2026-03-20"], [str(tmp_path), "--from", "soon"]):
         with pytest.raises(SystemExit) as stop:
             cli.parse(bad, D3)
@@ -540,5 +562,186 @@ def test_whole_command(tmp_path, monkeypatch, capsys, broken):
     assert cli.main([str(work), "--out", str(tmp_path / "out")]) == 0
     said = capsys.readouterr().out
     assert ("default folders are used" in said) is broken and ("AI tools left 1 log record(s)" in said) is not broken and "Report: " in said
-    assert sorted(p.suffix for p in (tmp_path / "out").iterdir()) == [".html", ".json"]
+    assert sorted(p.suffix for p in (tmp_path / "out").iterdir()) == [".html", ".json", ".jsonl"]
+    assert "Trend: Records in this project whose origin is known: none yet -> " + ("nothing to measure" if broken else "100%") in said
+    assert cli.main([str(work), "--out", str(tmp_path / "out"), "--name", "code.exe=VS Code"]) == 0
+    assert "whose origin is known: " + ("nothing to measure -> nothing" if broken else "100% -> 100%") in capsys.readouterr().out
+    assert len(trend.read(tmp_path / "out", "Demo-Project")[0]) == 2 and origin.read_names(tmp_path / "out/names.json") == {"code.exe": "VS Code (named by the owner)"}
+    for wrong in ("code.exe", "=x", "code.exe= "):
+        assert cli.main([str(work), "--out", str(tmp_path / "out"), "--name", wrong]) == 2
+    assert "give both" in capsys.readouterr().out and len(trend.read(tmp_path / "out", "Demo-Project")[0]) == 2
     assert sorted((p, p.stat().st_mtime_ns) for p in (tmp_path / "act").iterdir()) == before and not (tmp_path / "home").exists()       # it only reads
+
+
+# ---- who started a record that names no actor
+
+def child(parent_pid, pid=50, exe="python.exe", line="", minute=0, **more):
+    ts = datetime(2026, 3, 10, 12, minute).astimezone().isoformat()
+    return row(HOME, actor="unknown", source="sysmon", tool="cmd.exe", pid=pid, parent=f"{exe} (pid {parent_pid}) {line}", ts=ts, **more)
+
+
+def test_children_of_an_ai_command_are_followed(tmp_path, project):
+    rows = [child(20, pid=30), child(10, pid=20), row("elsewhere", pid=10, source="proc")]           # stored child first: the order in the file does not matter
+    write_day(tmp_path, D1, [dict(r, ts=child(0, minute=m)["ts"]) for r, m in zip(rows, (2, 1, 0))])
+    t = activity.tally(tmp_path, project, PERIOD)
+    assert activity.answer(activity.Tally(ai=Counter(path=1), days={"a": Counter(ai=1), "b": Counter(started=1)}), Counter()).summary.endswith("on 1 day(s).")
+    assert t.started == 2 and t.in_project == 0 and t.unknown == 0 and t.days == {"2026-03-10": Counter(started=2)}
+    assert "nothing says who acted" not in text_of(activity.answer(t, Counter()))
+
+
+def test_same_time_as_the_parent(tmp_path, project):
+    write_day(tmp_path, D1, [child(10, pid=20), row("x", pid=10, source="proc")])
+    assert activity.tally(tmp_path, project, PERIOD).started == 1
+
+
+@pytest.mark.parametrize("minute, started", [(30, 1), (31, 0)])
+def test_an_old_process_number_means_nothing(tmp_path, project, minute, started):
+    write_day(tmp_path, D1, [row("x", pid=10), child(10, minute=minute)])
+    t = activity.tally(tmp_path, project, PERIOD)
+    assert (t.started, t.unknown) == (started, 1 - started)
+
+
+def test_a_process_number_used_again_by_another_program(tmp_path, project):
+    write_day(tmp_path, D1, [row("x", pid=10), child(99, pid=10, minute=1), child(10, pid=11, minute=2)])
+    t = activity.tally(tmp_path, project, PERIOD)
+    assert t.started == 0 and t.unexplained == Counter({"python.exe": 2})
+
+
+def test_text_run_inside_an_ai_process_counts_but_a_new_start_does_not():
+    from ai_sanity.records import from_row
+    see = lambda t, r, ai=False: t.see(from_row(r)[0], ai)
+    t = origin.Tracer()
+    assert see(t, row("x", pid=10), True) == ("", "")
+    assert see(t, row("y", pid=10, actor="unknown")) == (origin.AI, "")
+    assert see(t, row("y", pid=10, actor="unknown", source="proc")) == (origin.UNEXPLAINED, "not stated")
+    assert see(t, row("y", pid=10, actor="unknown")) == (origin.UNEXPLAINED, "not stated")
+    assert see(t, row("y", pid=None), True) == ("", "") and see(t, row("y", pid=None, actor="unknown")) == (origin.UNEXPLAINED, "not stated")
+
+
+def test_text_from_an_old_ai_process_does_not_end_the_link():
+    from ai_sanity.records import from_row
+    t = origin.Tracer()
+    at = lambda m: datetime(2026, 3, 10, 12, m).astimezone().isoformat()
+    steps = [(row("a", pid=10, ts=at(0)), True), (row("b", pid=10, ts=at(40), actor="unknown"), False), (row("c", pid=10, ts=at(20), actor="unknown"), False)]
+    assert [t.see(from_row(r)[0], ai)[0] for r, ai in steps] == ["", origin.UNEXPLAINED, origin.AI]
+
+
+def test_a_process_is_followed_across_midnight(tmp_path, project):
+    late = datetime(2026, 3, 10, 23, 55).astimezone().isoformat()
+    write_day(tmp_path, D1, [row("x", pid=10, ts=late)])
+    write_day(tmp_path, D2, [dict(child(10), ts=datetime(2026, 3, 11, 0, 5).astimezone().isoformat())])
+    assert activity.tally(tmp_path, project, PERIOD).started == 1
+
+
+def test_known_and_taught_programs(tmp_path, project):
+    write_day(tmp_path, D1, [child(1, exe="pythonw.exe", line="C:\\x\\EverydayAI-Shield.py"), child(1, exe="pythonw.exe", line="everydayai-handler.py"),
+                             child(1, exe="Code.exe"), child(1, exe="My Tool.exe"), row(HOME, actor="unknown", pid=77)])
+    t = activity.tally(tmp_path, project, PERIOD, {"CODE.exe": "VS Code"})
+    assert t.programs == Counter({"EverydayAI-Shield itself": 1, "EverydayAI-Handler": 1, "VS Code": 1})
+    assert t.unexplained == Counter({"my tool.exe": 1, "not stated": 1}) and t.days["2026-03-10"] == Counter(program=3, unexplained=2)
+    a = activity.answer(t, Counter())
+    assert dict(a.facts)["Records by other known programs"] == 3 and a.result == NOT_SHOWN
+    assert [x["title"] for x in a.tables] == ["Other known programs", "Unexplained, by the program that started them"]
+
+
+def test_parent_of():
+    assert origin.parent_of("Python.exe (pid 42) python x (pid 7)") == ("python.exe", 42)
+    assert origin.parent_of("") == origin.parent_of("python x") == origin.parent_of("a.exe (pid ?)") == ("", None)
+
+
+def test_names_file(tmp_path):
+    path = tmp_path / "n" / "names.json"
+    assert origin.read_names(path) == {}
+    origin.teach(path, " Code.EXE ", " VS Code ", D1)
+    origin.teach(path, "a.exe", "\u00c9", D2)
+    assert json.loads(path.read_text(encoding="utf-8")) == {"code.exe": {"name": "VS Code", "since": "2026-03-10"}, "a.exe": {"name": "\u00c9", "since": "2026-03-11"}}
+    assert [p.name for p in path.parent.iterdir()] == ["names.json"]
+    for bad in ("{broken", "[]", '{"a": 1}', '{"a": {"name": 1}}'):
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            origin.teach(path, "b.exe", "B", D1)
+        assert path.read_text(encoding="utf-8") == bad                                       # a damaged file is left as it is
+
+
+# ---- commits
+
+def test_commit_days(tmp_path):
+    assert activity.commit_days(tmp_path) == set()
+    (tmp_path / ".git/logs").mkdir(parents=True)
+    s = [int(datetime(2026, 3, d, 0, 30).timestamp()) for d in (10, 11, 12)]
+    (tmp_path / ".git/logs/HEAD").write_text(f"0 1 A B <a@b.c> {s[0]} -0500\tcommit: a\n1 2 A B <a@b.c> {s[1]} +0200\tcheckout: moving\n"
+                                             f"1 2 A B <a@b.c> {s[2]} +0200\tcommit (amend): > {s[1]} -0500 commit\n", encoding="utf-8")
+    assert activity.commit_days(tmp_path) == {D1, D3}
+
+
+def test_silent_days():
+    t = activity.Tally(days={"2026-03-10": Counter(ai=1), "2026-03-11": Counter(started=1), "2026-03-12": Counter(unexplained=4)})
+    assert activity.silent_days(t, {D1, D2, D3, D1 - timedelta(1)}, {D1, D2, D3}) == [D3]
+    assert activity.silent_days(t, {D3, D1 - timedelta(1)}, {D1 - timedelta(1)}) == [D1 - timedelta(1)]
+
+
+# ---- the trend
+
+def test_share():
+    assert [trend.share(*x) for x in ((0, 0), (0, 5), (5, 5), (1, 3), (9999, 10000))] == [None, 0.0, 100.0, 33.3, 99.9]
+
+
+def test_measure():
+    days = {"a": {"ai": 6, "started": 1, "program": 2, "unexplained": 1, "chained": 1, "unchained": 3}, "b": {}}
+    assert trend.measure(days, 3, 1, 2) == {"explained": 90.0, "linked": 50.0, "chained": 25.0, "silent": 1, "missing": 2}
+    assert trend.measure({}, 0, 0, 0) == {"explained": None, "linked": None, "chained": None, "silent": 0, "missing": 0}
+
+
+M1 = {"explained": 50.0, "linked": 0.0, "chained": None, "silent": 1, "missing": 0}
+M2 = {**M1, "explained": 99.5}
+
+
+def test_history_is_added_to_and_chained(tmp_path):
+    folder = tmp_path / "o"
+    assert trend.read(folder, "P") == ([], "")
+    trend.add(folder, "P", PERIOD, M1, {"2026-03-10": {"ai": 1}}, "2026-03-10 09:00")
+    trend.add(folder, "Other", PERIOD, M1, {}, "2026-03-11 09:00")
+    trend.add(folder, "P", PERIOD, M2, {}, "2026-03-12 09:00")
+    mine, problem = trend.read(folder, "P")
+    assert [r["measures"] for r in mine] == [M1, M2] and problem == "" and mine[0]["period"] == ["2026-03-10", "2026-03-12"]
+    path = folder / trend.FILE_NAME
+    path.write_text(path.read_text(encoding="utf-8").replace("50.0", "90.0", 1), encoding="utf-8")
+    assert trend.read(folder, "P")[1] == "The trend file was changed outside the program."
+    path.write_text('broken\n[1]\n{"project": "P"}\n{"project": "P", "measures": {}, "days": 5}\n{"project": "P", "measures": 5, "days": {}}\n', encoding="utf-8")
+    assert trend.read(folder, "P")[0] == []
+    trend.add(folder, "P", PERIOD, M1, {}, "x")
+    assert len(trend.read(folder, "P")[0]) == 1
+
+
+def test_compares_with_an_earlier_day():
+    runs = [{"made": f"2026-03-{d} 0{h}:00"} for d, h in ((9, 1), (10, 1), (10, 2))]
+    runs[0]["made"] = "2026-03-09 01:00"
+    assert trend.previous(runs, "2026-03-10 09:00") is runs[0] and trend.previous(runs, "2026-03-11 09:00") is runs[2]
+    assert trend.previous(runs[1:], "2026-03-10 09:00") is runs[2] and trend.previous([], "x") is None
+
+
+def test_trend_tables():
+    first = trend.tables([], M1, {}, "2026-03-12 09:00")
+    assert len(first) == 1 and first[0]["columns"][1] == "Last report" and first[0]["rows"][0][1:] == ("none yet", "50%") and first[0]["rows"][2][2] == "nothing to measure"
+    old = {"made": "2026-03-11 09:00-05:00", "measures": M1, "days": {"2026-03-10": {"ai": 9}, "2026-03-01": {"ai": 3, "unexplained": 1}, "x": 5}}
+    now = trend.tables([old], M2, {"2026-03-10": {"ai": 1, "started": 2, "program": 3, "unexplained": 2, "chained": 1, "unchained": 1}}, "2026-03-12 09:00")
+    assert now[0]["columns"][1] == "Last report (2026-03-11 09:00)" and [r[1:] for r in now[0]["rows"]][0::3] == [("50%", "99.5%"), ("1", "1")] and now[0]["rows"][4][1:] == ("0", "0")
+    assert now[1]["rows"] == [("2026-03-01", 3, 0, 0, 1, "75%", "nothing to measure"), ("2026-03-10", 1, 2, 3, 2, "75%", "50%")]
+    many = {f"2026-01-{d:02}": {"ai": 1} for d in range(1, 32)} | {"2026-02-01": {"ai": 1}}
+    rows = trend.tables([], M1, many, "x")[1]["rows"]
+    assert len(rows) == 31 and rows[0][0] == "2026-01-02" and rows[-1][0] == "2026-02-01"
+
+
+def test_trend_notes():
+    same = {"made": "2026-03-11", "version": trend.VERSION, "period": ["2026-03-10", "2026-03-12"]}
+    assert trend.notes([same], "", PERIOD, "2026-03-12") == []
+    assert trend.notes([], "P", PERIOD, "x")[0] == "P" and "first line of the trend" in trend.notes([], "", PERIOD, "x")[0]
+    other = trend.notes([{**same, "version": "0.0.1", "period": ["a", "b"]}], "", PERIOD, "2026-03-12")
+    assert len(other) == 2 and "0.0.1" in other[0] and "other dates" in other[1]
+
+
+def test_trend_on_the_page(project):
+    shown = {"tables": [{"title": "<b>", "columns": ["<i>"], "rows": [("<u>",)]}], "notes": ["<s>"]}
+    html = report.page(project, PERIOD, sample(), "now", shown)
+    assert ">Trend</h2>" in html and all(x in html for x in ("&lt;b&gt;", "&lt;i&gt;", "&lt;u&gt;", "&lt;s&gt;")) and "<u>" not in html and "<b>" not in html and "<s>" not in html
+    assert "Trend" not in report.page(project, PERIOD, sample(), "now") and report.data(project, PERIOD, [], [], "now", shown)["trend"] == shown

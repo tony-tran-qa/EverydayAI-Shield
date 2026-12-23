@@ -32,20 +32,27 @@ def _card(a) -> str:
     return "".join(out) + "</section>"
 
 
-def page(project, period, answers, made) -> str:
+def _trend(trend) -> str:
+    if not trend:
+        return ""
+    return ('<section class="card trend"><h2>Trend</h2>' + "".join(f"<h3>{escape(t['title'])}</h3>" + _table(t["columns"], t["rows"]) for t in trend["tables"])
+            + "<ul>" + "".join(f"<li>{escape(n)}</li>" for n in trend["notes"]) + "</ul></section>")
+
+
+def page(project, period, answers, made, trend=None) -> str:
     css = (Path(__file__).parent / "page.css").read_text(encoding="utf-8")
     title = f"AI evidence: {escape(project.name)}"
     glance = _table(("Question", "Result", "In short"), [(f"{a.number}. {a.question}", a.result, a.summary) for a in answers])
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>'
             f"<style>{css}</style></head><body><main><h1>{title}</h1>"
             f'<p class="soft">{period.first} to {period.last}. Made {escape(made)} by EverydayAI-Shield, AI Evidence Report {VERSION}.</p>'
-            f'<p class="note">{NOTE}</p>{glance}{"".join(map(_card, answers))}'
+            f'<p class="note">{NOTE}</p>{glance}{_trend(trend)}{"".join(map(_card, answers))}'
             f'<section><h2>Not covered yet</h2><ul>{"".join(f"<li>{escape(x)}</li>" for x in LATER)}</ul></section></main></body></html>')
 
 
-def data(project, period, answers, prints, made) -> dict:
+def data(project, period, answers, prints, made, trend=None) -> dict:
     return {"report": "ai-evidence", "version": VERSION, "made": made, "project": project.name, "period": [period.first.isoformat(), period.last.isoformat()], "note": NOTE,
-            "answers": [vars(a) for a in answers], "not_covered": list(LATER), "fingerprints": [{"file": f, "rows": n, "last_chain_value": v} for f, n, v in prints]}
+            "answers": [vars(a) for a in answers], "trend": trend, "not_covered": list(LATER), "fingerprints": [{"file": f, "rows": n, "last_chain_value": v} for f, n, v in prints]}
 
 
 def save(folder, project, period, html, content) -> Path:

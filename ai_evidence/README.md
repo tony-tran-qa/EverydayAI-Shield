@@ -14,7 +14,7 @@ It is not a check: it is not part of the scan, has no severity and sends no aler
 | Question | Where the answer comes from |
 |---|---|
 | 1. Which AI tools, models and MCP servers are here? | Program files, settings files, editor extensions, Ollama's model folder |
-| 2. What did AI do in this project? | The AI Activity log kept by EverydayAI-Handler, and the agent gate's log |
+| 2. What did AI do in this project? | The AI Activity log kept by EverydayAI-Handler, the agent gate's log, and the commit dates in the project's own Git log file |
 | 3. Who approved it? | The approvals log (`approvals.py`) |
 | 7. Can the records be trusted, and how far back do they go? | The hash chain over the AI Activity log and the approvals log |
 
@@ -22,6 +22,17 @@ Questions 4 (what left the PC), 5 (what AI may touch), 6 (libraries AI added) an
 
 **Results.** *Shown*: every source was there and readable. *Partly shown*: something is missing, and the answer says what. *Not shown*: there is no usable record.
 No result says that anything complies with a law or standard.
+
+**Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
+Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:
+
+    python -m ai_evidence C:\Work\MyProject --name code.exe="VS Code"
+
+The name is kept in `names.json` in the report folder and shown as "named by the owner". The report never makes up a name by itself.
+
+**Trend.** Each run adds one line to `history.jsonl` in the report folder (about 100 to 150 bytes per day of the period). The page shows five measures, then and now, and the last 31 days:
+records whose origin is known, AI records with a linked approval, records covered by the tamper check, days with commits but no AI record, and days without records.
+It compares with the newest report from an earlier day. Days whose log was deleted since stay in the trend. The lines are chained, so an edited history shows.
 
 **How a record is tied to the project.** Its command or parent must name the project folder in full, or the folder's name as a whole word (names under 6 letters need the full path).
 
@@ -33,6 +44,8 @@ questions behind an approval. The scope written in an approval is shown. Read th
 | File | Role |
 |---|---|
 | `model.py` | Answer, period, and how a text is matched to the project |
+| `origin.py` | Who started a record that names no actor, and the taught names |
+| `trend.py` | The history file and the trend |
 | `inventory.py`, `activity.py`, `trust.py` | Questions 1, 2, and 3 and 7 |
 | `report.py`, `page.css` | The page (no script, nothing loaded from the internet) and the JSON file |
 | `__main__.py` | The command |

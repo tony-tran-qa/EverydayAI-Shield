@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **AI Evidence Report 0.2.0**: works out who started records that name no actor (from process numbers and parent programs), lets the owner teach it a program's name (`--name code.exe="VS Code"`), names days with commits but no AI record, and keeps a trend of five measures (`history.jsonl`, chained). Days before the first record are now called that, and no longer "the PC may have been off".
 - **AI Evidence Report** (`ai_evidence/`, first version): `python -m ai_evidence <project folder>` writes one page (and a JSON file) that answers, from records already on this PC, which AI tools are here, what AI did in the project, who approved it, and whether the records can be trusted. It runs only when asked, only reads, sends nothing, is not a check and has no severity. No command text is copied into the page. See `ai_evidence/README.md`.
 - **Agent gate** (`gate/`): looks at an AI coding agent's tool call before it runs (package without a fixed version, very new package, web script into a shell, delete of a whole drive or user folder, protection switched off, credential files, changes to the agent's own settings). It only writes a local log; blocking and package age look-ups each need the owner's approval in the approvals log. Not connected to any agent until you add the hook (see `gate/README.md`).
 - **AI Sanity 0.4.1**: signature files carry detection data only.

@@ -1,4 +1,4 @@
-"""python -m ai_evidence <project folder> [--days 30 | --from 2026-01-01 --to 2026-01-31]"""
+"""python -m ai_evidence <project folder> [--days 30 | --from 2026-01-01 --to 2026-01-31] [--name code.exe="VS Code"]"""
 from __future__ import annotations
 
 import argparse
@@ -11,11 +11,12 @@ import approvals
 import config_layers
 from gate.hook import default_folder as gate_folder
 
-from . import activity, report, trust
+from . import activity, origin, report, trend, trust
 from .inventory import Inventory
 from .model import Period, Project
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+NAMES = "names.json"
 ACTIVITY_DEFAULT = "%USERPROFILE%\\EverydayAI-Handler\\ai-activity"
 
 
@@ -30,12 +31,15 @@ def activity_dir(config) -> str:
     return os.path.expandvars(found)
 
 
-def build(project, period, *, folder, gate, log, inventory, now) -> tuple:
-    """-> (answers, fingerprints)"""
-    counted = activity.tally(folder, project, period)
-    trusted, prints = trust.trust_answer(folder, log, period, now.date())
-    return [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period)),
-            trust.approvals_answer(log, period, counted.in_project, now), trusted], prints
+def build(project, period, *, folder, gate, log, inventory, now, names=None) -> tuple:
+    """-> (answers, fingerprints, measures, days)"""
+    counted = activity.tally(folder, project, period, names)
+    trusted, extra = trust.trust_answer(folder, log, period, now.date())
+    silent = activity.silent_days(counted, activity.commit_days(project.folder), {date.fromisoformat(d) for d in extra["days"]})
+    days = {d: {**counted.days.get(d, {}), "chained": extra["days"].get(d, (0, 0))[0], "unchained": extra["days"].get(d, (0, 0))[1]}
+            for d in sorted({*counted.days, *extra["days"]})}
+    return [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period), silent),
+            trust.approvals_answer(log, period, counted.in_project, now), trusted], extra["prints"], trend.measure(days, 0, len(silent), extra["missing"]), days
 
 
 def parse(argv, today) -> tuple:
@@ -45,6 +49,7 @@ def parse(argv, today) -> tuple:
     ap.add_argument("--from", dest="first", type=date.fromisoformat, metavar="YYYY-MM-DD")
     ap.add_argument("--to", dest="last", type=date.fromisoformat, metavar="YYYY-MM-DD")
     ap.add_argument("--out", type=Path, default=None, help="where the report goes (default %%USERPROFILE%%\\EverydayAI\\ai_evidence)")
+    ap.add_argument("--name", metavar="PROGRAM=NAME", help="teach the report who a program is, for example code.exe=\"VS Code\"")
     args = ap.parse_args(argv)
     if not Path(args.project).is_dir():
         ap.error("the project folder was not found")
@@ -52,25 +57,38 @@ def parse(argv, today) -> tuple:
         ap.error("--days must be 1 or more")
     last = args.last or today
     try:
-        return Project(Path(args.project).resolve()), Period(args.first or last - timedelta(days=args.days - 1), last), args.out or default_out()
+        return Project(Path(args.project).resolve()), Period(args.first or last - timedelta(days=args.days - 1), last), args.out or default_out(), args.name
     except ValueError as exc:
         ap.error(str(exc))
 
 
 def main(argv=None) -> int:
     now = datetime.now().astimezone()
-    project, period, out = parse(argv, now.date())
+    project, period, out, name = parse(argv, now.date())
+    known = out / NAMES
+    try:
+        if name:
+            origin.teach(known, *(name.split("=", 1) if "=" in name else (name, "")), now.date())
+        names = origin.read_names(known)
+    except (OSError, ValueError) as exc:
+        print(f"The taught names could not be used: {exc}")
+        return 2
     try:
         config = config_layers.load(BASE_DIR / "config.json")
     except (OSError, ValueError) as exc:
         print(f"config.json could not be read ({type(exc).__name__}); the default folders are used.")
         config = {}
-    answers, prints = build(project, period, folder=activity_dir(config), gate=gate_folder(), log=approvals.ApprovalLog(),
-                            inventory=Inventory(project, config.get("mcp_paths") or ()), now=now)
+    answers, prints, measures, days = build(project, period, folder=activity_dir(config), gate=gate_folder(), log=approvals.ApprovalLog(),
+                            inventory=Inventory(project, config.get("mcp_paths") or ()), now=now, names=names)
     made = now.isoformat(sep=" ", timespec="minutes")
-    path = report.save(out, project, period, report.page(project, period, answers, made), report.data(project, period, answers, prints, made))
+    earlier, problem = trend.read(out, project.name)
+    shown = {"tables": trend.tables(earlier, measures, days, made), "notes": trend.notes(earlier, problem, period, made)}
+    path = report.save(out, project, period, report.page(project, period, answers, made, shown), report.data(project, period, answers, prints, made, shown))
+    trend.add(out, project.name, period, measures, days, made)
     for a in answers:
         print(f"{a.number}. {a.question}  {a.result.upper()}\n   {a.summary}")
+    for label, then, current in shown["tables"][0]["rows"]:
+        print(f"Trend: {label}: {then} -> {current}")
     print(f"Report: {path}")
     return 0
 

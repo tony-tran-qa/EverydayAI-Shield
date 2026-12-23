@@ -42,6 +42,11 @@ def plain(text: str) -> str:
     return re.sub(r"[\\/]+", r"\\", text).lower()
 
 
+def day_list(days) -> str:
+    text = ", ".join(d.isoformat() for d in days[:10])
+    return text + (f" and {len(days) - 10} more" if len(days) > 10 else "")
+
+
 class Project:
     def __init__(self, folder):
         self.folder = str(folder).rstrip("\\/")

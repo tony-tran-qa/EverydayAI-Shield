@@ -6,14 +6,16 @@ private data, so it never reaches the report.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from ai_sanity.records import from_row
 
-from .model import NOT_SHOWN, PARTLY, SHOWN, Answer
+from . import origin
+from .model import NOT_SHOWN, PARTLY, SHOWN, Answer, day_list
 
 QUESTION = "What did AI do in this project?"
 ACTIONS = ("ps5", "ps7", "proc", "sysmon", "reported")      # other sources are status lines of the collector itself
@@ -28,17 +30,23 @@ class Tally:
     unreadable: int = 0
     ai_all: int = 0                                      # rows by a named AI tool, anywhere on this PC
     ai: Counter = field(default_factory=Counter)         # in the project: 'path' or 'name' -> rows
-    unknown: int = 0                                     # rows that name the project and no actor
+    started: int = 0                                     # rows without an actor that an AI tool's command started
+    programs: Counter = field(default_factory=Counter)   # rows without an actor, by the known program that started them
+    unexplained: Counter = field(default_factory=Counter)            # the rest, by the parent's file name
     self_reported: int = 0
     cut_short: int = 0                                   # AI rows whose text was cut before it was stored and that did not match
     commands: set = field(default_factory=set)
     actors: Counter = field(default_factory=Counter)
     tools: Counter = field(default_factory=Counter)
-    days: Counter = field(default_factory=Counter)
+    days: dict = field(default_factory=dict)             # day -> Counter of ai, started, program, unexplained
 
     @property
     def in_project(self) -> int:
         return sum(self.ai.values())
+
+    @property
+    def unknown(self) -> int:
+        return sum(self.unexplained.values())
 
 
 def file_day(path) -> date | None:
@@ -60,48 +68,76 @@ def is_ai(actor: str) -> bool:
     return bool(actor) and actor != "unknown"
 
 
-def tally(folder, project, period, pattern="ai-activity-*.jsonl") -> Tally:
-    out = Tally()
+def tally(folder, project, period, names=None, pattern="ai-activity-*.jsonl") -> Tally:
+    out, tracer = Tally(), origin.Tracer(names)
     if not Path(folder).is_dir():
         out.problem = "The AI Activity folder was not found"
         return out
     for path in day_files(folder, pattern, period, margin=1):
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if line.strip():
-                        _count(line, out, project, period)
+                rows = [r for r in (_row(line, out) for line in fh if line.strip()) if r]
+            for row in sorted(rows, key=lambda r: (r.ts, not is_ai(r.actor))):       # one day at a time; a child cannot come before its parent
+                _count(row, out, project, period, tracer)
             out.files.append(path.name)
         except OSError as exc:
             out.problem = f"{path.name} could not be read ({type(exc).__name__})"
     return out
 
 
-def _count(line, out, project, period):
+def _row(line, out):
     try:
         row, _reason = from_row(json.loads(line))
     except ValueError:
         row = None
     if row is None:
         out.unreadable += 1
-        return
+    return row
+
+
+def _count(row, out, project, period, tracer):
+    ai = is_ai(row.actor)
+    kind, label = tracer.see(row, ai)                    # every row, so a process is followed from outside the project or the period too
     day = row.ts.astimezone().date()
     if day not in period or row.source not in ACTIONS:
         return
-    ai, where = is_ai(row.actor), project.match(row.command + "\n" + row.parent)
+    where = project.match(row.command + "\n" + row.parent)
     out.ai_all += ai
     if not where:
         out.cut_short += ai and row.truncated
         return
+    counts = out.days.setdefault(day.isoformat(), Counter())
     if not ai:
-        out.unknown += 1
+        counts["started" if kind == origin.AI else kind] += 1
+        if kind == origin.AI:
+            out.started += 1
+        else:
+            (out.programs if kind == origin.PROGRAM else out.unexplained)[label] += 1
         return
+    counts["ai"] += 1
     out.ai[where] += 1
     out.self_reported += row.source == SELF_REPORTED
     out.actors[row.actor] += 1
     out.tools[row.tool_type or row.source] += 1
-    out.days[day.isoformat()] += 1
     out.commands.add(row.command_sha1 or row.command)
+
+
+def commit_days(folder) -> set:
+    """Local days on which something was committed in this copy of the project, from Git's own log file. No program is started."""
+    out = set()
+    try:
+        text = (Path(folder) / ".git" / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for m in re.finditer(r"> (\d{9,11}) [+-]\d{4}\tcommit\b", text):
+        out.add(datetime.fromtimestamp(int(m[1]), timezone.utc).astimezone().date())
+    return out
+
+
+def silent_days(t, commits, held) -> list:
+    """Days with a commit and a log, on which no record ties an AI tool to the project."""
+    busy = {day for day, c in t.days.items() if c["ai"] or c["started"]}
+    return sorted(d for d in commits if d in held and d.isoformat() not in busy)
 
 
 def gate_counts(folder, period) -> Counter:
@@ -121,7 +157,7 @@ def gate_counts(folder, period) -> Counter:
     return out
 
 
-def answer(t: Tally, gate: Counter) -> Answer:
+def answer(t: Tally, gate: Counter, silent=()) -> Answer:
     limits = ["One action can leave up to three log records (the program start, the script text, the system monitor), so records are not actions.",
               "Only actions whose command or parent names the project folder are counted. Work an AI tool did there without naming the folder is missing.",
               "Actions inside a vendor's cloud, and file changes made without a command, are not in these logs."]
@@ -130,7 +166,8 @@ def answer(t: Tally, gate: Counter) -> Answer:
     facts = [("Log records by AI tools in this project", t.in_project), ("Different commands in them", len(t.commands)),
              ("Named the folder in full / only by name", f"{t.ai['path']} / {t.ai['name']}"),
              ("Reported by the AI tool itself, not seen by Windows", t.self_reported),
-             ("Records that name the project but no actor", t.unknown),
+             ("Records those commands started (found by process number)", t.started), ("Records by other known programs", sum(t.programs.values())),
+             ("Unexplained: they name the project, nothing says who started them", t.unknown),
              ("Log records by AI tools on this whole PC", t.ai_all)]
     if gate:
         facts.append(("Agent gate, whole PC: fine / would ask / would refuse", f"{gate['allow']} / {gate['ask']} / {gate['deny']}"))
@@ -140,13 +177,15 @@ def answer(t: Tally, gate: Counter) -> Answer:
     if t.unreadable:
         gaps.append(f"{t.unreadable} log line(s) could not be used.")
     if t.unknown:
-        gaps.append(f"{t.unknown} record(s) name the project but not who acted. They may be you, a program or an AI tool.")
+        gaps.append(f"{t.unknown} record(s) name the project, but nothing says who acted. They may be you, a program or an AI tool.")
+    if silent:
+        gaps.append(f"{len(silent)} day(s) have commits but no AI record: {day_list(silent)}. Either no AI tool was used, or it worked in a way these logs do not see.")
     if t.cut_short:
         gaps.append(f"{t.cut_short} long AI command(s) were stored cut short, so a mention of the project may be lost.")
     tables = [{"title": title, "columns": [column, "Records"], "rows": rows} for title, column, rows in (
-        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("By program", "Program", t.tools.most_common(15)), ("By day", "Day", sorted(t.days.items())))
+        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("By program", "Program", t.tools.most_common(15)), ("Other known programs", "Program", t.programs.most_common()), ("Unexplained, by the program that started them", "Started by", t.unexplained.most_common(15)))
         if rows]
     if not t.in_project:
         return Answer(2, QUESTION, NOT_SHOWN, "No log record ties an AI tool to this project in this period.", facts, tables, gaps + limits)
     return Answer(2, QUESTION, PARTLY if gaps else SHOWN,
-                  f"AI tools left {t.in_project} log record(s) in this project on {len(t.days)} day(s).", facts, tables, gaps + limits)
+                  f"AI tools left {t.in_project} log record(s) in this project on {sum(1 for c in t.days.values() if c['ai'])} day(s).", facts, tables, gaps + limits)
