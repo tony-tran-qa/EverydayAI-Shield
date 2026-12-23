@@ -273,11 +273,16 @@ def _():
     assert [(s, a) for s, a, _c, _h in headers()] == [("PASS", " ")]
     assert set(app.check_cards) == {"ollama_exposure", "clipboard_exfil", "env_secrets_exposure", "mcp_package_integrity"}
     assert [l for l in cap.lines[n:] if "filter" in l] == ["INFO: Dashboard view: filter Show All -> PASS"]
-    assert not local_file.exists() and app._dash_collapsed == ["PASS", "SKIP"]      # nothing saved, the fold choice is untouched
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"dashboard_view": {"filter": "PASS"}}     # the last choice is remembered, beside config.json
+    assert app.dash_summary.cget("text").endswith("  |  filter: PASS, 4 shown")                              # and the bar says a filter is active
+    assert app._dash_collapsed == ["PASS", "SKIP"] and not (Path(tmp) / "config.json").exists()          # the fold choice is untouched
     h = [x[3] for x in headers()][0]
     assert h.bindings.get("<Button-1>") is None                                  # not foldable while one status is chosen
     app._dash_menu.invoke(0)
     assert app._dash_filter.get() == "Show All" and len(headers()) == 7 and "ollama_exposure" not in app.check_cards
+    assert json.loads(local_file.read_text(encoding="utf-8")) == {"dashboard_view": {"filter": "Show All"}}
+    assert "filter:" not in app.dash_summary.cget("text")
+    local_file.unlink()
 
 @check("Dashboard view: Needs attention leaves out PASS and SKIP; Show All brings them back as folded headers")
 def _():
@@ -527,6 +532,23 @@ def _():
     app.show_window(); assert not root.withdrawn
     shield.TRAY_AVAILABLE = False; app.tray.icon = None
     app._hide_window(); assert app.engine.stopped and root._destroyed
+
+@check("Dashboard view: a new start comes back with the last filter, and a saved filter that no longer exists falls back to Show All")
+def _():
+    config["dashboard_view"] = {"collapsed": [], "filter": "WARN"}
+    try:
+        a = shield.EverydayAIShieldApp()
+        assert a._dash_filter.get() == "WARN" and a._dash_dropdown.cget("text") == "WARN"
+        assert set(a.check_cards) == {"browser_extension_audit", "claude_desktop_update"}
+        assert a.dash_summary.cget("text").endswith("filter: WARN, 2 shown")
+        config["dashboard_view"] = {"collapsed": [], "filter": "NO-SUCH-STATUS"}
+        b = shield.EverydayAIShieldApp()
+        assert b._dash_filter.get() == "Show All" and len(b.check_cards) == 11
+        config["dashboard_view"] = {"collapsed": [], "filter": 42}
+        c = shield.EverydayAIShieldApp()
+        assert c._dash_filter.get() == "Show All"
+    finally:
+        config["dashboard_view"] = {"collapsed": []}
 
 @check("redraw is stable: repeated renders do not leak widgets")
 def _():

@@ -106,10 +106,10 @@ Config keys: `approved_mcp_packages`, `mcp_project_roots`, and optionally `mcp_b
 
 The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ERROR`, `WARN-RISK`, `WARN`, `PASS`, `SKIP` (an unknown status goes last). Each group has a header with the status badge and how many checks it holds; inside a group the highest severity comes first, then the name, so the order does not change between scans. A slim bar above the list holds the **Show:** drop-down on the left and a count line on the right (for example `21 checks: 1 WARN-RISK, 5 WARN, 15 PASS`).
 
-- **Folding:** click a group header (or press Enter or Space on it) to fold or open it. `PASS` and `SKIP` start folded, so the list opens on what needs attention; a folded group keeps its header and count, so nothing is hidden silently. Your choice is saved in `config.local.json` (`dashboard_view.collapsed`, git-ignored; `config.json` is never written for it).
-- **Show: drop-down:** `Show All`, `Needs attention` (everything except `PASS` and `SKIP`), then each status with its count, for example `WARN (5)`. Choosing one status shows only that group, open. The filter is not saved: every start shows `Show All`, so the dashboard never opens with something filtered out.
+- **Folding:** click a group header (or press Enter or Space on it) to fold or open it. `PASS` and `SKIP` start folded, so the list opens on what needs attention; a folded group keeps its header and count, so nothing is hidden silently. Your choice is remembered in `config.local.json` (`dashboard_view.collapsed`, git-ignored; `config.json` is never written for it).
+- **Show: drop-down:** `Show All`, `Needs attention` (everything except `PASS` and `SKIP`), then each status with its count, for example `WARN (5)`. Choosing one status shows only that group, open. The last choice is remembered too (`dashboard_view.filter`); while a filter is active the count line says so (`... | filter: WARN, 5 shown`), and a remembered status that no longer occurs falls back to `Show All`.
 - **Not affected:** the status badge in the header, the tray icon and `Ack-All` always use every result, whatever is shown. A scan redraws the list and keeps your filter and folded groups.
-- Revert: open every group (or set `"collapsed": []` under `dashboard_view` in `config.local.json`). Rules and logic: `dashboard_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
+- Revert: open every group and choose `Show All` (or delete the `dashboard_view` block in `config.local.json`). Rules and logic: `dashboard_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## Acknowledge All
 

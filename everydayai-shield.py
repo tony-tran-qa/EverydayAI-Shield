@@ -401,8 +401,8 @@ class EverydayAIShieldApp:
 
     def _build_view_bar(self):
         """Status filter (drop-down) and the count summary, in a slim bar above the alert list."""
-        self._dash_filter = tk.StringVar(value=dashboard_view.FILTER_ALL)   # not saved: every start shows everything
-        self._dash_filter_last = dashboard_view.FILTER_ALL
+        self._dash_filter = tk.StringVar(value=dashboard_view.read_filter(self.config))   # the last choice; the first redraw resets one that is gone
+        self._dash_filter_last = self._dash_filter.get()
         self._dash_collapsed = dashboard_view.read_collapsed(self.config)
         self._dash_groups = []
         bar = tk.Frame(self.dash_frame, bg=COLORS["bg_toolbar"], padx=16, pady=6)
@@ -437,6 +437,9 @@ class EverydayAIShieldApp:
         if new != self._dash_filter_last:
             self.logger.info(f"Dashboard view: filter {self._dash_filter_last} -> {new}")
             self._dash_filter_last = new
+            saved, why = dashboard_view.save_filter_local(CONFIG_PATH, new)
+            if not saved:
+                self.logger.warning(f"Dashboard view: the filter was not saved ({why})")
         self._render_cards(self.engine.last_results)
 
     def _toggle_group(self, status):
@@ -689,7 +692,7 @@ def run(config: dict) -> CheckResult:
             self._dash_filter.set(selected)
             self._dash_filter_last = selected
         self._rebuild_filter_menu(groups)
-        self.dash_summary.configure(text=dashboard_view.summary(groups))
+        self.dash_summary.configure(text=dashboard_view.summary(groups, selected))
         shown = dashboard_view.visible(groups, selected, self._dash_collapsed)
         if not shown:
             tk.Label(self.cards_frame, text=dashboard_view.empty_text(selected), font=FONT_BODY, fg=COLORS["text_muted"],

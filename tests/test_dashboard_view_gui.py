@@ -103,6 +103,26 @@ def test_the_filter_starts_on_show_all_and_shows_its_value(app):
     assert app._dash_dropdown.cget("text") == "Show All"
 
 
+def test_a_saved_filter_is_restored_and_a_choice_is_saved(shield, root, tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(shield, "CONFIG_PATH", tmp_path / "config.json")
+    a = types.SimpleNamespace(
+        root=root, config={"dashboard_view": {"filter": "WARN"}}, logger=logging.getLogger("test-dashboard-view-gui"), check_cards={},
+        run_scan_now=lambda: None, _acknowledge_all=lambda: None, dash_frame=tk.Frame(root), status_bar_lbl=tk.Label(root), tray=None,
+        engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks={}), history=None, last_results=list(RESULTS), last_scan_time="now"))
+    for name in METHODS:
+        setattr(a, name, types.MethodType(getattr(shield.EverydayAIShieldApp, name), a))
+    shield.EverydayAIShieldApp._build_header(a)
+    a.dash_frame.pack(fill="both", expand=True)
+    shield.EverydayAIShieldApp._build_dashboard_tab(a)
+    assert a._dash_filter.get() == "WARN" and a._dash_dropdown.cget("text") == "WARN"
+    a._render_cards(a.engine.last_results)
+    root.update()
+    assert set(a.check_cards) == {"d_warn", "e_warn"} and a.dash_summary.cget("text").endswith("filter: WARN, 2 shown")
+    a._dash_menu.invoke(0)
+    assert json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8")) == {"dashboard_view": {"filter": "Show All"}}
+
+
 @pytest.mark.parametrize("width,height", [(800, 560), (1020, 700), (1400, 900), (2000, 1000)])
 def test_bar_headers_and_rows_fit_at_every_width(app, root, width, height):
     size(root, width, height)

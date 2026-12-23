@@ -156,6 +156,16 @@ def test_empty_text():
     assert dv.empty_text("FAIL") == "No checks with status FAIL."
 
 
+def test_summary_line_says_so_while_a_filter_is_active():
+    groups = dv.group(SAMPLE)
+    assert dv.summary(groups, "Show All") == dv.summary(groups)
+    assert dv.summary(groups, "WARN").endswith("  |  filter: WARN, 2 shown")
+    assert dv.summary(groups, "Needs attention").endswith("  |  filter: Needs attention, 5 shown")
+    assert dv.summary(groups, "PASS").endswith("filter: PASS, 2 shown")                # a folded group still counts as shown when chosen
+    assert dv.summary(groups, "WARN").startswith("8 checks: 1 FAIL")                  # the counts still cover every result
+    assert dv.summary([], "WARN") == "No results yet"
+
+
 def test_summary_line():
     assert dv.summary(dv.group(SAMPLE)) == "8 checks: 1 FAIL, 1 ERROR, 1 WARN-RISK, 2 WARN, 2 PASS, 1 SKIP"
     assert dv.summary(dv.group([R("x", "PASS")])) == "1 check: 1 PASS"
@@ -196,6 +206,21 @@ def test_toggled_adds_and_removes_without_changing_the_input():
     assert dv.toggled(None, "WARN") == ["PASS", "SKIP", "WARN"]
 
 
+def test_read_filter_returns_the_saved_text_or_show_all():
+    assert dv.read_filter({"dashboard_view": {"filter": "WARN"}}) == "WARN"
+    for bad in (None, {}, "text", {"dashboard_view": None}, {"dashboard_view": {}}, {"dashboard_view": {"filter": 5}},
+                {"dashboard_view": {"filter": ""}}, {"dashboard_view": {"filter": "   "}}, {"dashboard_view": {"filter": None}}):
+        assert dv.read_filter(bad) == "Show All"
+
+
+def test_with_setting_keeps_the_other_keys_and_the_input():
+    local = {"keep": 1, "dashboard_view": {"collapsed": ["PASS"]}}
+    out = dv.with_setting(local, "filter", "WARN")
+    assert out == {"keep": 1, "dashboard_view": {"collapsed": ["PASS"], "filter": "WARN"}}
+    assert local == {"keep": 1, "dashboard_view": {"collapsed": ["PASS"]}}
+    assert dv.with_setting({"dashboard_view": 3}, "filter", "x") == {"dashboard_view": {"filter": "x"}}
+
+
 def test_with_collapsed_keeps_other_keys_and_does_not_change_the_input():
     local = {"keep": 1, "dashboard_view": {"other": True, "collapsed": ["PASS"]}}
     out = dv.with_collapsed(local, ["SKIP"])
@@ -215,6 +240,30 @@ def test_save_creates_the_local_file_and_never_touches_config_json(tmp_path):
     assert (ok, why) == (True, "")
     assert json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8")) == {"dashboard_view": {"collapsed": ["WARN"]}}
     assert cfg.read_text(encoding="utf-8") == '{"a": 1}'
+
+
+def test_save_filter_keeps_the_folded_groups_and_the_other_way_round(tmp_path):
+    cfg = tmp_path / "config.json"
+    cfg.write_text('{"a": 1}', encoding="utf-8")
+    assert dv.save_collapsed_local(cfg, ["WARN"]) == (True, "")
+    assert dv.save_filter_local(cfg, "PASS") == (True, "")
+    data = json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))
+    assert data == {"dashboard_view": {"collapsed": ["WARN"], "filter": "PASS"}}
+    assert dv.save_collapsed_local(cfg, ["SKIP"]) == (True, "")
+    assert json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))["dashboard_view"] == {"collapsed": ["SKIP"], "filter": "PASS"}
+    import config_layers
+    merged = config_layers.load(cfg)
+    assert dv.read_filter(merged) == "PASS" and dv.read_collapsed(merged) == ["SKIP"]
+
+
+def test_save_filter_cuts_a_long_value_and_leaves_an_unreadable_file_alone(tmp_path):
+    cfg = tmp_path / "config.json"
+    dv.save_filter_local(cfg, "x" * 100)
+    assert len(json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))["dashboard_view"]["filter"]) == 40
+    (tmp_path / "config.local.json").write_text("{bad", encoding="utf-8")
+    ok, why = dv.save_filter_local(cfg, "WARN")
+    assert ok is False and "JSONDecodeError" in why
+    assert (tmp_path / "config.local.json").read_text(encoding="utf-8") == "{bad"
 
 
 def test_save_keeps_the_other_local_settings(tmp_path):

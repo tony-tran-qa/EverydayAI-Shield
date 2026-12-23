@@ -7,9 +7,10 @@ groups (PASS, SKIP) folded so attention goes to what needs action, and a filter 
     severity comes first, then the check name, so the order does not change from scan to scan.
   * The filter is "Show All" (every group), "Needs attention" (everything except PASS and SKIP) or one status. A filter never hides a group
     silently: the drop-down lists every status with its count, and the summary line always counts all results.
-  * A folded group keeps its header and count. Which groups are folded is a personal setting (`dashboard_view.collapsed`, saved in the git-ignored
-    config.local.json); the default folds PASS and SKIP. Choosing one status in the filter shows that group open. The filter itself is NOT saved:
-    every start shows "Show All", so the dashboard never opens with something filtered out.
+  * A folded group keeps its header and count. Which groups are folded and the last filter are personal settings (`dashboard_view.collapsed` and
+    `dashboard_view.filter`, saved in the git-ignored config.local.json); the default folds PASS and SKIP and shows everything. Choosing one status
+    in the filter shows that group open. Because a remembered filter can hide rows, the count line says so whenever one is active
+    ("filter: WARN, 2 shown"), and a saved filter that no longer exists falls back to "Show All".
 """
 from __future__ import annotations
 
@@ -108,16 +109,35 @@ def read_collapsed(config) -> list:
     return normalize_collapsed(own["collapsed"])
 
 
-def with_collapsed(local: dict, collapsed) -> dict:
-    """A copy of the local settings layer with the folded list set. Other keys, also unknown ones, are kept as they are."""
+def read_filter(config) -> str:
+    """The saved filter text, or "Show All" when there is none or it is not text. Whether it still exists is decided by valid_filter()."""
+    own = (config or {}).get(SETTING_KEY) if isinstance(config, dict) else None
+    value = own.get("filter") if isinstance(own, dict) else None
+    return value if isinstance(value, str) and value.strip() else FILTER_ALL
+
+
+def with_setting(local: dict, key: str, value) -> dict:
+    """A copy of the local settings layer with one dashboard_view value set. Other keys, also unknown ones, are kept as they are."""
     out = dict(local)
     own = out.get(SETTING_KEY)
-    out[SETTING_KEY] = {**(own if isinstance(own, dict) else {}), "collapsed": normalize_collapsed(list(collapsed))}
+    out[SETTING_KEY] = {**(own if isinstance(own, dict) else {}), key: value}
     return out
 
 
+def with_collapsed(local: dict, collapsed) -> dict:
+    return with_setting(local, "collapsed", normalize_collapsed(list(collapsed)))
+
+
 def save_collapsed_local(config_path, collapsed, *, read_json=None, write_json=None) -> tuple:
-    """Save the folded list in config.local.json (git-ignored, personal), never in the tracked config.json.
+    return _save_local(config_path, lambda local: with_collapsed(local, collapsed), read_json, write_json)
+
+
+def save_filter_local(config_path, value, *, read_json=None, write_json=None) -> tuple:
+    return _save_local(config_path, lambda local: with_setting(local, "filter", str(value)[:40]), read_json, write_json)
+
+
+def _save_local(config_path, change, read_json, write_json) -> tuple:
+    """Save one dashboard_view value in config.local.json (git-ignored, personal), never in the tracked config.json.
     Returns (True, "") or (False, reason). A local file that cannot be read is left alone, like config_layers does."""
     import config_layers as cl
     read_json = read_json or cl.read_json
@@ -132,7 +152,7 @@ def save_collapsed_local(config_path, collapsed, *, read_json=None, write_json=N
         if not isinstance(local, dict):
             return False, f"{path.name} is not a JSON object; left as it is"
     try:
-        write_json(path, with_collapsed(local, collapsed))
+        write_json(path, change(local))
     except OSError as exc:
         return False, f"{path.name} could not be written ({type(exc).__name__})"
     return True, ""
@@ -167,11 +187,15 @@ def empty_text(selected: str) -> str:
     return f"No checks with status {selected}."
 
 
-def summary(groups) -> str:
-    """One line for the bar: '21 checks: 1 WARN-RISK, 5 WARN, 15 PASS'."""
+def summary(groups, selected: str = FILTER_ALL) -> str:
+    """One line for the bar: '21 checks: 1 WARN-RISK, 5 WARN, 15 PASS'. While a filter is active it adds '  |  filter: WARN, 5 shown'."""
     total = sum(g.count for g in groups)
     if not total:
         return "No results yet"
     parts = ", ".join(f"{g.count} {g.status}" for g in groups)
     word = "check" if total == 1 else "checks"
-    return f"{total} {word}: {parts}"
+    line = f"{total} {word}: {parts}"
+    if selected != FILTER_ALL:
+        shown = sum(g.count for g, _open in visible(groups, selected, ()))
+        line += f"  |  filter: {selected}, {shown} shown"
+    return line
