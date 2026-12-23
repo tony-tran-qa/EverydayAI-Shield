@@ -35,6 +35,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
 | `ai_activity_chain` | HIGH | The AI Activity log kept by EverydayAI-Handler was edited, shortened or had rows added by hand (hash chain, read-only). See [AI Activity log chain](#ai-activity-log-chain-fails-on-an-edited-log) |
 | `ai_sanity` | HIGH | A signature found something in the AI Activity log (a tunnel started, a fetched script piped into a shell, an assistant's MCP config rewritten, security tooling switched off, a log source gone silent ...). See [AI sanity check](#ai-sanity-check-signatures-over-the-ai-activity-log) |
+| `security_baseline` | HIGH | Nothing is actively protecting this PC (Defender passive or off and no other antivirus on), Defender Tamper Protection off, old Defender signatures, a product reporting itself out of date, a Windows Firewall profile off. See [Security baseline](#security-baseline-is-something-actually-protecting-this-pc) |
 
 ---
 
@@ -148,6 +149,17 @@ The **Ack-All** button (far right of the header, next to the status badge, with 
 - Settings (config.json, `ai_sanity`): `activity_dir` and `allowlist_file` (defaults are the Handler's own under `%USERPROFILE%\\EverydayAI-Handler`; set them to where the Handler's settings point, and do not commit that change), `max_files` (default 3), `max_cache_age_seconds` (default 900; 0 = run every scan), `severity`.
 - Packaging: pure Python plus the `ai_sanity\signatures` data folder; for PyInstaller add `--add-data "ai_sanity/signatures;ai_sanity/signatures"` (details in `ai_sanity\README.md`). The package has no settings file of its own.
 - Updating the package: change it in the UI style template, test it there, then copy the whole folder into the Handler and here. `check_ui_drift.py <app folder> --strict` (in the template) reports any difference. Never edit this copy.
+
+## Security baseline: is something actually protecting this PC?
+
+`security_baseline` asks Windows, read-only, who is protecting this PC and whether the basics are on. It does not care which antivirus you run, so it keeps working when a product is installed, replaced or removed.
+
+- **FAIL** when no antivirus is actively protecting: Defender is not the active engine (passive mode, or real-time protection off) and no other registered product reports real-time protection on. This is the check that tells you Defender did not take over after a third-party suite (for example a McAfee trial) was uninstalled.
+- **WARN** when protection is on but: Defender is the active engine and Tamper Protection is off; Defender is the active engine and its signatures are older than `max_signature_age_days`; another product reports itself out of date, snoozed or expired (a hint from Windows Security Center); or a Windows Firewall profile is off and no other firewall is registered as on.
+- **PASS** names who protects, for example `McAfee (real-time on); Microsoft Defender sxs passive mode; Windows Firewall on in all profiles`.
+- How: one hidden PowerShell call with a fixed script (`Get-MpComputerStatus`, `Get-NetFirewallProfile`, and the Security Center `AntiVirusProduct` / `FirewallProduct` classes). It only reads, prints JSON and sends nothing anywhere; a test fails if the script ever contains a changing verb. The Security Center `productState` number is decoded as a hint only (community-documented, not an official contract); Defender's own cmdlet is authoritative for Defender.
+- Cost: one PowerShell start per refresh, the answer is kept in memory for `max_cache_age_seconds` (default 900). Not measured inside the running Shield.
+- Revert: set `"enabled": false` for `security_baseline` in `config.json`. Settings: `severity`, `max_signature_age_days` (3), `max_cache_age_seconds` (900), `query_timeout_seconds` (60).
 
 ## Ollama exposure: expected status loopback only
 
@@ -428,6 +440,7 @@ EverydayAI-Shield/
 │   ├── check_browser_extension_audit.py  # Chrome/Edge extension risks
 │   ├── check_ai_activity_chain.py        # AI Activity log edited, cut or added to by hand (hash chain)
 │   ├── check_ai_sanity.py                # Signatures over the AI Activity log (tunnels, piped installers, MCP config changes ...)
+│   ├── check_security_baseline.py        # Is an antivirus actively on, Defender tamper/signatures, firewall profiles (read-only)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
     └── everydayai-shield.log                      # Rotating daily log
@@ -449,6 +462,7 @@ EverydayAI-Shield/
 | ngrok tunnels | Partial | ✅ |
 | Browser extension audit | ❌ | ✅ |
 | AI process beaconing | Partial | ✅ (AI-focused) |
+| Antivirus or firewall switched off, or Defender not taking over after a suite is removed | ✅ (its own console) | ✅ (`security_baseline`, vendor-neutral) |
 
 ---
 

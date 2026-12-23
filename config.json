@@ -134,6 +134,14 @@
       "allowlist_file": "%USERPROFILE%\\EverydayAI-Handler\\ai-sanity\\allowlist.txt",
       "max_files": 3,
       "max_cache_age_seconds": 900
+    },
+    "security_baseline": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Asks Windows (read-only) whether something is actively protecting this PC: FAIL when no antivirus is on (Defender passive or off and no other product on), WARN for Defender Tamper Protection off, old Defender signatures, a product that reports itself out of date, or a Windows Firewall profile off with no other firewall on. Works whichever antivirus is installed, so it also catches Defender not taking over after a third-party suite is removed.",
+      "max_signature_age_days": 3,
+      "max_cache_age_seconds": 900,
+      "query_timeout_seconds": 60
     }
   },
   "allowed_processes": [
