@@ -1,0 +1,11 @@
+/* The report page: the HTML theme (dark on screen, plain on paper). The window's own colours are in gui_theme.py. */
+:root{--bg:#0a0a0f;--card:#13131a;--line:#2a2a3d;--text:#e8e8f0;--soft:#a5a5b8;--shown:#4ade80;--partly:#fbbf24;--not:#f87171}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "DM Sans","Segoe UI",sans-serif}
+main{max-width:960px;margin:auto;padding:32px 20px}h1,h2{font-family:Syne,"Segoe UI",sans-serif;line-height:1.2;margin:0}h1{font-size:30px}h2{font-size:20px}
+h3{font-size:15px;margin:20px 0 6px}.soft{color:var(--soft)}.note{border-left:3px solid var(--partly);padding:6px 12px;margin:20px 0}
+.card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--c);border-radius:8px;padding:18px 20px;margin:18px 0}
+.shown{--c:var(--shown)}.partly{--c:var(--partly)}.not{--c:var(--not)}.badge{color:var(--c);border:1px solid var(--c);border-radius:20px;padding:1px 10px;font-size:13px;white-space:nowrap}
+.head{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{color:var(--soft);font-weight:600}
+summary{cursor:pointer;margin-top:14px;color:var(--soft)}li{margin:4px 0}
+@media print{:root{--bg:#fff;--card:#fff;--line:#bbb;--text:#000;--soft:#444;--shown:#15803d;--partly:#92400e;--not:#b91c1c}details::details-content{content-visibility:visible;display:block}}
