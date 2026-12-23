@@ -39,6 +39,8 @@ secrets.json
 *.bak[0-9]*
 *.bak-*
 *.bad-*
+_backup/
+_stage/
 
 # Approved MCP baseline (machine-local, written only by approve_mcp_baseline.py)
 baseline/
