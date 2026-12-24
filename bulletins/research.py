@@ -1,0 +1,208 @@
+"""One look at the bulletins: download the public lists, compare them with this PC, and write drafts of new checks. Started by hand, never by a scan.
+
+No AI is asked. What is found is a draft until the owner switches it on.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tomllib
+from datetime import datetime
+from pathlib import Path
+
+from . import feeds, rules, versions
+
+PRODUCTS = Path(__file__).with_name("products.toml")
+LAST = "last_look.json"
+MONTHS = 2                                     # Windows updates hold all earlier ones, so the newest months are enough
+RECORDS_PER_PROGRAM = 10                       # the newest entries: who has their fixes has the older ones too
+LIMITS = {"cisa": 20 * feeds.MB, "month": 120 * feeds.MB, "list": 5 * feeds.MB, "record": 5 * feeds.MB, "PyPI": 300 * feeds.MB, "npm": 900 * feeds.MB}
+CVE_PAGE = "https://www.cve.org/CVERecord?id="
+
+
+def _names(ids, most=3) -> str:
+    return ", ".join(ids[:most]) + (f" and {len(ids) - most} more" if len(ids) > most else "")
+
+
+class Look:
+    """Collects what one look found and what it could not see."""
+
+    def __init__(self, here, folder, say=print, fetch=feeds.fetch, now=None, products=PRODUCTS):
+        self.here, self.cache, self.say, self._fetch = here, Path(folder) / "cache", say, fetch
+        self.now = now or datetime.now().astimezone()
+        self.products = tomllib.loads(Path(products).read_text(encoding="utf-8"))
+        self.drafts: list = []
+        self.unsure: list = []                 # "this may concern you", with a link
+        self.missed: list = []                 # what was not looked at
+        self.seen: list = []                   # what was compared, for the owner
+        self.attacked: set = set()             # numbers of weaknesses used in attacks
+
+    # ---- small helpers
+
+    def get(self, url, name, limit):
+        return feeds.read_json(self._fetch(url, self.cache / name, LIMITS[limit]))
+
+    def part(self, title, work):
+        """One source. A failure is written down and the others go on."""
+        self.say(f"Looking at {title}...")
+        try:
+            self.seen.append(f"{title}: {work()}")
+        except (feeds.FeedError, OSError, ValueError, KeyError, ImportError) as exc:
+            text = str(exc) if isinstance(exc, feeds.FeedError) else type(exc).__name__
+            self.missed.append(f"{title}: {text}")
+
+    def add(self, **fields):
+        fields["ids"] = tuple(dict.fromkeys(fields.get("ids", ())))[:200]
+        try:
+            self.drafts.append(rules.make(found=self.now.isoformat(timespec="minutes"), **fields))
+        except rules.RuleError as exc:
+            self.missed.append(f"{fields.get('name')}: no check could be made ({exc})")
+
+    # ---- the sources
+
+    def cisa(self):
+        self.known = feeds.cisa(self.get(feeds.CISA, "cisa.json", "cisa"))
+        self.attacked = {k["cve"] for k in self.known}
+        return f"{len(self.known)} weaknesses that are used in attacks, newest from {self.known[0]['date']}"
+
+    def microsoft(self):
+        windows = self.here.windows
+        names = {windows.name: ("windows", windows.name, [windows.version])}
+        for product, start in self.products["microsoft"].items():
+            found = [p.version for p in self.here.programs if rules.same_name(start, p.name)]
+            if found:
+                names[product] = ("program", start, found)
+        listed, fixes = feeds.months(self.get(feeds.MICROSOFT, "microsoft.json", "list"), MONTHS), {n: [] for n in names}
+        for month in listed:
+            for name, rows in feeds.microsoft(self.get(f"{feeds.MICROSOFT.rsplit('/', 1)[0]}/cvrf/{month}", f"microsoft-{month}.json", "month"), names).items():
+                fixes[name] += rows
+        silent = []
+        for name, (kind, start, have) in names.items():
+            lowest = min(have, key=lambda v: versions.key(v) or [])
+            open_ = [f for f in fixes[name] if versions.compare(lowest, f["fixed"]) == -1]
+            if not fixes[name]:
+                silent.append(name)
+            if not open_:
+                continue
+            goal, ids = versions.highest(f["fixed"] for f in open_), sorted({f["cve"] for f in open_})
+            used = sorted({f["cve"] for f in open_ if f["exploited"]} | (set(ids) & self.attacked))
+            kb = next((f["kb"] for f in open_ if f["fixed"] == goal and f["kb"].isdigit()), "")
+            self.add(id=f"microsoft:{start}", kind=kind, name=start, source="Microsoft", ranges=({"from": "", "below": goal, "upto": ""},), urgent=bool(used), ids=(*used, *ids),
+                     title=f"{start} lacks fixes for {len(ids)} weakness(es)" + (f", {len(used)} of them used in attacks: {_names(used)}" if used else ""),
+                     close="Install the newest updates in Windows Settings, Windows Update, and restart." + (f" The fix is KB{kb}." if kb else "") if kind == "windows"
+                     else f"Update {start} to {goal} or newer.",
+                     links=(f"https://support.microsoft.com/help/{kb}",) if kb else ("https://msrc.microsoft.com/update-guide",))
+        if silent:
+            self.missed.append(f"Microsoft: no entry with a version for {', '.join(silent)} in {', '.join(listed)}")
+        return f"{', '.join(listed)} compared with {', '.join(sorted(n for n in names if n not in silent)) or 'nothing'}"
+
+    def _candidates(self):
+        """{installed program: the newest CISA entries that carry its name}. Microsoft's own products are compared above."""
+        out, vague = {}, set()
+        for k in self.known:
+            if k["vendor"] == "Microsoft":
+                continue
+            starts = [p["program"] for p in self.products["part"] if rules.same_name(p["vendor"], k["vendor"]) and set(rules.words(p["product"])) <= set(rules.words(k["product"]))]
+            starts = starts or [k["product"], f"{k['vendor']} {k['product']}"]
+            vendor = rules.words(k["vendor"])
+            for p in self.here.programs:
+                about = rules.words(p.name) + rules.words(p.publisher)
+                if any(rules.same_name(s, p.name) for s in starts) and (vendor[0] in about if vendor else False):
+                    out.setdefault(p, []).append(k)
+                elif "multiple products" in k["product"].lower() and vendor and vendor == rules.words(p.publisher)[:len(vendor)] and k["date"][:4] >= str(self.now.year - 1):
+                    vague.add((p.name, k["cve"], k["title"]))
+        return out, vague
+
+    def programs(self):
+        found, vague = self._candidates()
+        self.unsure += [f"{name}: {title}. The entry names no product: {CVE_PAGE}{cve}" for name, cve, title in sorted(vague)]
+        for program, entries in found.items():
+            ranges, hits = [], []
+            for k in entries[:RECORDS_PER_PROGRAM]:
+                try:
+                    record = feeds.cve_record(self.get(feeds.cve_url(k["cve"]), f"{k['cve']}.json", "record"))
+                except feeds.FeedError as exc:
+                    self.unsure.append(f"{program.name} {program.version}: {k['title']}. The record is {exc}: {CVE_PAGE}{k['cve']}")
+                    continue
+                mine = [a for a in record if set(rules.words(a["product"])) & set(rules.words(program.name))] or record
+                usable = [r for a in mine for r in a["ranges"] if any(r.values()) and all(versions.key(v) for v in r.values() if v)]
+                exact = [v for a in mine for v in a["versions"]]
+                if not usable and not exact:
+                    self.unsure.append(f"{program.name} {program.version}: {k['title']}. The record gives no version to compare: {CVE_PAGE}{k['cve']}")
+                elif versions.affected(program.version, usable, exact):
+                    ranges += [r for r in usable if versions.affected(program.version, [r])] or [{"from": program.version, "below": "", "upto": program.version}]
+                    hits.append(k)
+            if hits:
+                goal = versions.highest(r["below"] for r in ranges)
+                ids = [k["cve"] for k in hits]
+                self.add(id=f"cisa:{program.name}", kind="program", name=program.name, source="CISA", urgent=True, ids=ids,
+                         ranges=tuple({"from": r["from"], "below": r["below"], "upto": r["upto"]} for r in {json.dumps(r, sort_keys=True): r for r in ranges}.values()),
+                         title=f"{program.name} {program.version} has {len(ids)} weakness(es) used in attacks: {_names(ids)}",
+                         close=f"Update {program.name}" + (f" to {goal} or newer." if goal else " to the newest version, or remove it."), links=tuple(CVE_PAGE + c for c in ids[:3]))
+        return f"{len(self.here.programs)} installed programs compared with the CISA list, {len(found)} have a name on it"
+
+    def packages(self, ecosystem, kind, have, clean):
+        """`have`: {name: [versions]}"""
+        if not have:
+            return "no packages here"
+        file = self._fetch(feeds.OSV.format(ecosystem), self.cache / f"osv-{ecosystem}.zip", LIMITS[ecosystem])
+        found, bad = feeds.osv(file, set(have), clean)
+        if bad:
+            self.missed.append(f"{ecosystem} packages: {bad} entries could not be read")
+        for name, entries in sorted(found.items()):
+            mine = [e for e in entries if any(versions.affected(v, e["ranges"], e["versions"]) for v in have[name])]
+            if not mine:
+                continue
+            evil, ids = [e for e in mine if e["malicious"]], [i for e in mine for i in e["ids"]]
+            used = sorted(set(ids) & self.attacked)
+            hit = [r for e in mine for r in e["ranges"] if any(versions.affected(v, [r]) for v in have[name])]
+            exact = sorted({v for v in have[name] for e in mine if not versions.affected(v, e["ranges"]) and versions.affected(v, (), e["versions"])})
+            goal, here = versions.highest(r["below"] for r in hit), ", ".join(have[name])
+            self.add(id=f"osv:{ecosystem}:{name}", kind=kind, name=name, source="OSV", urgent=bool(evil or used), ids=ids, versions=tuple(exact), ranges=tuple(hit),
+                     title=(f"{name} {here} is reported as malicious: {_names([e['id'] for e in evil])}" if evil else
+                            f"{name} {here} has {len(mine)} known weakness(es): {_names([e['id'] for e in mine])}"),
+                     close=(f"Remove {name} now, and change the passwords and keys this PC holds." if evil else
+                            f"Update {name}" + (f" to {goal} or newer." if goal else ": no fixed version is named yet. Remove it if you do not need it.")),
+                     links=tuple(f"https://osv.dev/vulnerability/{e['id']}" for e in (evil or mine)[:3]))
+        return f"{len(have)} packages compared"
+
+    def run(self):
+        self.known = []
+        self.part("the CISA list", self.cisa)
+        self.part("Microsoft's monthly releases", self.microsoft)
+        if self.known:
+            self.part("installed programs", self.programs)
+        from .inventory import python_name
+        self.part("Python packages (OSV)", lambda: self.packages("PyPI", "python", {n: [v] for n, v in self.here.python.items()}, python_name))
+        self.part("npm packages (OSV)", lambda: self.packages("npm", "npm", {n: sorted(v) for n, v in self.here.npm.items()}, lambda n: n))
+        return self
+
+
+def look(here, folder=None, say=print, **more) -> dict:
+    """Look, merge the drafts into the rules, and write down what was seen. Raises RuleError when the rules cannot be read or written."""
+    folder = Path(folder) if folder else rules.default_folder()
+    store = rules.Store(folder)
+    old = store.load()                         # first: a damaged file is reported before anything is downloaded
+    done = Look(here, folder, say, **more).run()
+    # a source that could not be read says nothing about its old drafts, so they stay
+    failed = " ".join(done.missed)
+    lost = {"Microsoft": "Microsoft's monthly" in failed, "CISA": "CISA list" in failed or "installed programs" in failed, "OSV": "(OSV)" in failed}
+    now = {d.id for d in done.drafts}
+    new = rules.merge(old, done.drafts + [r for r in old if r.state == "draft" and r.id not in now and lost.get(r.source)])
+    store.save(new)
+    result = {"when": done.now.isoformat(timespec="seconds"), "seen": done.seen, "missed": done.missed, "unsure": done.unsure[:200],
+              "drafts": sum(r.state == "draft" for r in new), "on": sum(r.state == "on" for r in new)}
+    tmp = folder / (LAST + ".tmp")
+    tmp.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, folder / LAST)
+    return result
+
+
+def last_look(folder=None) -> dict:
+    """What the newest look wrote down; {} when there was none or it cannot be read."""
+    try:
+        data = json.loads(((Path(folder) if folder else rules.default_folder()) / LAST).read_text(encoding="utf-8"))
+        datetime.fromisoformat(data["when"])
+        return data if all(isinstance(data[k], list) for k in ("seen", "missed", "unsure")) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}

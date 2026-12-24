@@ -1,6 +1,7 @@
 """A check that could not look never says PASS. Every check that starts a program is run while its programs give no answer, an error or nothing."""
 import importlib.util
 import logging
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -17,8 +18,8 @@ QUIET = {"PASS"}
 # These keep files of their own or need Windows, so their own tests hold the same rule.
 OWN_TESTS = {"ai_binary_signatures": "test_check_ai_binary_signatures.py", "ai_service_block": "test_ai_block.py", "claude_desktop_update": "test_claude_desktop_update.py",
              "download_gates": "test_check_download_gates.py", "download_guard": "test_check_download_guard.py", "project_safety": "test_project_safety.py",
-             "python_packages": "test_check_python_packages.py", "security_baseline": "test_check_security_baseline.py"}
-STARTS_PROGRAMS = sorted(p.stem[6:] for p in (ROOT / "checks").glob("check_*.py") if "run_hidden" in p.read_text(encoding="utf-8"))
+             "project_undo": "test_undo.py", "house_rules": "test_house_rules.py", "python_packages": "test_check_python_packages.py", "security_baseline": "test_check_security_baseline.py"}
+STARTS_PROGRAMS = sorted(p.stem[6:] for p in (ROOT / "checks").glob("check_*.py") if re.search("run_hidden|ask_git", p.read_text(encoding="utf-8")))
 HERE = [c for c in STARTS_PROGRAMS if c not in OWN_TESTS]
 NOTHING_NEEDED = {("claude_code_permissions", "error"), ("claude_code_permissions", "nothing"), ("env_secrets_exposure", "error"), ("env_secrets_exposure", "nothing"),
                   ("mcp_package_integrity", "error"), ("mcp_package_integrity", "nothing"), ("mcp_package_integrity", "no answer"), ("mcp_package_integrity", "refused"),

@@ -11,6 +11,13 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Shield's own log** (`app_log.py`, `self_use.py`): it can no longer grow without end (5 MB per file, 50 MB together), a check is written only when it says something else than before, changed settings are written as old -> new, and the start, the end and a refused second start have a line. `--debug [minutes]` writes everything and what Shield itself uses.
+- **House rules** (`checks/check_house_rules.py`, `house_rules.toml`): your standing rules for AI agents as patterns, compared with the last commits and, when you switch it on, with the AI Activity log. Add your own in one block.
+- **PC settings** (`checks/check_pc_settings.py`, `pc_settings.toml`): warns when disk encryption, Secure Boot, memory integrity, UAC, Remote Desktop or another listed Windows setting is not as it should be. Read-only. The checks from bulletins can look at a Windows setting too (`--setting`).
+- **Undo** (`undo/`, `checks/check_project_undo.py`): shows what changed in your project folders since your starting point, one file per page with the lines before and now, and puts a file back when you say so. Off until you switch it on.
+- **MCP tool changes** (`mcp_tools/`, `checks/check_mcp_tool_changes.py`): warns when an MCP server changed its tools after you accepted them, with the old and the new text. A server is started and asked only when you press the button and say Yes for it.
+- **Security bulletins** (`bulletins/`, `checks/check_security_bulletins.py`): one button compares the public lists of Microsoft, CISA and OSV with this PC and writes drafts of new checks; you switch them on. `python -m bulletins add` makes a check from anything you read. A scan uses no network for it.
+- **Quiet start:** the window shows the results of the last scan at once. The first new scan starts after 10 seconds and replaces them when it is complete.
 - **Block ChatGPT and Gemini web sites** in Chrome and Edge (`ai_block.py`, `ai_services.toml`): off by default, with the same preview, yes and administrator question as the other AI services, and one click to undo.
 - **A check that could not look never says PASS.** When a command gives no answer in time, or a file cannot be read, the card says "Not fully checked" and what was not seen (`engine.not_seen`, `process_utils.could_not_look`). This works for every check, also one you add yourself.
 - **Check and accept** on the AI Sanity and AI Activity Chain cards (`review.py`, `review_window.py`): look at each finding with its full text and accept what is yours with a reason. EverydayAI-Handler is no longer needed for this; both programs use the same lists.

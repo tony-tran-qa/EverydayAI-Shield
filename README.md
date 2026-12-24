@@ -25,6 +25,11 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `mcp_injection_exposure` | HIGH | High-privilege MCP servers (shell, registry, file-write) left ON — see [MCP injection exposure](#mcp-injection-exposure-expected-status-off) |
 | `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
+| `security_bulletins` | HIGH | A published weakness concerns this PC: checks that came from Microsoft, CISA or OSV bulletins, or from you, and that you switched on. See [Security bulletins](#security-bulletins-does-a-new-weakness-concern-this-pc) |
+| `house_rules` | MEDIUM | Did an AI agent do something you told it never to do? Your standing rules as patterns over commits and logged commands. See [House rules](#house-rules-did-the-ai-keep-to-them) |
+| `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
+| `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
+| `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
 | `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
 | `agent_instructions` | HIGH | A file that tells AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands) holds hidden text, a line that asks for something harmful, or changed for all your projects. See [Agent instruction files](#agent-instruction-files-what-are-your-ai-agents-told) |
@@ -248,6 +253,101 @@ An AI agent with permission to change files can also delete them, by mistake or 
 - **Read-only:** it counts files by name and size and asks git for its state. It opens none of your files, and never deletes, restores, commits or pushes. File names are kept in `history\project_safety.json` (local, git-ignored).
 - "Not committed" compares sizes and times, not content. After a tool only touched a file, run `git status` once in the folder; git then notices that nothing changed.
 - Revert: set `"enabled": false` for `project_safety`.
+
+## House rules: did the AI keep to them?
+
+You tell an AI agent "never put your name in my commits" or "never force a push". `house_rules` looks whether it was done anyway. No AI is asked: a rule is a pattern, so the same work always gives the same answer.
+
+- **Looked at:** the text of the last 200 commits in your project folders (the folders of `project_safety`), and, only when you set `"read_activity_log": true`, the commands in the AI Activity log of EverydayAI-Handler (newest 3 days, `max_files`).
+- **Rules that come with it** (`house_rules.toml`): an AI tool named as author of a commit, a forced push, skipped commit checks (`--no-verify`), and thrown away work (`git reset --hard` and the like).
+- **Your own** go in `%USERPROFILE%\EverydayAI\house_rules.toml`, one block each. The same `id` replaces a rule, `on = false` switches it off:
+
+      [[rule]]
+      id = "no-installs"
+      look = "commands"
+      never = '{CMD}pip3?\s+install'
+      unless = 'approval A-\d{4}'
+      title = "Something was installed without a yes"
+
+- **WARN** names the commit or the line in the log, never the text. **Acknowledge** when you have seen it. A damaged rules file is an **ERROR**.
+- The log also holds commands that you typed. A rule that cannot be written as a pattern cannot be checked here.
+- Revert: set `"enabled": false` for `house_rules`.
+
+## Undo: what did the AI change, and can I put it back?
+
+`project_undo` keeps the earlier content of your project files, so a change can be looked at and taken back, whoever made it: an AI agent, a program or you. It works for files that were never committed, and for changes an agent made with a command.
+
+It is **off** until you switch it on in the Configure tab, because it keeps copies of your project files on this PC.
+
+1. Before an AI agent starts, press **Start from now** on the card.
+2. Afterwards press **Look at the changes**. One page per file: the lines before (`-`) and now (`+`), and between which two scans it changed.
+3. **It is fine**, or **Put it back**.
+
+- **Folders:** the same as for `project_safety` (its `folders` and `skip_folders`).
+- **Every scan** compares sizes and times and reads only files that are new or changed.
+- **Nothing is put back by itself.** A file is put back only while it still is what the page showed; if you worked on it since, it is left alone. What it held is kept first, so putting back can be undone too. A new file is moved to the undo folder, never deleted.
+- **Not copied, only listed:** files with a name that can hold keys or passwords (`.env`, `*.pem`, `*token*` and so on), and files over 5 MB. **Left out:** what git ignores, and folders that tools make again.
+- **Without the window:** `python -m undo`, `python -m undo versions <file>`, `python -m undo put-back <file> <version>`.
+- **Size:** `%USERPROFILE%\EverydayAI\undo`, at most 30 days (`keep_days`) and about 300 MB (`keep_mb`), oldest first. The starting point and the newest look always stay. It is on the same disk as your work, so it is no backup.
+- Revert: set `"enabled": false` for `project_undo` and delete the folder `EverydayAI\undo`.
+
+## Security bulletins: does a new weakness concern this PC?
+
+New weaknesses are published every day. `security_bulletins` turns the ones that concern this PC into checks, in minutes and without new program code.
+
+1. Press **Check the bulletins now** on the card (or run `python -m bulletins`). Shield downloads the public lists and compares them with this PC.
+2. What concerns you becomes a **draft**: what is wrong, which version has the fix, and the link. Nothing is switched on yet.
+3. Press **Check and accept**: **Switch on**, or **Leave out** with a reason.
+4. From then on every scan looks for it, until the fix is installed. Then the card is a PASS again.
+
+| Source | What is compared |
+|---|---|
+| Microsoft's monthly releases | The Windows build, Microsoft Edge and Visual Studio Code, with the build that holds the fix |
+| CISA, weaknesses used in attacks | The installed programs, by name and maker; the version comes from the CVE record |
+| OSV | The Python packages of the Python that runs Shield, and npm packages (installed for all projects, and in the lock files of your MCP projects) |
+| You | Anything you read in the news or in a forum, see below |
+
+**A check of your own**, within a minute of reading about it:
+
+    python -m bulletins add --program "7-Zip" --below 26.01 --title "Opening an archive can run code" --link https://...
+    python -m bulletins add --npm some-package --version 2.4.1 --title "Malicious release" --urgent
+    python -m bulletins add --file "%APPDATA%\example\*.js" --title "Left by a stealer" --urgent
+    python -m bulletins add --port 11434 --title "Should be closed"
+    python -m bulletins add --setting "HKLM\SYSTEM\CurrentControlSet\Services\Example|Start" --good 4 --title "The bulletin says: switch this service off"
+
+It is a draft too, until you switch it on. `python -m bulletins list` shows all of them.
+
+- **A scan stays light:** it uses no network and no AI, and reads only the parts of this PC that a switched-on check needs. Only the button downloads: about 100 MB the first time, 300 MB with npm packages, later only what has changed.
+- **Nothing about this PC is sent.** Whole lists are downloaded and compared here. For a program whose name is on the CISA list, its CVE number is asked for.
+- **FAIL** when the weakness is used in attacks or the package is malicious, **WARN** for the others, for waiting drafts, when a source could not be read, and when the last look is older than `remind_days` (30; 0 switches the reminder off).
+- **Not decided is said, not hidden:** an entry without a version that can be compared is listed under "look at this yourself".
+- Files: `%USERPROFILE%\EverydayAI\bulletins` (`rules.json`, `last_look.json`, `cache`). To start again, move that folder away.
+- Revert: set `"enabled": false` for `security_bulletins`.
+
+## PC settings: is the ground under the AI tools firm?
+
+`pc_settings` compares a few Windows settings that decide how much a stolen sign-in or a lost laptop can cost: disk encryption, Secure Boot, memory integrity, protection of the sign-in process, the administrator question (UAC), Remote Desktop, sign-in without a password, and old protocols.
+
+- **WARN** when a setting is not as it should be, with what to do. If you want it that way, press **Acknowledge**: it is quiet until the value changes. **PASS** when nothing is wrong.
+- A setting Windows does not show is listed as "not known", never as fine.
+- **Read-only**, without administrator rights and without starting a program. Shield changes none of these settings.
+- **Another setting** is one block in `pc_settings.toml`; the same kind works for one PC with `python -m bulletins add --setting`.
+- Revert: set `"enabled": false` for `pc_settings`.
+
+## MCP tools: did a server change them after you approved it?
+
+An MCP server tells your AI which tools it has, and the AI follows these descriptions. You approve a server once, but it can change the descriptions later, under the same name and version.
+
+1. Press **Ask the servers** on the `mcp_tool_changes` card and say Yes for each server you want asked. Shield starts it the way your AI tool does, asks for its list of tools, and ends it. No tool is used.
+2. Press **Check and accept** and read the first list. Accept it.
+3. Ask again whenever you like. What changed is shown with the new and the old text, one tool at a time.
+
+- **FAIL** when a new or changed text asks for something a description has no reason to ask: ignore other instructions, keep something from you, read a file with keys, or hidden characters. **WARN** for any other change, a first list that waits, a server whose program was changed in the settings, and a server that gave no list. **PASS** when every list is as you accepted it. **SKIP** before the first question.
+- **Which servers:** Claude Desktop (settings file and extensions), Claude Code, Cursor, and the projects in `mcp_project_roots`. Servers on the internet are listed but not asked.
+- **A scan starts nothing.** It reads one local file: `%USERPROFILE%\EverydayAI\mcp_tools\tools.json`.
+- **Each yes is written to the approvals log** before the server is started. Keys from the settings are handed to the server, as your AI tool does; they are never shown or stored.
+- By command: `python -m mcp_tools` lists the servers and starts nothing; `python -m mcp_tools ask "Claude Desktop: name"` asks one.
+- Revert: set `"enabled": false` for `mcp_tool_changes`.
 
 ## Blocking AI services you do not use
 
@@ -622,6 +722,16 @@ EverydayAI-Shield/
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
 ├── review.py                # Check and accept: which findings can be accepted, and writing the acceptance (no window code)
 ├── review_window.py         # The window for it: one finding per page, its text, a reason
+├── last_state.py            # The results of the last scan, shown at the next start
+├── bulletins/               # Security bulletins: downloading, comparing, and the checks that come out of it
+├── app_log.py               # Shield's own log: size, age, --debug
+├── self_use.py              # What Shield itself uses: processor, memory, handles, threads
+├── house_rules.toml         # What an AI agent must never do
+├── pc_settings.toml         # The Windows settings that pc_settings compares
+├── undo/                    # Copies of project files: what changed since the starting point, and putting a file back
+├── project_files.py         # Your project folders, and git asked in a way that only reads
+├── mcp_tools/               # MCP tools: finding the servers, asking one for its list, and what you accepted
+├── agent_text.py            # Hidden or odd text that is meant for an AI (instruction files, tool descriptions)
 ├── gui_gc.py                # Memory clean-up on the window's own thread only
 ├── gui_log.py               # Queue between the log and the Live Log tab (a log line never touches the window from another thread)
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
@@ -670,6 +780,9 @@ EverydayAI-Shield/
 │   ├── check_ai_login_files.py           # Can other accounts open the files where AI tools keep their sign-in (permissions only)
 │   ├── check_ai_service_block.py         # Are the AI services you do not use really cut off from the network (Windows Firewall)
 │   ├── check_agent_instructions.py       # Hidden text and harmful lines in the files that AI agents obey
+│   ├── check_house_rules.py              # Did an AI agent break one of your standing rules
+│   ├── check_pc_settings.py              # Disk encryption, Secure Boot, UAC and other Windows settings
+│   ├── check_project_undo.py             # What changed since your starting point, and putting a file back
 │   ├── check_project_safety.py           # Vanished files, a lost git history, and work that is only on this PC
 │   ├── check_localhost_port_scan.py      # Unexpected local services
 │   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
@@ -685,7 +798,7 @@ EverydayAI-Shield/
 │   ├── check_python_packages.py          # Installed Python libraries: changes, below-minimum, optional pip-audit (alert only, off by default)
 │   └── check_clipboard_exfil.py         # Credential in clipboard warning
 └── logs/
-    └── everydayai-shield.log                      # Rotating daily log
+    └── everydayai-shield.log                      # Shield's own log, a new file every day
 ```
 
 ---
@@ -710,7 +823,9 @@ EverydayAI-Shield/
 
 ## Log Location
 
-`EverydayAI-Shield/logs/everydayai-shield.log` — rotates daily, 30-day retention by default.
+`EverydayAI-Shield/logs/everydayai-shield.log`: a new file every day, and when a file reaches 5 MB. Older files are kept for 30 days (`log_retention_days`), at most 50 MB together.
+It holds the start (version, source, process, administrator or not), what Shield itself uses 5 seconds later, every setting that was changed (old -> new), and a check only when it says something else than before.
+`python everydayai-shield.py --debug 10` writes every step, and every 10 minutes what Shield uses to `logs/shield_use_<day>.csv`. Use it to find a leak, not every day.
 Open from dashboard: **Live Log** tab → **Open Log File**.
 
 ---

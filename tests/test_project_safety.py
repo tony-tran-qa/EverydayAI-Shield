@@ -361,9 +361,9 @@ def test_projects_directly_inside_the_folder(pc):
 
 @needs_git
 def test_git_is_asked_without_running_anything_of_the_project(repo, monkeypatch):
-    seen, real = [], ps.run_hidden
+    seen, real = [], ps.project_files.run_hidden
     monkeypatch.setenv("GIT_DIR", "somewhere")
-    monkeypatch.setattr(ps, "run_hidden", lambda args, **kw: seen.append((args, kw)) or real(args, **kw))
+    monkeypatch.setattr(ps.project_files, "run_hidden", lambda args, **kw: seen.append((args, kw)) or real(args, **kw))
     assert repo.run().status == "PASS"
     assert seen and all(a[1:4] == ["--no-optional-locks", "-c", "core.fsmonitor=false"] and "GIT_DIR" not in kw["env"] and kw["timeout"] for a, kw in seen)
     assert {a[6] for a, _kw in seen} <= {"rev-parse", "diff-files", "diff-index", "ls-files", "remote", "log", "ls-tree"}
@@ -398,7 +398,7 @@ def test_without_git_and_when_git_fails(pc, monkeypatch):
             if isinstance(answer, Exception):
                 raise answer
             return answer
-        monkeypatch.setattr(ps, "run_hidden", run)
+        monkeypatch.setattr(ps.project_files, "run_hidden", run)
         r = pc.run()
         assert r.status == "PASS" and f"not checked: the git state of project Demo ({reason})" in r.details
 

@@ -21,22 +21,21 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+import project_files
 from engine import CheckResult
-from process_utils import run_hidden
+from project_files import SKIP, ask_git, git_program, split
 
 CHECK_ID = "project_safety"
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {"severity": "HIGH", "folders": [], "skip_folders": [], "vanished_files": 20, "vanished_percent": 10, "work_days": 3,
             "state_file": "history\\project_safety.json"}
-SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".ipynb_checkpoints"}   # made again by tools
-MAX_FILES, MAX_FOLDERS, MAX_REPOS = 20000, 30, 10
-WINDOW, DAY, GIT_LIMIT = 3600, 86400, 20
+MAX_FILES, MAX_REPOS = 20000, 10
+WINDOW, DAY = 3600, 86400
 _HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REMEDIATION = ("Vanished files: stop the program or AI agent that is working there. Look at \"git status\" in the folder; \"git restore <file>\" brings back what "
                "was committed. For the rest look in the Recycle Bin and in your backup before you save new files. Work that is only on this PC: commit it and "
@@ -84,30 +83,6 @@ def vanished(before: dict, now: dict, unread) -> dict:
 
 
 # ---- git
-
-def git_program(env=None) -> str:
-    """The full path of git. Folders of PATH only: a git.exe that lies in a project folder must not run."""
-    name = "git.exe" if os.name == "nt" else "git"
-    for place in (os.environ if env is None else env).get("PATH", "").split(os.pathsep):
-        if os.path.isabs(place) and os.path.isfile(os.path.join(place, name)):
-            return os.path.join(place, name)
-    return ""
-
-
-def ask_git(git: str, repo: Path, *args) -> str | None:
-    """git's answer, None when it has none. Only commands that read: no file content, no lock, no helper program, no network."""
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    try:
-        done = run_hidden([git, "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(repo), *args], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=GIT_LIMIT, env={**env, "GIT_TERMINAL_PROMPT": "0"})
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise OSError(type(exc).__name__) from exc
-    return done.stdout if done.returncode == 0 else None
-
-
-def split(text) -> list:
-    return [x for x in (text or "").split("\0") if x]
-
 
 def repos_in(folder: Path, files) -> list:
     """The folder itself, or the folders directly in it, that have a .git. As relative names; '' is the folder itself."""
@@ -267,15 +242,7 @@ def _cfg(config: dict) -> dict:
 
 
 def folders(cfg: dict) -> tuple:
-    """-> ([folders], [notes]). Network folders are left out: they can be slow or away."""
-    out, notes = {}, []
-    for text in [str(ROOT), *(os.path.expandvars(str(f)) for f in cfg["folders"])]:
-        if text.replace("/", "\\").startswith("\\\\"):
-            notes.append(f"not checked: {text} (a network folder)")
-        elif text.strip():
-            path = os.path.abspath(text)
-            out.setdefault(os.path.normcase(path), Path(path))
-    return list(out.values())[:MAX_FOLDERS], notes
+    return project_files.project_folders([ROOT, *cfg["folders"]])
 
 
 def look(cfg: dict, now: float | None = None) -> dict:

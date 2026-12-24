@@ -35,6 +35,7 @@ class Item:
     text: str                                # the command, or what is wrong
     effect: str = ""                         # what accepting does
     why_not: str = ""                        # set when it cannot be accepted
+    refuse: str = ""                         # what refusing does; empty when it is not offered
 
 
 # ---- commands that matched a signature

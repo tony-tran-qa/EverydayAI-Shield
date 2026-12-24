@@ -1,0 +1,18 @@
+# Names that differ between the bulletins and the list of installed programs.
+
+# Microsoft's name in its monthly release = the start of the name Windows shows under Installed apps.
+# Only products for which Microsoft gives the version that holds the fix. Windows itself is always compared.
+[microsoft]
+"Microsoft Edge (Chromium-based)" = "Microsoft Edge"
+"Visual Studio Code" = "Microsoft Visual Studio Code"
+
+# CISA lists a part (Chromium V8) and not the browser. vendor and product: words that must be in the entry.
+[[part]]
+vendor = "Google"
+product = "Chromium"
+program = "Google Chrome"
+
+[[part]]
+vendor = "Google"
+product = "Chrome"
+program = "Google Chrome"

@@ -20,6 +20,7 @@ BASE_DIR = Path(__file__).parent
 CHECKS_DIR = BASE_DIR / "checks"
 LOG_DIR = BASE_DIR / "logs"
 CONFIG_PATH = BASE_DIR / "config.json"
+LAST_STATE   = BASE_DIR / "history" / "last_results.json"
 ICON_DIR = BASE_DIR / "icon_img"
 # One icon file (red shield with a white E, cropped so the shield fills the frame) serves the window/taskbar, the header logo
 # and the tray. Spares kept in icon_img: EverydayAI-Shield_ori.ico (the earlier red icon, smaller in its frame) and
@@ -30,6 +31,7 @@ sys.path.insert(0, str(BASE_DIR))
 from engine import load_config, save_config, setup_logger, CheckRegistry, ScanEngine, CheckResult
 from history import History, summary
 import ack_all
+import app_log
 import version
 import restart
 import ai_block
@@ -42,6 +44,7 @@ import about
 import build_info
 from evidence_tab import EvidenceTab
 import gui_gc
+import last_state
 from gui_log import QueueLogHandler
 from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
@@ -79,7 +82,8 @@ SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
 LOG_POLL_MS = 200          # how often the Live Log tab fetches new lines
-FIRST_SCAN_DELAY_MS = 400  # time for the window to be drawn before the first scan starts
+FIRST_SCAN_DELAY_MS = 400  # nothing to show yet: scan as soon as the window is drawn
+QUIET_START_MS = 10000     # the last results are shown: leave the PC alone for a moment, then scan
 GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
 NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Reload All Checks)
 
@@ -191,6 +195,15 @@ def detail_line(parent, text) -> None:
     wrap_to_width(label)
 
 
+def elevated() -> str:
+    """Does Shield run as administrator? For the first line of the log."""
+    try:
+        import ctypes
+        return "yes" if ctypes.windll.shell32.IsUserAnAdmin() else "no"
+    except (AttributeError, OSError):
+        return "not known"
+
+
 COPY_TEXT = "Copy details"
 
 
@@ -207,14 +220,30 @@ def copy_card(button, result) -> None:
 
 
 def review_button(app, body, result) -> None:
-    """A check whose findings the owner can accept one by one (it has review_items) gets this button while it reports something."""
+    """A check whose findings the owner can accept one by one (it has review_items) gets this button while it reports something.
+    With REVIEW_ALWAYS (the button's text) it is there on a green card too."""
     module = app.engine.registry._checks.get(result.check_id)
-    if result.status not in ("FAIL", "WARN") or getattr(app, "_first_scan", False) or not callable(getattr(module, "review_items", None)):
+    always = getattr(module, "REVIEW_ALWAYS", None)
+    always = always if isinstance(always, str) else ""
+    if result.status not in ("FAIL", "WARN", *(["PASS"] if always else [])) or getattr(app, "_first_scan", False) or not callable(getattr(module, "review_items", None)):
         return
     row = tk.Frame(body, bg=BG_ROW)
     row.pack(fill="x", pady=(4, 0))
-    RoundButton(row, "Check and accept...", lambda: app._open_review(result.check_id, module), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
+    RoundButton(row, always or "Check and accept...", lambda: app._open_review(result.check_id, module), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
                 font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="left")
+
+
+def action_button(app, body, result) -> None:
+    """A check with something to do by hand (it has ACTION) always shows its button, whatever its status."""
+    module = app.engine.registry._checks.get(result.check_id)
+    if not isinstance(getattr(module, "ACTION", None), str):
+        return
+    busy = result.check_id in app._actions
+    row = tk.Frame(body, bg=BG_ROW)
+    row.pack(fill="x", pady=(4, 0))
+    RoundButton(row, "Working. This can take a few minutes" if busy else module.ACTION, lambda: app._run_action(result.check_id, module), bg=COLORS["reviewed_bg"],
+                fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25),
+                state="disabled" if busy else "normal").pack(side="left")
 
 
 class GroupButton(RoundButton):
@@ -309,14 +338,18 @@ class TrayIcon:
 # ─── Main Dashboard Window ─────────────────────────────────────────────────────
 
 class EverydayAIShieldApp:
-    def __init__(self):
+    def __init__(self, debug_minutes=None):
         self.config = load_config(CONFIG_PATH)
-        self.logger = setup_logger(LOG_DIR, self.config.get("log_retention_days", 30))
+        self.logger = setup_logger(LOG_DIR, self.config.get("log_retention_days", 30), debug_minutes is not None)
+        self.logger.info(f"Start: {version.display()}, source {build_info.describe(build_info.source_version())}, process {os.getpid()}, administrator: {elevated()}"
+                         + (f", --debug: a line about what Shield uses every {debug_minutes:g} minutes" if debug_minutes is not None else ""))
+        self._use_watch = app_log.UseWatch(LOG_DIR, self.logger, debug_minutes)
         self.registry = CheckRegistry(CHECKS_DIR, self.config, self.logger)
         self.engine = ScanEngine(self.registry, self.config, self.logger)
         self.engine.history = History(BASE_DIR / "history" / "findings_history.csv")
         self.engine.add_callback(self._on_scan_complete)
         self.engine.add_progress(self._on_scan_progress)
+        self._actions = {}                       # check id -> what its button started, while it runs
         self._first_scan = True                  # cards that arrive during the first scan have no Acknowledge button yet
 
         self.root = tk.Tk()
@@ -333,14 +366,23 @@ class EverydayAIShieldApp:
         self.root.report_callback_exception = self._log_gui_error   # a failing button or callback leaves a line in the log
 
         self._build_ui()
-        tk.Label(self.cards_frame, text="The first scan is running. Cards appear here as the checks finish.", font=FONT_BODY,
-                 fg=COLORS["text_muted"], bg=BG_MAIN, anchor="w", padx=16, pady=16).pack(fill="x")
+        self._old, self._old_time = last_state.load(LAST_STATE, CheckResult, set(self.registry.check_ids))      # shown until the first scan is complete
+        if self._old:
+            self._render_cards(self._old)
+            self._show_status(last_state.overall(self._old))
+            self.tab_bar.set_right_text(f"Results of {self._old_time}. A new scan starts soon")
+        else:
+            tk.Label(self.cards_frame, text="The first scan is running. Cards appear here as the checks finish.", font=FONT_BODY,
+                     fg=COLORS["text_muted"], bg=BG_MAIN, anchor="w", padx=16, pady=16).pack(fill="x")
 
         self.tray = TrayIcon(self)
         self.tray.start()
+        if self._old:
+            self._update_tray(last_state.overall(self._old))
 
-        self.logger.info("EverydayAI-Shield started")
-        self.root.after(FIRST_SCAN_DELAY_MS, self._start_scanning)       # the window with its tabs and buttons is drawn first
+        self.logger.info(f"The window is ready. Checks loaded: {len(self.registry.check_ids)}")
+        self._use_watch.start()
+        self.root.after(QUIET_START_MS if self._old else FIRST_SCAN_DELAY_MS, self._start_scanning)       # the window with its tabs and buttons is drawn first
 
     def _start_scanning(self):
         self.engine.start()
@@ -498,6 +540,10 @@ class EverydayAIShieldApp:
             menu.add_radiobutton(label=labels[value], variable=self._dash_filter, value=value,
                                  command=self._on_dash_filter)
 
+    def _results(self) -> list:
+        """What the Dashboard shows: the newest scan, or the results from before the start until there is one."""
+        return self.engine.last_results or getattr(self, "_old", [])
+
     def _on_dash_filter(self):
         new = self._dash_filter.get()
         if new != self._dash_filter_last:
@@ -506,7 +552,7 @@ class EverydayAIShieldApp:
             saved, why = dashboard_view.save_filter_local(CONFIG_PATH, new)
             if not saved:
                 self.logger.warning(f"Dashboard view: the filter was not saved ({why})")
-        self._render_cards(self.engine.last_results)
+        self._render_cards(self._results())
 
     def _toggle_group(self, status):
         """Fold or open one status group; the choice is saved (settings survive a restart)."""
@@ -517,7 +563,7 @@ class EverydayAIShieldApp:
         if not saved:
             self.logger.warning(f"Dashboard view: the folded groups were not saved ({why})")
         top = self._dash_canvas.yview()[0]
-        self._render_cards(self.engine.last_results)
+        self._render_cards(self._results())
         self.root.update_idletasks()
         self._dash_canvas.yview_moveto(top)
 
@@ -947,7 +993,7 @@ class EverydayAIShieldApp:
 
         self.status_bar_lbl.configure(
             text=f"{version.display()} | {len(results)} checks | "
-                 f"Last: {self.engine.last_scan_time or '—'}"
+                 f"Last: {self.engine.last_scan_time or getattr(self, '_old_time', '') or '—'}"
         )
         if not getattr(self, "_first_scan", False):
             self._update_ack_all(results)
@@ -1015,6 +1061,7 @@ class EverydayAIShieldApp:
         wrap_to_width(msg_lbl)
 
         review_button(self, body, result)
+        action_button(self, body, result)
         if not self._render_acknowledge(body, result):
             self._render_history(body, result.check_id)
 
@@ -1107,7 +1154,51 @@ class EverydayAIShieldApp:
         def closed(accepted):
             if accepted:
                 self.engine.run_now()
-        self._review = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed)
+        refuse = getattr(module, "review_refuse", None)
+        self._review = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed,
+                                    refuse and (lambda item, reason: refuse(self.config, item, reason)), getattr(module, "WORDS", None))
+
+    # ---- something a check does only when the owner presses its button (module.ACTION; ACTION_QUESTION or action_choices; action)
+
+    def _run_action(self, check_id, module):
+        """Ask, run it on its own thread, and tell the result. The window's thread looks whether it is ready, so the other thread never touches the window."""
+        if check_id in self._actions:
+            return
+        name = check_id.replace("_", " ").title()
+        call = module.action
+        if callable(getattr(module, "action_choices", None)):         # one question for each thing it would do
+            choices = module.action_choices(self.config)
+            if not choices:
+                messagebox.showinfo(name, "There is nothing here that can be asked.", parent=self.root)
+                return
+            chosen = [key for key, question in choices if messagebox.askyesno(name, question, parent=self.root)]
+            if not chosen:
+                return
+            call = lambda config: module.action(config, chosen)       # noqa: E731
+        elif not messagebox.askokcancel(name, module.ACTION_QUESTION, parent=self.root):
+            return
+        self.logger.info(f"{name}: started by you: {module.ACTION}")
+        box = self._actions[check_id] = {}
+
+        def work():
+            try:
+                box["ok"], box["lines"] = call(self.config)
+            except Exception as exc:                              # shown and logged below, on the window's thread
+                box["lines"], box["ok"] = [f"It stopped with {type(exc).__name__}."], False
+            box["ready"] = True
+        threading.Thread(target=work, daemon=True).start()
+        self._render_cards(self._results())
+        self._wait_for_action(check_id, name, box)
+
+    def _wait_for_action(self, check_id, name, box):
+        if not box.get("ready"):
+            self.root.after(500, lambda: self._wait_for_action(check_id, name, box))
+            return
+        self._actions.pop(check_id, None)
+        (self.logger.info if box["ok"] else self.logger.warning)(f"{name}: " + (box["lines"][-1] if box["lines"] else "done"))
+        (messagebox.showinfo if box["ok"] else messagebox.showwarning)(name, "\n".join(box["lines"][-12:]), parent=self.root)
+        self._render_cards(self._results())
+        self.engine.run_now()
 
     def _acknowledge(self, check_id, module):
         try:
@@ -1153,7 +1244,7 @@ class EverydayAIShieldApp:
         if any(todo[c]["ack"] for c in done):
             self.engine.run_now()      # re-check at once so those cards turn green
         else:
-            self._render_cards(self.engine.last_results)
+            self._render_cards(self._results())
             self._update_tray(self.engine.overall_status)
 
     def _render_history(self, body, check_id):
@@ -1178,7 +1269,7 @@ class EverydayAIShieldApp:
             self.logger.error(f"Findings history not saved: {e}")
             return
         self.logger.info(f"Findings history reviewed: {check_id}")
-        self._render_cards(self.engine.last_results)
+        self._render_cards(self._results())
         self._update_tray(self.engine.overall_status)
 
     def _update_tray(self, status):
@@ -1192,6 +1283,9 @@ class EverydayAIShieldApp:
         def _update():
             if not self._first_scan:
                 return                               # the full result was drawn meanwhile
+            if self._old:                            # the last results stay until the scan is complete
+                self.tab_bar.set_right_text(f"Results of {self._old_time}. Scanning: {len(results)} of {total}")
+                return
             top = self._dash_canvas.yview()[0] * self.cards_frame.winfo_height()
             self._render_cards(results)
             self.dash_summary.configure(text=f"First scan: {len(results)} of {total} checks done")
@@ -1200,14 +1294,21 @@ class EverydayAIShieldApp:
 
         self.root.after(0, _update)
 
+    def _show_status(self, status):
+        fill, border, text = badge_colors(status)
+        self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
+
     def _on_scan_complete(self, results: list):
         status = self.engine.overall_status
-        fill, border, text = badge_colors(status)
+        try:
+            last_state.save(LAST_STATE, results, self.engine.last_scan_time or "")
+        except OSError as e:
+            self.logger.error(f"The results were not saved for the next start: {type(e).__name__}")
 
         def _update():
-            self._first_scan = False
+            self._first_scan, self._old = False, []
             self._render_cards(results)
-            self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
+            self._show_status(status)
             self.tab_bar.set_right_text(f"Last scan: {self.engine.last_scan_time}")
             self._update_tray(status)
             self._show_on_demand()
@@ -1216,13 +1317,20 @@ class EverydayAIShieldApp:
         self.root.after(0, _update)
 
     def _save_config_changes(self):
+        changed = []
         for check_id, var in self._check_vars.items():
             if check_id in self.config["checks"]:
+                old, new = bool(self.config["checks"][check_id].get("enabled", True)), bool(var.get())
+                changed += [f"{check_id}: {'on' if old else 'off'} -> {'on' if new else 'off'}"] if old != new else []
                 self.config["checks"][check_id]["enabled"] = var.get()
+        if self.config.get("scan_interval_seconds") != self._interval_var.get():
+            changed.append(f"scan_interval_seconds: {self.config.get('scan_interval_seconds')} -> {self._interval_var.get()}")
         self.config["scan_interval_seconds"] = self._interval_var.get()
         self.engine.interval = self._interval_var.get()
         save_config(self.config, CONFIG_PATH)
-        self.logger.info("Config saved")
+        for line in changed:
+            self.logger.info(f"setting: {line}")
+        self.logger.info("Config saved" if changed else "Config saved: nothing was different")
 
     def _reload_checks(self):
         self.registry.reload()
@@ -1398,6 +1506,8 @@ class EverydayAIShieldApp:
 
     def quit_app(self):
         self.engine.stop()
+        self._use_watch.stop()
+        self.logger.info(f"End: process {os.getpid()} was closed by you")
         if TRAY_AVAILABLE and self.tray.icon:
             self.tray.icon.stop()
         self.root.quit()
@@ -1413,7 +1523,8 @@ class EverydayAIShieldApp:
 if __name__ == "__main__":
     import single_instance
     if not single_instance.acquire():
+        app_log.note(LOG_DIR, "WARNING", f"A second start was refused: EverydayAI-Shield runs already (process {os.getpid()} ended)")
         single_instance.notify_already_running()
         sys.exit(0)
-    app = EverydayAIShieldApp()
+    app = EverydayAIShieldApp(app_log.debug_minutes(sys.argv[1:]))
     app.run()

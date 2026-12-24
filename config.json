@@ -244,6 +244,35 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Tells you when many files vanish from a project folder within an hour, when its git history is gone, and when work was not committed or pushed for days. Read-only: it counts files and asks git, and opens none of your files."
+    },
+    "mcp_tool_changes": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Warns when an MCP server changed its tools or their descriptions after you accepted them. A server is started and asked only when you press the button and say Yes for it; a scan starts nothing."
+    },
+    "security_bulletins": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Does a newly published weakness concern this PC? Runs the checks that came from bulletins (Microsoft, CISA, OSV) or from you, and that you switched on. A scan uses no network; the lists are downloaded only when you press the button.",
+      "remind_days": 30
+    },
+    "house_rules": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Did an AI agent do something you told it never to do? Compares your standing rules (house_rules.toml, and your own file) with the last commits, and with the AI Activity log when read_activity_log is true. Read-only; it never shows the text.",
+      "read_activity_log": false
+    },
+    "pc_settings": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Compares a few Windows settings with what they should be: disk encryption, Secure Boot, memory integrity, protection of the sign-in process, UAC, Remote Desktop. Read-only; it changes nothing."
+    },
+    "project_undo": {
+      "enabled": false,
+      "severity": "LOW",
+      "description": "Shows what changed in your project folders since your starting point, whoever changed it, and puts a file back when you say so. Off until you switch it on: it keeps copies of your project files on this PC, in the folder EverydayAI, undo.",
+      "keep_days": 30,
+      "keep_mb": 300
     }
   },
   "allowed_processes": [

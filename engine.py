@@ -13,11 +13,12 @@ from datetime import datetime
 from pathlib import Path
 from dataclasses import dataclass, field, replace
 from typing import Optional
-from logging.handlers import TimedRotatingFileHandler
 
+import app_log
 import check_trust
 import config_layers
 import finding
+import last_state
 import process_utils
 from check_runner import CheckRunner, limit_for, slowest
 
@@ -38,32 +39,8 @@ class CheckResult:
 
 # ─── Logger Setup ─────────────────────────────────────────────────────────────
 
-def setup_logger(log_dir: Path, retention_days: int = 30) -> logging.Logger:
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / "everydayai-shield.log"
-
-    logger = logging.getLogger("EverydayAI-Shield")
-    logger.setLevel(logging.DEBUG)
-
-    # File handler - rotates daily
-    fh = TimedRotatingFileHandler(
-        log_file, when="midnight", interval=1,
-        backupCount=retention_days, encoding="utf-8"
-    )
-    fh.setLevel(logging.DEBUG)
-    fh.setFormatter(logging.Formatter(
-        "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S"
-    ))
-
-    # Console handler
-    ch = logging.StreamHandler()
-    ch.setLevel(logging.INFO)
-    ch.setFormatter(logging.Formatter("%(levelname)-8s | %(message)s"))
-
-    logger.addHandler(fh)
-    logger.addHandler(ch)
-    return logger
+def setup_logger(log_dir: Path, retention_days: int = 30, debug: bool = False) -> logging.Logger:
+    return app_log.setup(log_dir, retention_days, debug)
 
 
 def not_seen(result, missed):
@@ -96,6 +73,7 @@ class CheckRegistry:
         self._blocked = {}                  # check_id -> check_trust.Checked, for files that were not loaded
         self._trust = trust or check_trust.CheckTrust(checks_dir)
         self._runner = CheckRunner()
+        self._said = {}                     # check_id -> (status, message) of its last line in the log
         self._load_checks()
 
     def _load_checks(self):
@@ -111,7 +89,7 @@ class CheckRegistry:
                 exec(compile(item.raw, str(py_file), "exec", dont_inherit=True), module.__dict__)       # the bytes that were checked, not a second read or a cached copy
                 if hasattr(module, "run"):
                     self._checks[check_id] = module
-                    self.logger.info(f"Loaded check: {check_id}")
+                    self.logger.debug(f"Loaded check: {check_id}")
                 else:
                     self.logger.warning(f"Check {module_name} has no run() function - skipped")
             except Exception as e:
@@ -146,15 +124,25 @@ class CheckRegistry:
             self.logger.debug(f"Running check: {check_id}")
             result = self._run(check_id, module, check_cfg)
             results.append(result)
-            self.logger.info(f"[{result.status}] {check_id}: {result.message}")
-            for d in result.details or []:
-                self.logger.debug(f"  └─ {d}")
+            self._say(result)
 
         for check_id in self._blocked:
             result = self._not_loaded(check_id)
             results.append(result)
-            self.logger.info(f"[{result.status}] {check_id}: {result.message}")
+            self._say(result)
         return results
+
+    def _say(self, result):
+        """A line in the log when a check says something else than the time before. The same answer again is only there with --debug."""
+        said = getattr(self, "_said", None)
+        if said is None:
+            said = self._said = {}
+        before, said[result.check_id] = said.get(result.check_id), (result.status, result.message)
+        new = before != (result.status, result.message)
+        status = result.status if before is None or before[0] == result.status else f"{before[0]} -> {result.status}"
+        (self.logger.info if new else self.logger.debug)(f"[{status}] {result.check_id}: {result.message}")
+        for d in result.details or []:
+            (self.logger.info if new and result.status not in ("PASS", "SKIP") else self.logger.debug)(f"  └─ {d}")
 
     def _not_loaded(self, check_id) -> CheckResult:
         status, message, details, remediation = check_trust.explain(self._blocked[check_id])
@@ -271,7 +259,7 @@ class ScanEngine:
             self.logger.info("Scan already in progress - skipped")
             return
         try:
-            self.logger.info("─── Scan started ───────────────────────────────")
+            self.logger.debug("─── Scan started ───────────────────────────────")
             first = self._progress and not self.last_results
             results = self.registry.run_all(on_result=self._on_result) if first else self.registry.run_all()
             self.last_results = results
@@ -299,18 +287,7 @@ class ScanEngine:
 
     @property
     def overall_status(self) -> str:
-        if not self.last_results:
-            return "UNKNOWN"
-        statuses = {r.status for r in self.last_results}
-        if "FAIL" in statuses:
-            return "FAIL"
-        if "WARN-RISK" in statuses:
-            return "WARN-RISK"
-        if "WARN" in statuses:
-            return "WARN"
-        if "ERROR" in statuses:
-            return "WARN"
-        return "PASS"
+        return last_state.overall(self.last_results)
 
 
 # ─── Config Loader ────────────────────────────────────────────────────────────

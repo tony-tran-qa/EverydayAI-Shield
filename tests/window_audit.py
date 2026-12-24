@@ -25,6 +25,7 @@ def check(name):
 tmp = tempfile.mkdtemp()
 spec = importlib.util.spec_from_file_location("shield_audit", PROJECT + "/everydayai-shield.py")
 shield = importlib.util.module_from_spec(spec); spec.loader.exec_module(shield)
+shield.LAST_STATE = Path(tmp) / "last_results.json"          # never the owner's own file
 
 # ---- stand-ins for the parts that are not the GUI
 class Waiting:
@@ -114,7 +115,7 @@ def _():
     app = shield.EverydayAIShieldApp()
     assert app.root.titled == "EverydayAI-Shield — AI Security Monitor Tool", app.root.titled
     assert app.root.proto[0] == "WM_DELETE_WINDOW" and app.root.report_callback_exception == app._log_gui_error
-    assert app.tray.started and app.engine.runs == 1 and "INFO: EverydayAI-Shield started" in cap.lines
+    assert app.tray.started and app.engine.runs == 1 and any(x.startswith("INFO: The window is ready.") for x in cap.lines) and any(x.startswith("INFO: Start: ") for x in cap.lines)
 assert app is not None, FAILS
 root = app.root
 
@@ -561,9 +562,10 @@ def _():
     box = [b for b in boxes if b.opts["variable"] is app._check_vars["claude_code_permissions"]][0]
     n = len(saved); box.invoke()
     assert len(saved) == n + 1 and saved[-1]["checks"]["claude_code_permissions"]["enabled"] is False
+    assert "INFO: setting: claude_code_permissions: on -> off" in cap.lines
     box.invoke(); assert saved[-1]["checks"]["claude_code_permissions"]["enabled"] is True
     app._interval_var.set(300); click(rb(app.cfg_frame, "Save & Apply")[0])
-    assert saved[-1]["scan_interval_seconds"] == 300 and app.engine.interval == 300 and "INFO: Config saved" in cap.lines
+    assert saved[-1]["scan_interval_seconds"] == 300 and app.engine.interval == 300 and any(x.startswith("INFO: setting: scan_interval_seconds: ") and x.endswith(" -> 300") for x in cap.lines)
     spin = [w for w in walk(app.cfg_frame) if w.winfo_class() == "Spinbox"][0]; n = len(saved); spin.invoke(); assert len(saved) == n + 1
     app._select_tab("Dashboard")
 
@@ -792,6 +794,63 @@ def _():
         assert len(a.check_cards) == 11 and a.status_badge.cget("text") == "FAIL" and [w for w in walk(a.check_cards["claude_desktop_update"]) if isinstance(w, shield.RoundButton) and w.cget("text") == "Acknowledge"]
         late(); assert len(a.check_cards) == 11                      # progress that comes too late changes nothing
     finally: tk.Tk.after = real
+
+@check("a check with something to do by hand: its button is on the card, asks first, works while the window stays free, and scans afterwards")
+def _():
+    import types as _t
+    class Now:
+        def __init__(self, target, args=(), daemon=None): self.target = target
+        def start(self): self.target()
+    module = _t.SimpleNamespace(ACTION="Do it now", ACTION_QUESTION="Sure?", action=lambda c: (True, ["all done"]))
+    a = shield.EverydayAIShieldApp()
+    real_checks, real_thread, real_info = dict(a.engine.registry._checks), shield.threading.Thread, messagebox.showinfo
+    said = []
+    a.engine.registry._checks["ollama_exposure"] = module
+    shield.messagebox.askokcancel, shield.messagebox.showinfo, shield.threading.Thread = lambda *a, **k: True, lambda *a, **k: said.append(a[1]), Now
+    try:
+        a._render_cards(scenario())
+        def find(): return [w for w in walk(a.cards_frame) if isinstance(w, shield.RoundButton) and w.cget("text") == "Do it now"]
+        assert len(find()) == 1; before = a.engine.runs
+        a._run_action("ollama_exposure", module)
+        assert said == ["all done"] and a.engine.runs == before + 1 and not a._actions
+        asked, did, answers = [], [], [True, False]
+        module.action_choices = lambda c: [("one", "Start one?"), ("two", "Start two?")]
+        module.action = lambda c, chosen: did.append(chosen) or (False, ["no luck"])
+        real_yes, real_warn = shield.messagebox.askyesno, shield.messagebox.showwarning
+        shield.messagebox.askyesno, shield.messagebox.showwarning = lambda t, q, **k: asked.append(q) or answers.pop(0), lambda *x, **k: said.append(x[1])
+        try:
+            a._run_action("ollama_exposure", module); assert asked == ["Start one?", "Start two?"] and did == [["one"]] and said[-1] == "no luck"   # one yes for each
+            answers[:] = [False, False]; a._run_action("ollama_exposure", module); assert did == [["one"]]
+            module.action_choices = lambda c: []; a._run_action("ollama_exposure", module); assert did == [["one"]] and "nothing here" in said[-1]
+        finally: shield.messagebox.askyesno, shield.messagebox.showwarning = real_yes, real_warn
+    finally:
+        a.engine.registry._checks.clear(); a.engine.registry._checks.update(real_checks)
+        shield.threading.Thread, shield.messagebox.showinfo = real_thread, real_info
+        a._render_cards(scenario())
+
+@check("start with results of the last scan: they are shown at once, without buttons that need a scan, until the new scan is complete")
+def _():
+    import last_state
+    old = [R("claude_desktop_update", "WARN", "MEDIUM", "from yesterday", ["d"]), R("gone_check", "FAIL")]
+    last_state.save(shield.LAST_STATE, old, "2026-12-22 23:00:00")
+    waiting, real = [], tk.Tk.after
+    tk.Tk.after = lambda self, ms, f=None, *a: waiting.append((ms, f))
+    try:
+        a = shield.EverydayAIShieldApp()
+        assert list(a.check_cards) == ["claude_desktop_update"] and a.status_badge.cget("text") == "WARN" and a.tray.updates[-1][0] == "WARN"
+        assert not [w for w in walk(a.check_cards["claude_desktop_update"]) if isinstance(w, shield.RoundButton) and w.cget("text") == "Acknowledge"]
+        begin = [f for ms, f in waiting if ms == shield.QUIET_START_MS]; assert len(begin) == 1 and not [1 for ms, f in waiting if ms == shield.FIRST_SCAN_DELAY_MS]
+        assert shield.QUIET_START_MS >= 5000 and a.engine.runs == 0
+        waiting.clear(); a.engine.progress(scenario()[:4], 11); waiting.pop()[1]()
+        assert list(a.check_cards) == ["claude_desktop_update"]                                  # nothing changes before the scan is complete
+        a._toggle_group("WARN"); a._toggle_group("WARN"); assert list(a.check_cards) == ["claude_desktop_update"]
+        waiting.clear(); begin[0](); assert a.engine.runs == 1
+        while waiting: waiting.pop(0)[1]()
+        assert len(a.check_cards) == 11 and a.status_badge.cget("text") == "FAIL" and a._old == []
+        kept, when = last_state.load(shield.LAST_STATE, CheckResult, {r.check_id for r in scenario()})
+        assert len(kept) == 11 and when == a.engine.last_scan_time
+    finally:
+        tk.Tk.after = real; shield.LAST_STATE.unlink(missing_ok=True)
 
 @check("Dashboard view: a new start comes back with the last filter, and a saved filter that no longer exists falls back to Show All")
 def _():

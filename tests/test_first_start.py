@@ -44,7 +44,7 @@ class Tray:
     def refresh_menu(self): pass
 shield.CheckRegistry, shield.TrayIcon = Registry, Tray
 shield.load_config = lambda p: {"scan_interval_seconds": 600, "checks": {}, "dashboard_view": {"collapsed": []}}
-shield.History = lambda p, real=shield.History: real(tmp / "history.csv"); shield.CONFIG_PATH = tmp / "config.json"
+shield.History = lambda p, real=shield.History: real(tmp / "history.csv"); shield.CONFIG_PATH = tmp / "config.json"; shield.LAST_STATE = tmp / "last_results.json"
 app = shield.EverydayAIShieldApp(); app.root.attributes("-alpha", 0.0); app.root.withdraw()
 ticks = [0]
 def busy():

@@ -16,7 +16,7 @@ tk = pytest.importorskip("tkinter")
 ROOT = Path(__file__).resolve().parent.parent
 
 METHODS = ("_render_acknowledge", "_render_history", "_update_ack_all", "_scroll_router", "_build_view_bar", "_rebuild_filter_menu",
-           "_on_dash_filter", "_toggle_group", "_render_cards", "_render_card", "_render_group_header")
+           "_on_dash_filter", "_toggle_group", "_results", "_render_cards", "_render_card", "_render_group_header")
 
 
 @pytest.fixture(scope="module")
