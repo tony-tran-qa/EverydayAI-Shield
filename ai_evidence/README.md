@@ -35,7 +35,7 @@ A row written this way is *reported*, the weakest kind, because the one who acts
 
 **Claude Code.** When its answers are recorded (see `gate/README.md`), a question that was asked and then ran counts as a yes that a program *saw*. It is tied to the exact action: another
 command does not inherit it. Asked and not run is a no, or cancelled. Ran without a question means a setting allowed it, and that is not counted as your approval.
-Limits: the yes is worked out, not stated by the agent, and another program could have answered the question.
+The yes is worked out from the records; the agent does not state it.
 
 **Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
 Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:

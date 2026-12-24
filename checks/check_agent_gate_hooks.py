@@ -134,8 +134,7 @@ def problems(cfg: dict, connected) -> tuple:
 
 
 def log_problems(cfg: dict) -> dict:
-    """What is wrong in the gate's day files of the last days. Read again when a file changed, and at the latest after a quarter of an hour:
-    a file's time can be set back by hand."""
+    """What is wrong in the gate's day files of the last days. Read again when a file changed, and at the latest after a quarter of an hour."""
     folder = _path(cfg["log_folder"])
     first = f"{datetime.now() - timedelta(days=int(cfg['log_days'])):%Y-%m-%d}"
     names = {p.name: p for p in folder.glob(chained.PATTERN)}

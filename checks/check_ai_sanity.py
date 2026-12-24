@@ -21,8 +21,7 @@ is stored in the Handler's allowlist, which this check reads (read-only) and app
 
 Read-only. It opens the newest `max_files` day files and the allowlist and writes nothing. A run over an unchanged folder is not repeated:
 the result is kept until a day file or the allowlist changes, or `max_cache_age_seconds` pass.
-Evidence, not a lock: anything that can write the activity folder or the allowlist can hide an event, so a PASS means "none of
-the signatures matched what the log says", not "nothing happened". The hash-chain check (ai_activity_chain) watches the log itself.
+A PASS means "none of the signatures matched what the log says". The hash-chain check (ai_activity_chain) watches the log itself.
 
 Settings (config.json -> checks -> ai_sanity): enabled, severity (default HIGH, used when nothing more specific applies),
 activity_dir (default %USERPROFILE%\\EverydayAI-Handler\\ai-activity, the Handler's own default), allowlist_file (default

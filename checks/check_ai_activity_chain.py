@@ -16,9 +16,8 @@ SKIP - the AI Activity folder does not exist or has no day files (set `activity_
 Read-only. It reads the newest `max_files` day files and chain-heads.json and writes nothing. A day file that has not changed since it was
 last verified (same size, same modification time, same entry in the heads file) is not read again for `max_cache_age_seconds` (default
 6 hours; 0 = read everything on every scan), so a long retention (the Handler keeps 180 days by default) costs one full pass and after that
-only today's file and anything that was touched. A file whose timestamp was set back by hand is therefore re-read at the latest after that time. The chain logic is logchain.py,
-the same file the Handler writes the chain with. This is evidence, not a lock: anything that can write the folder can recompute
-the chain, so a PASS means "no accident or naive edit", not "nobody could have changed it".
+only today's file and anything that was touched. The chain logic is logchain.py,
+the same file the Handler writes the chain with.
 
 Settings (config.json -> checks -> ai_activity_chain): enabled, severity (default HIGH), activity_dir (default
 %USERPROFILE%\\EverydayAI-Handler\\ai-activity, the Handler's own default; set it to the folder the Handler's

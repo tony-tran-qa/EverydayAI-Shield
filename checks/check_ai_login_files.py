@@ -9,7 +9,7 @@ ERROR - the permissions of a file could not be read, so there is no answer for i
 SKIP - none of these files is on this PC.
 
 Never opens one of these files: it only looks whether the file is there and what its permissions are. Messages name the tool and the place,
-never anything from inside. It finds files that are open to other accounts. It does not see a program that runs as you and reads them.
+never anything from inside. It finds files that are open to other accounts.
 
 What you acknowledged is in history\\ai_login_files.json (local, never committed).
 
