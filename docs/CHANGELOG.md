@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **AI Evidence tab**: a **Show:** filter (To check, Confirmed, Disputed, All), lines grouped by day with older days folded, and the buttons **I said this** and **I didn't say this** instead of Confirm and Dispute.
 - **Copy details** on every Dashboard card: puts the whole card on the clipboard as text.
 - **Long cards** no longer stop after 15 detail lines without a word: **Show all (n more)** shows the rest.
 - **Recovery sheet** (`recovery.py`, `recovery.toml`): one page to print with what to do, in the right order, when the sign-in of an AI tool may be stolen, with official links per account. A button in the AI Evidence tab.

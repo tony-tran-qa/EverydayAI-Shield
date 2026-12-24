@@ -725,15 +725,23 @@ def _():
     app._select_tab("AI Evidence"); assert tab.summary.cget("text") == "No numbered approvals yet."
     log = approvals.ApprovalLog(); log.give("push it", ["push"], "one project", 1); log.give("send it", ["send"], "one file", 1)
     app._select_tab("AI Evidence")
-    assert tab.summary.cget("text").startswith("2 approval(s): 2 not checked") and "A-0002" in labels(tab.rows) and any("push it" in t for t in labels(tab.rows))
-    click(rb(tab.rows, "Confirm")[0]); assert log.rows()[-1]["decision"] == "confirmed" and log.rows()[-1]["id"] == "A-0002"
-    assert len(rb(tab.rows, "Confirm")) == 1 and len(rb(tab.rows, "Dispute")) == 2 and "INFO: AI Evidence: A-0002 not checked -> confirmed" in cap.lines
+    assert tab.summary.cget("text").startswith("2 approval(s): 2 to check") and "A-0002" in labels(tab.rows) and any("push it" in t for t in labels(tab.rows))
+    click(rb(tab.rows, "I said this")[0]); assert log.rows()[-1]["decision"] == "confirmed" and log.rows()[-1]["id"] == "A-0002"
+    assert "A-0002" not in labels(tab.rows) and "INFO: AI Evidence: A-0002 to check -> confirmed" in cap.lines       # answered, so it left "To check"
+    names = lambda: [t for t in labels(tab.rows) if t.startswith("A-0")]
+    def show(value): tab.filter.set(value); tab._on_filter()
+    show("Confirmed"); assert names() == ["A-0002"] and len(rb(tab.rows, "I didn")) == 1 and "INFO: AI Evidence: filter To check -> Confirmed" in cap.lines
+    show("Disputed"); assert names() == [] and any("Choose All" in t for t in labels(tab.rows))
+    show("All"); assert names() == ["A-0002", "A-0001"] and len(rb(tab.rows, "I said this")) == 1
+    day = [w for w in walk(tab.rows) if w.bindings.get("<Return>") and w.winfo_class() == "Frame"]; assert len(day) == 1
+    day[0].bindings["<Button-1>"](ev()); assert names() == []
+    [w for w in walk(tab.rows) if w.bindings.get("<Return>") and w.winfo_class() == "Frame"][0].bindings["<Return>"](ev()); assert len(names()) == 2
     real, tk_ask = messagebox.askyesno, []
     messagebox.askyesno = lambda *a, **k: tk_ask.append(a) or False
-    try: click(rb(tab.rows, "Dispute")[1])
+    try: click(rb(tab.rows, "I didn")[1])
     finally: messagebox.askyesno = real
     assert len(tk_ask) == 1 and len(log.rows()) == 3
-    click(rb(tab.rows, "Dispute")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 1 disputed" in tab.summary.cget("text")
+    click(rb(tab.rows, "I didn")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 1 disputed" in tab.summary.cget("text")
     made = []; old = evidence_view.make_report
     evidence_view.make_report = lambda folder: made.append(folder) or evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))
     try:

@@ -10,13 +10,14 @@ from tkinter import filedialog, messagebox
 import approvals
 import evidence_view as view
 import recovery
-from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_PAGE, FONT_ROW_TITLE, PAD, badge_colors, button_look
-from gui_widgets import AutoScrollbar, RoundBadge, RoundButton
+from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_PAGE, FONT_ROW_TITLE, FONT_SECTION, HEADER_CONTROL_H, PAD, badge_colors, button_look
+from gui_widgets import AutoScrollbar, Dropdown, RoundBadge, RoundButton
 
 NAME = "AI Evidence"
-BADGES = {"": ("NOT CHECKED", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "disputed": ("DISPUTED", "FAIL")}
-INTRO = ("When an AI tool acts with your permission, it writes down what you said. Check here that you really said it. "
-         "Confirm makes it stronger evidence; Dispute means it does not count. Neither one undoes what was done.")
+BADGES = {"": ("TO CHECK", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "disputed": ("DISPUTED", "FAIL")}
+YES, NO = "I said this", "I didn't say this"
+INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Did you say it? Your answer makes the line stronger "
+         "evidence, or takes it out. You do not have to answer: Shield works the same, and no answer gives a permission or undoes anything.")
 
 
 def _wrap(label):
@@ -29,6 +30,7 @@ class EvidenceTab:
         self.root, self.frame, self.logger, self._clock = root, frame, logger, clock
         self.log = log or approvals.ApprovalLog()
         self._report, self._busy, self._last_folder = "", False, ""
+        self._clicked, self._shown_filter = {}, view.TO_CHECK          # days the owner folded or opened, until Shield closes
         self._build(router, scrollbar_style)
 
     # ---- layout
@@ -56,8 +58,14 @@ class EvidenceTab:
         self.report_note.pack(fill="x", padx=PAD, pady=(0, 6))
         bar = tk.Frame(self.frame, bg=COLORS["bg_toolbar"], padx=PAD, pady=6)
         bar.pack(fill="x")
+        self._label(bar, "Show:", bg="bg_toolbar").pack(side="left")
+        self.filter = tk.StringVar(value=view.TO_CHECK)
+        self.menu = tk.Menu(self.root, tearoff=0, bg=COLORS["bg_input"], fg=COLORS["text_primary"], activebackground=COLORS["bg_select"],
+                            activeforeground=COLORS["text_primary"], selectcolor=COLORS["text_primary"], bd=0, font=FONT_BODY)
+        Dropdown(bar, self.filter, self.menu, list(view.FILTERS), bg=COLORS["bg_input"], fg=COLORS["text_primary"], font=FONT_BODY,
+                 border=COLORS["input_border"], height=HEADER_CONTROL_H).pack(side="left", padx=(8, 0))
         self.summary = self._label(bar, "", bg="bg_toolbar")
-        self.summary.pack(side="left")
+        self.summary.pack(side="right")
         tk.Frame(self.frame, bg=COLORS["divider"], height=1).pack(fill="x")
         canvas = tk.Canvas(self.frame, bg=COLORS["bg_content"], highlightthickness=0, yscrollincrement=30)
         bar = AutoScrollbar(self.frame, orient="vertical", command=canvas.yview, style=scrollbar_style)
@@ -74,7 +82,7 @@ class EvidenceTab:
     # ---- approvals
 
     def refresh(self):
-        top = self.canvas.yview()[0]
+        top = self.canvas.yview()[0] * self.rows.winfo_height()       # in pixels: a line that leaves the list must not move the others
         for w in self.rows.winfo_children():
             w.destroy()
         problem = self.log.problem()
@@ -82,12 +90,52 @@ class EvidenceTab:
             found = [] if problem else view.entries(self.log.rows(), self._clock())
         except OSError as exc:
             problem, found = f"the approvals log cannot be read ({type(exc).__name__})", []
-        self.summary.configure(text=f"The approvals cannot be shown: {problem}." if problem else view.summary(found),
+        self.summary.configure(text=f"The approvals cannot be shown: {problem}." if problem else view.summary(found, self.filter.get()),
                                fg=badge_colors("FAIL")[2] if problem else COLORS["text_muted"])
-        for entry in found[:view.SHOWN]:
-            self._row(entry)
+        self._fill_menu(found)
+        shown = view.matching(found, self.filter.get())[:view.SHOWN]
+        if not shown and not problem:
+            self._label(self.rows, view.empty_text(found, self.filter.get())).pack(fill="x", padx=PAD, pady=PAD)
+        days = view.by_day(shown)
+        is_open = view.open_days(days, f"{self._clock():%Y-%m-%d}", self._clicked)
+        for day, items in days:
+            self._day(day, len(items), day in is_open)
+            if day in is_open:
+                for entry in items:
+                    self._row(entry)
         self.root.update_idletasks()
-        self.canvas.yview_moveto(top)
+        self.canvas.yview_moveto(top / max(1, self.rows.winfo_reqheight()))
+
+    def _fill_menu(self, found):
+        self.menu.delete(0, "end")
+        for value, label in view.filter_labels(found).items():
+            self.menu.add_radiobutton(label=label, variable=self.filter, value=value, command=self._on_filter)
+
+    def _on_filter(self):
+        if self.filter.get() != self._shown_filter:
+            self.logger.info(f"AI Evidence: filter {self._shown_filter} -> {self.filter.get()}")
+            self._shown_filter = self.filter.get()
+        self.refresh()
+        self.canvas.yview_moveto(0)
+
+    def _day(self, day, count, is_open):
+        """One line per day: click it, or press Enter or Space on it, to fold or open it."""
+        bg = COLORS["bg_toolbar"]
+        row = tk.Frame(self.rows, bg=bg, padx=PAD, pady=5, cursor="hand2", takefocus=1, highlightthickness=1, highlightbackground=bg, highlightcolor=COLORS["tab_accent"])
+        row.pack(fill="x")
+        parts = (self._label(row, "\u25be" if is_open else "\u25b8", FONT_SECTION, bg="bg_toolbar"), self._label(row, day, FONT_SECTION, "text_primary", "bg_toolbar"),
+                 self._label(row, f"{count} approval(s)", bg="bg_toolbar"))
+        for part in parts:
+            part.pack(side="left", padx=(0, 8))
+
+        def toggle(_e=None):
+            self._clicked[day] = not is_open
+            self.refresh()
+        for w in (row, *parts):
+            w.bind("<Button-1>", toggle)
+        for key in ("<Return>", "<space>"):
+            row.bind(key, toggle)
+        tk.Frame(self.rows, bg=COLORS["divider"], height=1).pack(fill="x")
 
     def _row(self, entry):
         box = tk.Frame(self.rows, bg=COLORS["bg_content"], padx=PAD, pady=8)
@@ -98,7 +146,7 @@ class EvidenceTab:
         fill, border, color = badge_colors(status)
         RoundBadge(head, text, bg=fill, fg=color, border=border, font=FONT_BTN, height=22, padx=10, min_width=104).pack(side="left")
         self._label(head, entry.number, FONT_ROW_TITLE, "text_primary").pack(side="left", padx=(10, 0))
-        for label, decision, kind in (("Dispute", "disputed", "danger"), ("Confirm", "confirmed", "primary")):       # packed from the right
+        for label, decision, kind in ((NO, "disputed", "danger"), (YES, "confirmed", "primary")):       # packed from the right
             if entry.review != decision:
                 self._button(head, label, lambda e=entry, d=decision: self.judge(e, d), kind).pack(side="right", padx=(8, 0))
         self._label(head, f"{entry.given}  |  {entry.state}").pack(side="left", padx=(12, 0))
@@ -107,8 +155,8 @@ class EvidenceTab:
         tk.Frame(self.rows, bg=COLORS["divider"], height=1).pack(fill="x")
 
     def judge(self, entry, decision):
-        if decision == "disputed" and not messagebox.askyesno("Dispute this approval?", f"{entry.number}: you did not say this, or it was meant differently.\n\n"
-                                                              "It will not count as a permission in the evidence report. You can confirm it again later.",
+        if decision == "disputed" and not messagebox.askyesno("You didn't say this?", f"{entry.number}: you did not say this, or you meant something else.\n\n"
+                                                              "It will not count as a permission in the evidence report. You can change your answer later: Show, Disputed.",
                                                               parent=self.root):
             return
         try:
@@ -117,7 +165,7 @@ class EvidenceTab:
             self.logger.warning(f"AI Evidence: {entry.number} was not changed ({type(exc).__name__})")
             messagebox.showwarning(NAME, f"Nothing was written: {exc}", parent=self.root)
             return
-        self.logger.info(f"AI Evidence: {entry.number} {entry.review or 'not checked'} -> {decision}")
+        self.logger.info(f"AI Evidence: {entry.number} {entry.review or 'to check'} -> {decision}")
         self.refresh()
 
     # ---- report

@@ -40,7 +40,7 @@ def test_every_numbered_approval_newest_first_with_its_state_and_check(tmp_path)
         ("A-0002", "active until 2026-03-10 11:00", "confirmed"), ("A-0001", "ended 2026-03-10 10:00", "disputed")]
     assert found[3] == view.Entry("A-0001", "2026-03-10 09:00", "AI assistant", "delete, push", "p", "one", "ended 2026-03-10 10:00", "disputed")
     assert found[2].author == "Tool"
-    assert view.summary(found) == "4 approval(s): 2 not checked by you, 1 confirmed, 1 disputed."
+    assert view.summary(found) == "4 approval(s): 2 to check, 1 confirmed, 1 disputed."
 
 
 def test_the_last_moment_still_counts():
@@ -57,7 +57,34 @@ def test_rows_with_missing_parts_do_not_break_the_page():
 def test_summary_of_none_and_of_many():
     one = view.entries([{"id": "A-0001", "lasts": "limited", "decision": "approved"}], T)
     assert view.summary([]) == "No numbered approvals yet."
-    assert "newest" not in view.summary(one * view.SHOWN) and view.summary(one * (view.SHOWN + 1)).endswith(f"The newest {view.SHOWN} are shown.")
+    assert "newest" not in view.summary(one * view.SHOWN) and view.summary(one * (view.SHOWN + 1)).endswith(f"The newest {view.SHOWN} of these are listed.")
+    assert "newest" not in view.summary(one * (view.SHOWN + 1), "Disputed")
+
+
+def entry(number, given="2026-03-10 09:00", review=""):
+    return view.Entry(number, given, "AI", "push", "p", "w", "ended", review)
+
+
+FOUND = [entry("A-0005", "2026-03-10 11:00"), entry("A-0004", "2026-03-10 09:00", "confirmed"), entry("A-0003", "2026-03-08 09:00", "disputed"), entry("A-0002", "2026-03-08 08:00"),
+         entry("A-0001", "no readable time")]
+
+
+def test_the_filter_counts_every_line():
+    assert [[e.number[-1] for e in view.matching(FOUND, f)] for f in view.FILTERS] == [["5", "2", "1"], ["4"], ["3"], ["5", "4", "3", "2", "1"]]
+    assert list(view.filter_labels(FOUND).values()) == ["To check (3)", "Confirmed (1)", "Disputed (1)", "All (5)"] and next(iter(view.FILTERS)) == view.TO_CHECK
+
+
+def test_days_and_which_are_open():
+    days = view.by_day(FOUND)
+    assert [(d, len(items)) for d, items in days] == [("2026-03-10", 2), ("2026-03-08", 2), ("No date", 1)] and view.by_day([]) == []
+    assert view.open_days(days, "2026-03-10", {}) == {"2026-03-10"} == view.open_days(days, "2026-03-11", {})
+    assert view.open_days(days, "2026-03-08", {}) == {"2026-03-08"} and view.open_days([], "2026-03-10", {}) == set()
+    assert view.open_days(days, "2026-03-10", {"2026-03-10": False, "2026-03-08": True, "2020-01-01": True}) == {"2026-03-08"}
+
+
+def test_an_empty_list_says_where_the_lines_are():
+    assert "When an AI tool" in view.empty_text([], view.TO_CHECK)
+    assert view.empty_text(FOUND, view.TO_CHECK).startswith("Nothing to check") and "Choose All" in view.empty_text(FOUND, "Disputed")
 
 
 def runner(out="", err="", code=0, seen=None):

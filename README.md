@@ -132,8 +132,10 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 When an AI tool acts with your permission, it writes down what you said: a numbered approval with your words, the kinds of action it covers and an end time (`python -m ai_evidence.give`). This tab lets you check those lines yourself.
 
 - **The list** shows the numbered approvals, newest first: number, time, active or ended, your words, what they cover, for which project, and which program wrote them down.
-- **Confirm** says "yes, I said that". In the AI Evidence Report it then counts as *confirmed*, the strongest kind.
-- **Dispute** (asks first) says "I did not say this, or I meant something else". Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
+- **You do not have to answer.** Shield works the same; a line without an answer simply counts as *reported*, the weakest kind of evidence.
+- **Show:** To check, Confirmed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.
+- **I said this** confirms the line. In the AI Evidence Report it then counts as *confirmed*, the strongest kind.
+- **I didn't say this** (asks first) disputes it: you did not say it, or you meant something else. Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
 - **Make report...** asks for a project folder and makes the AI Evidence Report for the last 30 days (see `ai_evidence/README.md`). **Open report** shows it. It runs only when you press the button, stays on this PC and changes nothing in the project.
 - **Recovery sheet** makes and opens one page to print: what to do, in the right order, when the sign-in of an AI tool may be stolen. See [Recovery sheet](#recovery-sheet-if-an-ai-login-may-be-stolen).
 - Your answers are added to the approvals log. No line is ever changed or removed, and an answer here gives no program a permission.

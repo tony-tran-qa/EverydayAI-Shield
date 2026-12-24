@@ -1,7 +1,7 @@
 """The AI Evidence tab on a real (transparent) Tk window: nothing is cut off, and the buttons do what they say. The owner's log is never touched."""
 import logging
 import types
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -66,13 +66,15 @@ def test_the_four_tabs_and_the_last_scan_text_fit_the_smallest_window(root, shie
 
 def test_confirm_and_dispute(tab):
     t = tab.build().tab
-    buttons(t.rows, "Confirm")[0].invoke()
+    buttons(t.rows, et.YES)[0].invoke()
     assert tab.log.rows()[-1]["decision"] == "confirmed" and not tab.asked and "1 confirmed" in t.summary.cget("text")
+    t.filter.set("Confirmed")
+    t._on_filter()
     tab.answer = False
-    buttons(t.rows, "Dispute")[0].invoke()
+    buttons(t.rows, et.NO)[0].invoke()
     assert len(tab.asked) == 1 and len(tab.log.rows()) == 3
     tab.answer = True
-    buttons(t.rows, "Dispute")[0].invoke()
+    buttons(t.rows, et.NO)[0].invoke()
     assert approvals.reviews(tab.log.rows()) == {"A-0002": "disputed"}
 
 
@@ -80,24 +82,38 @@ def test_the_page_keeps_its_place(tab, root):                                   
     t = tab.build(count=12).tab
     t.canvas.yview_moveto(0.5)
     root.update()
-    before = t.canvas.yview()[0]
+    before = t.canvas.canvasy(0)
     assert before > 0
-    buttons(t.rows, "Confirm")[6].invoke()
+    buttons(t.rows, et.YES)[8].invoke()
     root.update()
-    assert abs(t.canvas.yview()[0] - before) < 0.05
+    assert abs(t.canvas.canvasy(0) - before) <= 30 and len(buttons(t.rows, et.YES)) == 11
+
+
+def test_older_days_are_folded_and_open_with_a_click(tab, root):                    # noqa: F811
+    clock = types.SimpleNamespace(now=NOW - timedelta(days=2))
+    tab.log._clock = lambda: clock.now
+    tab.log.give("old", ["push"], "p", 1)
+    clock.now = NOW
+    t = tab.build(count=1).tab
+    said = lambda: [w.cget("text") for w in walk(t.rows) if w.winfo_class() == "Label"]
+    assert "2026-03-08" in said() and "A-0002" in said() and "A-0001" not in said()
+    old = next(w for w in walk(t.rows) if w.winfo_class() == "Label" and w.cget("text") == "2026-03-08")
+    old.event_generate("<Button-1>")
+    root.update()
+    assert "A-0001" in said() and "A-0002" in said()
 
 
 def test_a_damaged_log_shows_no_approval_and_no_button(tab):
     t = tab.build().tab
     tab.log.path.write_text(tab.log.path.read_text(encoding="utf-8").replace("push", "pull"), encoding="utf-8")
     t.refresh()
-    assert "cannot be shown" in t.summary.cget("text") and not buttons(t.rows, "Confirm")
+    assert "cannot be shown" in t.summary.cget("text") and not buttons(t.rows, et.YES)
 
 
 def test_a_write_that_fails_is_said(tab, monkeypatch):
     t = tab.build().tab
     monkeypatch.setattr(tab.log, "review", lambda *a: (_ for _ in ()).throw(RuntimeError("busy")))
-    buttons(t.rows, "Confirm")[0].invoke()
+    buttons(t.rows, et.YES)[0].invoke()
     assert tab.warned == ["Nothing was written: busy"]
 
 

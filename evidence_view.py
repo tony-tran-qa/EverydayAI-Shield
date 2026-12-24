@@ -14,7 +14,9 @@ import approvals
 from process_utils import run_hidden
 
 BASE_DIR = Path(__file__).resolve().parent
-SHOWN = 100                                  # newest approvals on the page; the log keeps them all
+SHOWN = 100                                  # newest approvals listed at once; the log keeps them all
+TO_CHECK, ALL = "To check", "All"
+FILTERS = {TO_CHECK: "", "Confirmed": "confirmed", "Disputed": "disputed", ALL: None}      # what the Show: menu offers -> the owner's answer
 DAYS = 30
 TIME_LIMIT = 300
 REPORT_LINE = "Report: "
@@ -69,12 +71,43 @@ def entries(rows, now) -> list:
             for i, r in reversed(given.items())]
 
 
-def summary(found) -> str:
+def matching(found, chosen: str) -> list:
+    answer = FILTERS[chosen]
+    return [e for e in found if answer is None or e.review == answer]
+
+
+def filter_labels(found) -> dict:
+    """{value: "To check (14)"}: every choice says how many lines it holds, so a filter never hides one silently."""
+    return {chosen: f"{chosen} ({len(matching(found, chosen))})" for chosen in FILTERS}
+
+
+def by_day(shown) -> list:
+    """[(day, its approvals)] in the order given, the newest day first."""
+    days: dict = {}
+    for e in shown:
+        days.setdefault(e.given[:10] if e.given[:1].isdigit() else "No date", []).append(e)
+    return list(days.items())
+
+
+def open_days(days, today: str, clicked: dict) -> set:
+    """Today is open, or else the newest day; older days are folded. What the owner clicked wins."""
+    names = [day for day, _items in days]
+    first = today if today in names else names[0] if names else ""
+    return {day for day in names if clicked.get(day, day == first)}
+
+
+def summary(found, chosen: str = ALL) -> str:
     if not found:
         return "No numbered approvals yet."
     count = {s: sum(e.review == s for e in found) for s in ("", *approvals.REVIEWS)}
-    more = f" The newest {SHOWN} are shown." if len(found) > SHOWN else ""
-    return f"{len(found)} approval(s): {count['']} not checked by you, {count['confirmed']} confirmed, {count['disputed']} disputed.{more}"
+    more = f" The newest {SHOWN} of these are listed." if len(matching(found, chosen)) > SHOWN else ""
+    return f"{len(found)} approval(s): {count['']} to check, {count['confirmed']} confirmed, {count['disputed']} disputed.{more}"
+
+
+def empty_text(found, chosen: str) -> str:
+    if not found:
+        return "When an AI tool writes down a permission you gave it, the line appears here."
+    return "Nothing to check. Choose All to see every line." if chosen == TO_CHECK else f"No line here. Choose {ALL} to see every line."
 
 
 # ---- the report
