@@ -134,6 +134,8 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
             ["netstat", "-ano"],
             capture_output=True, text=True, timeout=10
         )
+        if result.returncode != 0 or "TCP" not in result.stdout:           # a running PC always has some
+            raise RuntimeError("netstat gave no list of connections")
         # Get process list
         proc_result = run_hidden(
             ["tasklist", "/NH", "/FO", "CSV"],
@@ -145,6 +147,8 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
             parts = [p.strip('"') for p in line.split('","')]
             if len(parts) >= 2:
                 pid_map[parts[1]] = parts[0]
+        if not pid_map:                                                    # without it no connection can be tied to a program
+            raise RuntimeError("tasklist gave no list of programs")
 
         for line in result.stdout.splitlines():
             if "ESTABLISHED" not in line and "CLOSE_WAIT" not in line:

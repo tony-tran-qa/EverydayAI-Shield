@@ -123,6 +123,8 @@ def run_netstat() -> str:
     # Plain -ano lists IPv4 and IPv6 sockets together (both shown as "TCP")
     result = run_hidden(["netstat", "-ano"], capture_output=True,
                             text=True, timeout=15)
+    if result.returncode != 0 or "TCP" not in result.stdout:               # a running PC always has some
+        raise RuntimeError("it gave no list of connections")
     return result.stdout
 
 

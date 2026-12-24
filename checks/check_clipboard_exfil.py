@@ -35,9 +35,9 @@ def get_clipboard_text() -> str | None:
     try:
         result = run_hidden(
             ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
-            capture_output=True, text=True, timeout=5
+            capture_output=True, text=True, timeout=20
         )
-        return result.stdout.strip()
+        return result.stdout.strip() if result.returncode == 0 else None
     except Exception:
         return None
 
@@ -51,9 +51,10 @@ def run(config: dict) -> CheckResult:
     clipboard = get_clipboard_text()
     if clipboard is None:
         return CheckResult(
-            check_id=check_id, status="PASS", severity=severity,
-            message="Could not read clipboard (may be empty or inaccessible)",
-            details=["Clipboard access requires PowerShell and a clipboard with content"]
+            check_id=check_id, status="ERROR", severity=severity,
+            message="The clipboard could not be read, so it was not checked",
+            details=["Windows gave no answer in time, or another program was holding the clipboard"],
+            remediation="Press Scan Now. An empty clipboard is not an error: that is a PASS."
         )
 
     if not clipboard:

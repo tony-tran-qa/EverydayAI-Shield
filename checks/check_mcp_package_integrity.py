@@ -26,7 +26,7 @@ import json
 import os
 import shutil
 import subprocess
-from process_utils import run_hidden
+from process_utils import could_not_look, run_hidden
 import re
 from pathlib import Path
 from engine import CheckResult
@@ -116,6 +116,7 @@ def lockfile_findings(lock_path: Path, compromised: set, suspicious_names) -> li
     try:
         data = json.loads(Path(lock_path).read_text(encoding="utf-8-sig"))
     except Exception:
+        could_not_look(f"a list of installed packages ({Path(lock_path).name}) that cannot be read")
         return []
     issues = []
     for key, ent in (data.get("packages") or {}).items():
@@ -142,6 +143,7 @@ def get_mcp_configs(config: dict) -> list[dict]:
                     mcp_data.append({"path": str(path), "data": data})
             except Exception as e:
                 mcp_data.append({"path": str(path), "error": str(e)})
+                could_not_look(f"the MCP servers in {path.name}: it cannot be read")
     return mcp_data
 
 
@@ -277,6 +279,7 @@ def run(config: dict) -> CheckResult:
         details.append("npm not found in PATH — skipping npm global check")
     except Exception as e:
         details.append(f"npm list error: {e}")
+        could_not_look("the npm packages installed for all projects")
 
     # 3. Inspect package.json for post-install hooks in known MCP dirs
     mcp_pkg_dirs = [

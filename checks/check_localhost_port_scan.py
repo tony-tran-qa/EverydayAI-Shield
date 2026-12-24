@@ -70,6 +70,8 @@ def get_listening_ports() -> list[dict]:
             ["netstat", "-ano"],
             capture_output=True, text=True, timeout=10
         )
+        if result.returncode != 0 or "TCP" not in result.stdout:           # a running PC always has some
+            raise RuntimeError("netstat gave no list of connections")
         for line in result.stdout.splitlines():
             if "LISTENING" not in line:
                 continue

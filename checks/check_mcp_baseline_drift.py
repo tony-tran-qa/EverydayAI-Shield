@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 from engine import CheckResult
+from process_utils import could_not_look
 
 CHECK_ID = "mcp_baseline_drift"
 DEFAULT_APPROVED = ["@playwright/mcp"]
@@ -93,6 +94,7 @@ def collect_servers(config: dict):
         data = _read_json(path)
         if not isinstance(data, dict):
             notes.append(f"Could not read MCP config: {path}")
+            could_not_look(f"the MCP servers in {path.name}: it cannot be read")
             return
         notes.append(f"MCP config scanned: {path}")
         for name, cfg in (data.get("mcpServers") or {}).items():

@@ -18,7 +18,7 @@ Threat scenarios caught:
 import os
 import re
 import subprocess
-from process_utils import run_hidden
+from process_utils import could_not_look, run_hidden
 from datetime import datetime, timedelta
 from pathlib import Path
 from engine import CheckResult
@@ -26,16 +26,16 @@ from engine import CheckResult
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
-def _ollama_running() -> bool:
-    """Return True if ollama.exe is in the process list."""
+def _ollama_running() -> bool | None:
+    """True if ollama.exe is in the process list, None when Windows gave no list."""
     try:
         result = run_hidden(
-            ["tasklist", "/FI", "IMAGENAME eq ollama.exe", "/NH"],
-            capture_output=True, text=True, timeout=5
+            ["tasklist", "/NH", "/FO", "CSV"],
+            capture_output=True, text=True, timeout=20
         )
-        return "ollama.exe" in result.stdout
+        return "ollama.exe" in result.stdout.lower() if result.returncode == 0 and result.stdout.strip() else None
     except Exception:
-        return False
+        return None
 
 
 def _query_api(endpoint: str, timeout: int = 4) -> dict | None:
@@ -133,8 +133,8 @@ def _parse_recent_inference(log_path: Path, lookback_minutes: int) -> list[str]:
                         )
                 except ValueError:
                     continue
-    except Exception:
-        pass
+    except Exception as exc:
+        could_not_look(f"Ollama's log ({type(exc).__name__})")
 
     return hits
 
@@ -215,7 +215,13 @@ def run(config: dict) -> CheckResult:
     issues = []
 
     # ── 1. Is Ollama even running? ────────────────────────────────────────────
-    if not _ollama_running():
+    running = _ollama_running()
+    if running is None:
+        return CheckResult(
+            check_id=check_id, status="ERROR", severity=severity,
+            message="The list of running programs could not be read, so Ollama was not checked"
+        )
+    if not running:
         return CheckResult(
             check_id=check_id, status="PASS", severity=severity,
             message="Ollama process is not running — no activity to monitor",

@@ -132,7 +132,7 @@ class TestNetstatParsing:
             pass
 
         r = R()
-        r.stdout = stdout
+        r.stdout, r.returncode = stdout, 0
         monkeypatch.setattr(lp.subprocess, "run", lambda *a, **k: r)
         return lp.get_listening_ports()
 

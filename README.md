@@ -556,6 +556,9 @@ def run(config: dict) -> CheckResult:
 
    If the check takes several seconds, add `RUN_LAST = True` to the file: it then runs after the quick ones.
 
+   If a part of the PC could not be looked at (a file that cannot be read, an answer that is empty), call `could_not_look("what it was")` from `process_utils`. A `PASS` then becomes
+   a `WARN` with "Not fully checked". `run_hidden` does this by itself for a command that gives no answer.
+
 4. Approve the file: `python approve_check.py check_<yourname>.py`. It shows the file's facts and asks you in the terminal. A check is code that runs with your rights, so Shield
    loads only its own unchanged files (`checks/MANIFEST.sha256`) and files you approved. The approval is for exactly this content: after an edit, approve it again.
 5. Click **↺ Reload All Checks** in the dashboard → **Configure** tab

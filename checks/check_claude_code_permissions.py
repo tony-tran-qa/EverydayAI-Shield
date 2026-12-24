@@ -30,7 +30,7 @@ import os
 import re
 import shutil
 import subprocess
-from process_utils import run_hidden
+from process_utils import could_not_look, run_hidden
 import ctypes
 import time
 from pathlib import Path
@@ -262,7 +262,10 @@ def find_project_settings(state_path: Path, limit: int = MAX_PROJECTS) -> list:
     out = []
     try:
         data = json.loads(Path(state_path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return out
     except Exception:
+        could_not_look(f"the settings of your projects: {Path(state_path).name} cannot be read")
         return out
     projects = data.get("projects") if isinstance(data, dict) else None
     if not isinstance(projects, dict):
@@ -368,7 +371,7 @@ def run(config: dict) -> CheckResult:
                     if pat in content:
                         issues.append(f"Dangerous command pattern '{pat}' found in {claude_md}")
             except Exception:
-                pass
+                could_not_look("a CLAUDE.md file that cannot be read")
 
     remediation = (
         "1. Remove defaultMode=bypassPermissions; set permissions.disableBypassPermissionsMode=\"disable\"\n"

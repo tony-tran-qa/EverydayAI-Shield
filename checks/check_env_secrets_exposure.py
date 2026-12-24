@@ -12,7 +12,7 @@ Does NOT log the actual secret values — only reports presence and location.
 import os
 import re
 import subprocess
-from process_utils import run_hidden
+from process_utils import could_not_look, run_hidden
 from pathlib import Path
 from engine import CheckResult
 
@@ -161,7 +161,7 @@ def run(config: dict) -> CheckResult:
                         issues.append(f".env file contains secret: {key} in {env_file}")
                         details.append(f"  {key} = {mask(val)} (in {env_file.name})")
             except Exception:
-                pass
+                could_not_look(f"a settings file ({env_file.name}) that cannot be read")
             if len(env_files_found) > 20:  # safety cap
                 break
 
@@ -188,6 +188,7 @@ def run(config: dict) -> CheckResult:
                 details.extend(api_key_lines[:5])  # show max 5
         except Exception as e:
             details.append(f"Could not read PS history: {e}")
+            could_not_look("the PowerShell history: it cannot be read")
     else:
         details.append("PowerShell history not found (or PSReadLine not installed)")
 
@@ -196,6 +197,7 @@ def run(config: dict) -> CheckResult:
         try:
             return p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
         except Exception:
+            could_not_look(f"{p.name}: it cannot be read")
             return ""
 
     for where, what in find_plaintext_credentials(
@@ -221,7 +223,7 @@ def run(config: dict) -> CheckResult:
                         if pat.upper() in line.upper():
                             issues.append(f"API credential in Windows Registry: {reg_path} → {line.strip()[:60]}")
         except Exception:
-            pass
+            could_not_look("the environment variables stored in the registry")
 
     # Aggregate
     if issues:

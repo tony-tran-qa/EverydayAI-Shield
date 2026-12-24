@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 from datetime import datetime, timezone
 from engine import CheckResult
+from process_utils import could_not_look
 
 
 # HIGH severity -- any one of these alone is worth flagging
@@ -152,6 +153,7 @@ def audit_extension(ext_path: Path, browser: str, profile: str) -> dict | None:
             "profile": profile,
         }
     except Exception:
+        could_not_look(f"a {browser} extension whose manifest cannot be read")
         return None
 
 

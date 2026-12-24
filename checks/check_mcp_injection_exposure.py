@@ -38,6 +38,7 @@ from datetime import date
 from pathlib import Path
 
 from engine import CheckResult
+from process_utils import could_not_look
 from finding import Issue, from_issues
 
 CHECK_ID = "mcp_injection_exposure"
@@ -89,6 +90,7 @@ def scan_desktop_extensions(ext_dir: Path, patterns: list[str]):
             enabled = bool(_load_json(f).get("isEnabled", False))
         except Exception as e:
             details.append(f"Extension {ext_id}: could not parse ({e})")
+            could_not_look("the settings of a Claude Desktop extension: they cannot be read")
             continue
         hit = matches_high_priv(ext_id, patterns)
         state = "ENABLED" if enabled else "disabled"
@@ -111,6 +113,7 @@ def scan_mcp_server_files(paths: list[str], patterns: list[str]):
             servers = _load_json(p).get("mcpServers", {}) or {}
         except Exception as e:
             details.append(f"{p}: could not parse ({e})")
+            could_not_look(f"the MCP servers in {p.name}: it cannot be read")
             continue
         details.append(f"{p}: {len(servers)} manual MCP server(s)")
         for name, cfg in servers.items():
@@ -130,6 +133,7 @@ def scan_claude_code_config(path: Path, patterns: list[str]):
         data = _load_json(path)
     except Exception as e:
         details.append(f"{path}: could not parse ({e})")
+        could_not_look(f"the MCP servers in {path.name}: it cannot be read")
         return issues, details
 
     scopes = [("user scope", data.get("mcpServers", {}) or {}, set())]
@@ -160,6 +164,7 @@ def scan_claude_code_allow_rules(path: Path, patterns: list[str]):
         allow = (_load_json(path).get("permissions", {}) or {}).get("allow", []) or []
     except Exception as e:
         details.append(f"{path}: could not parse ({e})")
+        could_not_look(f"the rules in {path.name}: it cannot be read")
         return issues, details
     for rule in allow:
         r = str(rule)

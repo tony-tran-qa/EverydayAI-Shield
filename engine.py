@@ -11,13 +11,14 @@ import time
 import threading
 from datetime import datetime
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 from logging.handlers import TimedRotatingFileHandler
 
 import check_trust
 import config_layers
 import finding
+import process_utils
 from check_runner import CheckRunner, limit_for, slowest
 
 # ─── Data Models ──────────────────────────────────────────────────────────────
@@ -63,6 +64,23 @@ def setup_logger(log_dir: Path, retention_days: int = 30) -> logging.Logger:
     logger.addHandler(fh)
     logger.addHandler(ch)
     return logger
+
+
+def not_seen(result, missed):
+    """A PASS says "I looked and it is fine". When a check could not look at everything, that is not known, so PASS becomes WARN and says what was
+    not seen. Other results keep their status; the lines are added."""
+    if not missed or result.status == "SKIP":
+        return result
+    lines = [f"Not looked at: {m}" for m in missed]
+    if result.status != "PASS":
+        return replace(result, details=list(result.details or []) + lines)
+    more = f" (and {len(missed) - 1} more)" if len(missed) > 1 else ""
+    return replace(result, status="WARN", message=f"Not fully checked: {missed[0]}{more}", details=lines + [f"The rest: {result.message}"] + list(result.details or []),
+                   remediation=NOT_SEEN_HELP)
+
+
+NOT_SEEN_HELP = ("Press Scan Now. A busy PC, for example just after it started, can make Windows answer too late, and then the next scan is complete. "
+                 "If this stays, the line above says what could not be looked at.")
 
 
 # ─── Check Registry ───────────────────────────────────────────────────────────
@@ -155,9 +173,15 @@ class CheckRegistry:
     def _run(self, check_id, module, check_cfg) -> CheckResult:
         """One check, inside its time limit. Always gives a CheckResult: a crash, a time-out or a wrong answer becomes an ERROR result."""
         limit = limit_for(check_cfg, module)
-        outcome = self._runner.run(check_id, lambda: module.run(self.config), limit)
+        missed = []
+
+        def look():
+            nonlocal missed
+            missed = process_utils.start_looking()
+            return module.run(self.config)
+        outcome = self._runner.run(check_id, look, limit)
         if outcome.state == "done" and isinstance(getattr(outcome.value, "status", None), str):
-            result = outcome.value
+            result = not_seen(outcome.value, missed)
             result.seconds = outcome.seconds
             try:
                 if not finding.attach(result):

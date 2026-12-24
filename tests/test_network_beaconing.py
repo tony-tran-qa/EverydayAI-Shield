@@ -107,7 +107,7 @@ class TestConnectionParsing:
     def fake(self, monkeypatch):
         class R:
             def __init__(self, out):
-                self.stdout = out
+                self.stdout, self.returncode = out, 0
 
         monkeypatch.setattr(nb.subprocess, "run",
                             lambda cmd, **k: R(NETSTAT if cmd[0] == "netstat" else TASKLIST))

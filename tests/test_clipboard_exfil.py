@@ -80,9 +80,9 @@ class TestBenign:
         r = run_with(monkeypatch, "")
         assert r.status == "PASS" and "empty" in r.message.lower()
 
-    def test_unreadable_clipboard_passes(self, monkeypatch):
+    def test_unreadable_clipboard_is_an_error_not_a_pass(self, monkeypatch):
         r = run_with(monkeypatch, None)
-        assert r.status == "PASS" and "Could not read" in r.message
+        assert r.status == "ERROR" and "not checked" in r.message
 
 
 class TestPrivacy:
@@ -101,10 +101,17 @@ class TestPrivacy:
 class TestGetClipboard:
     def test_returns_stripped_stdout(self, monkeypatch):
         class R:
-            stdout = "  copied text \n"
+            stdout, returncode = "  copied text \n", 0
 
         monkeypatch.setattr(ce.subprocess, "run", lambda *a, **k: R())
         assert ce.get_clipboard_text() == "copied text"
+
+    def test_an_error_code_is_not_an_empty_clipboard(self, monkeypatch):
+        class R:
+            stdout, returncode = "", 1
+
+        monkeypatch.setattr(ce.subprocess, "run", lambda *a, **k: R())
+        assert ce.get_clipboard_text() is None
 
     def test_returns_none_on_failure(self, monkeypatch):
         def boom(*a, **k):

@@ -4,6 +4,7 @@ the CVE-2026-7482 version floor. The Ollama API, nvidia-smi, process list and lo
 """
 
 import importlib.util
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -66,6 +67,15 @@ class TestRun:
         machine["running"] = False
         r = oa.run(CONFIG)
         assert r.status == "PASS" and "not running" in r.message
+
+    def test_no_process_list_is_an_error_not_a_pass(self, machine):
+        machine["running"] = None
+        assert oa.run(CONFIG).status == "ERROR"
+
+    @pytest.mark.parametrize("out, code, running", [('"Ollama.exe","5"', 0, True), ('"System","4"', 0, False), ("", 0, None), ('"System","4"', 1, None)])
+    def test_the_process_list(self, monkeypatch, out, code, running):
+        monkeypatch.setattr(oa, "run_hidden", lambda *a, **k: subprocess.CompletedProcess(a, code, out, ""))
+        assert oa._ollama_running() is running
 
     def test_idle_passes(self, machine):
         assert oa.run(CONFIG).status == "PASS"

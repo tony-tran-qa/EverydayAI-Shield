@@ -13,7 +13,7 @@ Looks for:
 """
 
 import subprocess
-from process_utils import run_hidden
+from process_utils import could_not_look, run_hidden
 import hashlib
 import re
 from pathlib import Path
@@ -85,6 +85,8 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
                             elif not owner_safe:
                                 issues.append(f"Suspicious scheduled task: '{task_name}' runs: {task_cmd[:80]}")
                             break
+        if not seen_tasks:
+            could_not_look("the scheduled tasks (Windows gave no list that could be read)")
         # An allowlist entry that matches no existing task is left over (task deleted or renamed):
         # report it so it gets removed. Skipped when the query returned nothing at all.
         if seen_tasks:
@@ -96,6 +98,7 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
                         f"Remove it from config.json (checks.suspicious_processes.allowed_tasks) if the task was deleted.")
     except Exception as e:
         details.append(f"Scheduled task check error: {e}")
+        could_not_look("the scheduled tasks")
     return issues, details
 
 
@@ -131,6 +134,7 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
                     details.append(f"Run key entry: {line.strip()[:80]}")
         except Exception as e:
             details.append(f"Registry check error ({key}): {e}")
+            could_not_look("the programs that start with Windows (registry)")
     return issues, details
 
 
@@ -244,6 +248,7 @@ def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
                 details.append(f"Encoded PowerShell with benign-looking payload (tool wrapper?): {preview}")
     except Exception as e:
         details.append(f"PowerShell check error: {e}")
+        could_not_look("the running PowerShell commands")
     return issues, details
 
 
