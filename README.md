@@ -125,6 +125,17 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Count line:** `25 checks, 23 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
+## AI Evidence tab: did you really say that?
+
+When an AI tool acts with your permission, it writes down what you said: a numbered approval with your words, the kinds of action it covers and an end time (`python -m ai_evidence.give`). This tab lets you check those lines yourself.
+
+- **The list** shows the numbered approvals, newest first: number, time, active or ended, your words, what they cover, for which project, and which program wrote them down.
+- **Confirm** says "yes, I said that". In the AI Evidence Report it then counts as *confirmed*, the strongest kind.
+- **Dispute** (asks first) says "I did not say this, or I meant something else". Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
+- **Make report...** asks for a project folder and makes the AI Evidence Report for the last 30 days (see `ai_evidence/README.md`). **Open report** shows it. It runs only when you press the button, stays on this PC and changes nothing in the project.
+- Your answers are added to the approvals log. No line is ever changed or removed, and an answer here gives no program a permission.
+- If the approvals log was changed outside the program, the tab says so and shows no approvals. Files: `evidence_tab.py` (the page), `evidence_view.py` (the logic).
+
 ## Acknowledge All
 
 The **Ack-All** button (far right of the header, next to the status badge, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
@@ -574,6 +585,8 @@ EverydayAI-Shield/
 ├── approve_check.py         # Approve a check file you added or changed (asks you in the terminal)
 ├── finding.py               # A result's findings as data (kind, exact target, stable id)
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
+├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
+├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
 ├── gate/                    # Agent gate: judges an AI agent's tool call before it runs; watches and logs only (see gate/README.md)
 ├── ai_evidence/             # AI Evidence Report: what AI tools did in one project, from local records; runs on demand only (see ai_evidence/README.md)
 ├── config_layers.py         # config.json + git-ignored config.local.json, merged on load, split on save

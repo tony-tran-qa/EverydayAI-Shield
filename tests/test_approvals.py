@@ -163,3 +163,43 @@ def test_listing_shows_the_number_and_what_it_covers(tmp_path):
     log = limited(tmp_path)
     log.give("w", ["push"], "s", 1)
     assert "A-0001" in ap.listing(log) and "covers: push" in ap.listing(log)
+
+
+# ---- the owner's own check of a numbered row
+
+def test_a_review_is_a_row_of_its_own_and_grants_nothing(tmp_path):
+    log = limited(tmp_path)
+    given = log.give("push", ["push"], "one project", 1)
+    row = log.review("A-0001", "confirmed")
+    assert row["decision"] == "confirmed" and row["lasts"] == "review" and (row["app"], row["scope"]) == (given["app"], "one project")
+    assert log.problem() == "" and not log.allows(given["app"], "work") and log.rows()[0] == given
+    assert ap.next_id(log.rows()) == "A-0002"
+
+
+def test_the_newest_review_counts(tmp_path):
+    log = limited(tmp_path)
+    log.give("push", ["push"], "p", 1)
+    log.give("send", ["send"], "p", 1)
+    assert ap.reviews(log.rows()) == {}
+    log.review("A-0001", "disputed")
+    log.review("A-0001", "confirmed")
+    assert ap.reviews(log.rows()) == {"A-0001": "confirmed"}
+    assert ap.reviews([{"lasts": "review", "decision": "confirmed"}]) == {}
+
+
+def test_a_review_needs_a_known_number_and_a_known_word(tmp_path):
+    log = limited(tmp_path)
+    log.give("push", ["push"], "p", 1)
+    log.record("App", "x", "approved", scope="s")
+    for number, word in (("A-0009", "confirmed"), (None, "confirmed"), ("A-0001", "approved")):
+        with pytest.raises(ValueError):
+            log.review(number, word)
+    assert len(log.rows()) == 2
+
+
+def test_a_review_of_a_damaged_log_is_refused(tmp_path):
+    log = limited(tmp_path)
+    log.give("push", ["push"], "p", 1)
+    log.path.write_text(log.path.read_text().replace("push", "send"))
+    with pytest.raises(RuntimeError):
+        log.review("A-0001", "confirmed")

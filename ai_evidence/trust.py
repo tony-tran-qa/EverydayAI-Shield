@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+import approvals
 import logchain
 from gate import chained
 
@@ -25,15 +26,17 @@ def _local(text):
 
 def approval_rows(rows, period, now) -> list:
     """Decisions made up to the end of the period, newest first: (day, program, action, decision, state, scope)."""
-    newest, out = set(), []
+    newest, out, checked = set(), [], approvals.reviews(rows)
     for r in reversed(rows):
         when = _local(r.get("ts"))
-        if when is None or when.date() > period.last:
+        if when is None or when.date() > period.last or r.get("lasts") == "review":
             continue
         key, standing = (r.get("app"), r.get("action")), r.get("lasts") == "standing"
         ends = _local(r.get("expires"))
         if r.get("lasts") == "limited":
             state = "taken back" if r.get("decision") == "revoked" else f"until {ends:%Y-%m-%d %H:%M}" if ends else "no end time"
+            if checked.get(r.get("id")):
+                state += f", {checked[r['id']]} by you"
         elif not standing:
             state = "one session only"
         elif key in newest:
@@ -53,7 +56,7 @@ def approval_rows(rows, period, now) -> list:
 def approvals_answer(log, period, work, now, prompts=None) -> Answer:
     """`work` holds the actions that needed an approval; this fills in which of them had one."""
     limits = ["Which actions need an approval is decided by fixed rules on the command text (needs.toml). Reading files and running tests need none.",
-              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield.",
+              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield (AI Evidence tab). A disputed one does not count.",
               "A yes or no given inside Claude Code counts only while its answers are recorded (gate/README.md). It is worked out: asked, and then run, is a yes."]
     if prompts and prompts.problem:
         limits.insert(0, prompts.problem)

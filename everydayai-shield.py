@@ -37,6 +37,7 @@ import config_view
 import dashboard_view
 import about
 import build_info
+from evidence_tab import EvidenceTab
 from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
@@ -68,7 +69,7 @@ FONT_HEAD  = ("Segoe UI", 10, "bold")
 FONT_BTN   = ("Segoe UI", 9, "bold")    # [Scan Now] and the header status badge
 FONT_BADGE = ("Segoe UI", 9, "bold")    # status badge in an alert row
 FONT_ROW   = ("Segoe UI", 11, "bold")   # check name in an alert row
-TAB_NAMES = ["Dashboard", "Live Log", "Configure"]
+TAB_NAMES = ["Dashboard", "Live Log", "AI Evidence", "Configure"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
@@ -363,11 +364,15 @@ class EverydayAIShieldApp:
         self.log_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_log_tab()
 
-        # Tab 3: Config
+        # Tab 3: approvals written down by AI tools, and the evidence report
+        self.evidence_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
+        self.evidence_tab = EvidenceTab(self.root, self.evidence_frame, self.logger, self._scroll_router(), style_scrollbar(ttk.Style()))
+
+        # Tab 4: Config
         self.cfg_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
         self._build_config_tab()
 
-        self.tab_frames = dict(zip(TAB_NAMES, (self.dash_frame, self.log_frame, self.cfg_frame)))
+        self.tab_frames = dict(zip(TAB_NAMES, (self.dash_frame, self.log_frame, self.evidence_frame, self.cfg_frame)))
         self._active_tab = None
         self._select_tab(TAB_NAMES[0])
 
@@ -378,6 +383,8 @@ class EverydayAIShieldApp:
         self.tab_frames[name].pack(fill="both", expand=True)
         self._active_tab = name
         self.tab_bar.select(name)
+        if name == "AI Evidence":
+            self.evidence_tab.refresh()         # read only when the tab is opened
 
     def _build_dashboard_tab(self):
         # Ack-All is in the header next to the status badge and "Last scan" is the flat text at the right end of the tab row (see

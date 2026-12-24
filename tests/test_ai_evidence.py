@@ -835,6 +835,37 @@ def test_strength_is_that_of_the_weakest():
     assert [a.strength for a in (one, two, three)] == ["confirmed", "seen", "reported"]
 
 
+def review(decision, number="A-0001"):
+    return {"id": number, "ts": at(40).isoformat(), "lasts": "review", "decision": decision}
+
+
+def test_what_the_owner_confirmed_is_stronger_and_what_he_disputed_does_not_count():
+    second = ok(id="A-0002", covers=["delete"])
+    for reviews, needs, tags, state, strength in (
+            ([review("confirmed")], ("push",), ("A-0001",), "", "confirmed"), ([review("disputed")], ("push",), ("A-0001",), "you disputed it", ""),
+            ([review("disputed"), review("confirmed")], ("push",), ("A-0001",), "", "confirmed"),
+            ([review("confirmed")], ("push", "delete"), ("A-0001", "A-0002"), "", "reported"),
+            ([review("confirmed"), review("disputed", "A-0002")], ("push", "delete"), ("A-0001", "A-0002"), "you disputed it", "")):
+        one = act(1, needs, tags)
+        linking.resolve([one], [ok(), second, *reviews])
+        assert (one.state, one.strength) == (state, strength)
+    late = act(31)
+    linking.resolve([late], [ok(), review("disputed")])
+    assert late.state == "expired"
+
+
+def test_the_report_shows_the_owners_check(log):
+    log._clock = lambda: at(0)
+    log.give("yes", ["push"], "s", 1)
+    log.review("A-0001", "confirmed")
+    a = results(log, act(1))
+    assert a.result == SHOWN and dict(a.facts)["Confirmed / seen / reported"] == "1 / 0 / 0"
+    assert [r[4] for r in a.tables[-1]["rows"]] == [f"until {at(0, 13):%Y-%m-%d %H:%M}, confirmed by you"]
+    log.review("A-0001", "disputed")
+    b = results(log, act(1))
+    assert b.result == NOT_SHOWN and ("you disputed it", 1) in b.tables[1]["rows"] and len(b.tables[-1]["rows"]) == 1
+
+
 def test_one_action_logged_three_times_counts_once(tmp_path, project):
     push = f"cd {HOME}\n# approval A-0001\ngit push"
     rows = [row(push, source=s, ts=datetime(2026, 3, 10, 12, 0, sec).astimezone().isoformat()) for s, sec in (("proc", 0), ("ps7", 9), ("sysmon", 19), ("proc", 30))]

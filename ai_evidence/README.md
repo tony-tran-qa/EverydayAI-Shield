@@ -34,6 +34,7 @@ the owner's activity log. The rules are in `needs.toml`. When the owner says yes
 It then puts the number in each command it covers, as a comment: `# approval A-0007`. The report links the two when the approval says yes, covers that kind of action, had started,
 had not ended and was not used up. An approval lasts 24 hours at most. These rows are evidence only: they never let a program do anything.
 A row written this way is *reported*, the weakest kind, because the one who acts also wrote it.
+In Shield's **AI Evidence** tab the owner checks each one: *confirmed* is the strongest kind, and a *disputed* one does not count.
 
 **Claude Code.** When its answers are recorded (see `gate/README.md`), a question that was asked and then ran counts as a yes that a program *saw*. It is tied to the exact action: another
 command does not inherit it. Asked and not run is a no, or cancelled. Ran without a question means a setting allowed it, and that is not counted as your approval.

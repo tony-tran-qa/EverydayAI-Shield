@@ -84,6 +84,8 @@ shield.History = lambda p: History(os.path.join(tmp, "h.csv"))
 shield.CONFIG_PATH = Path(tmp) / "config.json"      # the Dashboard view saves its folded groups next to this path: never the real one
 started = []
 os.startfile = lambda p: started.append(str(p))
+import approvals
+approvals.default_folder = lambda env=None: Path(tmp) / "approvals"      # never the owner's real log
 
 # ---- helpers
 def walk(w):
@@ -387,7 +389,7 @@ def _():
 @check("tabs: clicking each tab shows exactly that page; keys Left/Right; hover")
 def _():
     bar = app.tab_bar
-    for name in ["Live Log", "Configure", "Dashboard"]:
+    for name in ["Live Log", "AI Evidence", "Configure", "Dashboard"]:
         x0, x1 = bar._tab_spans[bar._tab_names.index(name)]
         fire(bar, "<Motion>", x=(x0 + x1) // 2); fire(bar, "<ButtonPress-1>", x=(x0 + x1) // 2)
         assert app._active_tab == name and bar.selected == name
@@ -686,10 +688,37 @@ def _():
 
 @check("Configure tab: Reload All Checks works; there is no Add Check tab")
 def _():
-    assert list(app.tab_frames) == ["Dashboard", "Live Log", "Configure"]
+    assert list(app.tab_frames) == ["Dashboard", "Live Log", "AI Evidence", "Configure"]
     app._select_tab("Configure")
     n = app.registry.reloaded; click(rb(app.cfg_frame, "↺")[0]); assert app.registry.reloaded == n + 1
     assert any(m[0] == "showinfo" and m[1][0] == "Reloaded" for m in messagebox.log)
+    app._select_tab("Dashboard")
+
+@check("AI Evidence tab: reads the approvals when opened; Confirm and Dispute are written down; a no changes nothing; the report runs once at a time")
+def _():
+    from tkinter import filedialog
+    import evidence_view
+    tab = app.evidence_tab
+    app._select_tab("AI Evidence"); assert tab.summary.cget("text") == "No numbered approvals yet."
+    log = approvals.ApprovalLog(); log.give("push it", ["push"], "one project", 1); log.give("send it", ["send"], "one file", 1)
+    app._select_tab("AI Evidence")
+    assert tab.summary.cget("text").startswith("2 approval(s): 2 not checked") and "A-0002" in labels(tab.rows) and any("push it" in t for t in labels(tab.rows))
+    click(rb(tab.rows, "Confirm")[0]); assert log.rows()[-1]["decision"] == "confirmed" and log.rows()[-1]["id"] == "A-0002"
+    assert len(rb(tab.rows, "Confirm")) == 1 and len(rb(tab.rows, "Dispute")) == 2 and "INFO: AI Evidence: A-0002 not checked -> confirmed" in cap.lines
+    real, tk_ask = messagebox.askyesno, []
+    messagebox.askyesno = lambda *a, **k: tk_ask.append(a) or False
+    try: click(rb(tab.rows, "Dispute")[1])
+    finally: messagebox.askyesno = real
+    assert len(tk_ask) == 1 and len(log.rows()) == 3
+    click(rb(tab.rows, "Dispute")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 1 disputed" in tab.summary.cget("text")
+    made = []; old = evidence_view.make_report
+    evidence_view.make_report = lambda folder: made.append(folder) or evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))
+    try:
+        filedialog.answer = ""; click(rb(app.evidence_frame, "Make report")[0]); assert not made and not tab._busy
+        tab._work("C:/p"); assert made == ["C:/p"]
+    finally: evidence_view.make_report = old
+    tab._finished(evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))); assert "Saved: C:/r.html" in tab.report_note.cget("text")
+    started.clear(); click(rb(app.evidence_frame, "Open report")[0]); assert started == ["C:/r.html"]
     app._select_tab("Dashboard")
 
 @check("window: close hides to tray (or quits without tray), tray 'open' shows it again, quit stops the engine")

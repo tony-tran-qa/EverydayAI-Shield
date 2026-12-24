@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import approvals
 from gate import kinds as labels
 
 RULES = Path(__file__).with_name("needs.toml")
@@ -124,7 +125,7 @@ def resolve(actions, rows):
     """Fill in state and strength of every action, from the rows of an intact approvals log."""
     given = {r["id"]: r for r in reversed(rows) if r.get("lasts") == "limited" and r.get("id")}       # the first row with a number is the approval
     ended = {r["id"]: _time(r.get("ts")) for r in reversed(rows) if r.get("lasts") == "limited" and r.get("decision") == "revoked"}
-    used = Counter()
+    checked, used = approvals.reviews(rows), Counter()
     for action in sorted(actions, key=lambda a: a.when):
         if action.strength:
             continue
@@ -137,6 +138,8 @@ def resolve(actions, rows):
             why = _why_not(row, action, used[tag])
             if not why and tag in ended and (ended[tag] is None or action.when >= ended[tag]):
                 why = "taken back"
+            if not why and checked.get(tag) == "disputed":
+                why = "you disputed it"
             if why:
                 problems.append(why)
             else:
@@ -148,5 +151,6 @@ def resolve(actions, rows):
             continue
         first = {tags[0] for tags in covered.values()}
         used.update(first)
-        ranks = [STRENGTHS.index(s) if (s := good[t].get("strength")) in STRENGTHS else len(STRENGTHS) - 1 for t in first]
+        found = ("confirmed" if checked.get(t) == "confirmed" else good[t].get("strength") for t in first)
+        ranks = [STRENGTHS.index(s) if s in STRENGTHS else len(STRENGTHS) - 1 for s in found]
         action.state, action.strength = "", STRENGTHS[max(ranks)]                      # as strong as the weakest approval it rests on

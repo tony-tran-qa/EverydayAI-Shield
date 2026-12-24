@@ -1,2 +1,2 @@
 """AI Evidence Report: what AI tools did in one project, shown from records this PC already keeps. Run on demand; see README.md."""
-VERSION = "0.6.0"
+VERSION = "0.7.0"

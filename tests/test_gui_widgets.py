@@ -182,7 +182,7 @@ def test_the_window_builds_header_tabs_and_status_bar(root):
     app._build_status_bar()
     root.update()
     assert isinstance(app.ack_all_btn, gw.RoundButton) and app.ack_all_btn.cget("text") == "Ack-All"
-    assert isinstance(app.tab_bar, gw.TabBar) and list(app.tab_frames) == ["Dashboard", "Live Log", "Configure"]
+    assert isinstance(app.tab_bar, gw.TabBar) and list(app.tab_frames) == ["Dashboard", "Live Log", "AI Evidence", "Configure"]
     # "Last scan" is flat text at the right end of the tab row; Ack-All is in the header, right of the status badge
     assert app.tab_bar.right_text == "Last scan: —"
     app.tab_bar.set_right_text("Last scan: 2026-12-22 15:55:00")

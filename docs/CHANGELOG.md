@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **AI Evidence tab** (`evidence_tab.py`, `evidence_view.py`): shows every numbered approval an AI tool wrote down in your name, with your words, what it covers and when it ends. Confirm or Dispute each one, and make the AI Evidence Report with one button. AI Evidence Report 0.7.0: a confirmed approval is the strongest evidence, a disputed one does not count.
 - **Agent instruction files** (`checks/check_agent_instructions.py`): looks at the files that tell AI agents what to do for hidden text, harmful lines, and changes that count for all projects. Never shows the text.
 - **AI Evidence Report 0.6.0**: answers the four open questions: what left the PC, what AI is allowed to touch, which libraries AI commands asked for, and which AI data is stored here and how it is deleted.
 - **Network beaconing** also compares an address with the site names this PC looked up (Windows' own DNS memory). A listed site found that way is a WARN, and an address without a name shows what it was looked up as.

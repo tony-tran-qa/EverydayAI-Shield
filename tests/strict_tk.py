@@ -413,7 +413,9 @@ def install():
     for n, ret in (("showinfo", "ok"), ("showwarning", "ok"), ("showerror", "ok"), ("askyesno", True)):
         def f(*a, _n=n, _r=ret, **k): mb.log.append((_n, a, k)); return _r
         setattr(mb, n, f)
+    fd = types.ModuleType("tkinter.filedialog"); fd.answer = ""; fd.askdirectory = lambda **k: fd.answer
+    tkmod.filedialog = fd
     tkmod.font, tkmod.ttk, tkmod.scrolledtext, tkmod.messagebox = fontmod, ttk, st, mb
-    for name, mod in (("tkinter", tkmod), ("tkinter.font", fontmod), ("tkinter.ttk", ttk), ("tkinter.scrolledtext", st), ("tkinter.messagebox", mb)):
+    for name, mod in (("tkinter", tkmod), ("tkinter.font", fontmod), ("tkinter.ttk", ttk), ("tkinter.scrolledtext", st), ("tkinter.messagebox", mb), ("tkinter.filedialog", fd)):
         sys.modules[name] = mod
     return tkmod

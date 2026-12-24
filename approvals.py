@@ -13,6 +13,9 @@ anywhere and never deleted by a program.
 A row with lasts="limited" has a number (A-0001), names the kinds of action it covers, and ends at a set time. It is evidence for a report
 (ai_evidence). It never grants anything to a program either: `allows` reads standing rows only.
 
+A row with lasts="review" is the owner's own check of a numbered row in Shield's window: confirmed ("yes, I said that") or disputed. The
+newest one counts. It grants nothing; a disputed approval is no evidence any more.
+
 A row with lasts="session" documents a permission given for one work session. It is kept as a record and never grants anything to a program.
 
     python approvals.py            list the rows and check the chain
@@ -32,6 +35,7 @@ import logchain
 FILE_NAME = "approvals.jsonl"
 DECISIONS = ("approved", "denied", "revoked")
 LASTS = ("standing", "session")
+REVIEWS = ("confirmed", "disputed")
 TEXT_LIMIT = 1000
 LOCK_WAIT, LOCK_STALE = 3.0, 30.0
 MAX_HOURS = 24                      # a limited approval never lasts longer; give a new one
@@ -124,6 +128,19 @@ class ApprovalLog:
                     "lasts": "limited", "scope": given.get("scope"), "words": words[:TEXT_LIMIT]}
         return self._add(row)
 
+    def review(self, approval_id, decision) -> dict:
+        """The owner checked a limited approval that someone wrote down for him."""
+        if decision not in REVIEWS:
+            raise ValueError("a review is confirmed or disputed")
+
+        def row(rows, now):
+            given = next((r for r in rows if r.get("id") == approval_id and r.get("lasts") == "limited"), None)
+            if given is None:
+                raise ValueError(f"there is no approval {approval_id}")
+            return {"ts": now.isoformat(timespec="seconds"), "id": approval_id, "app": given.get("app"), "action": given.get("action"), "decision": decision,
+                    "lasts": "review", "scope": given.get("scope"), "source": "Shield window"}
+        return self._add(row)
+
     def _add(self, build) -> dict:
         """Add the row that build(rows, now) returns. Raises RuntimeError when the log is damaged: nothing is written then."""
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -164,6 +181,11 @@ class ApprovalLog:
                 if time.monotonic() > deadline:
                     raise RuntimeError("not recorded: another program is writing the approvals log")
                 time.sleep(0.05)
+
+
+def reviews(rows) -> dict:
+    """{approval number: "confirmed" or "disputed"}; the newest review of each counts."""
+    return {r["id"]: r.get("decision") for r in rows if r.get("lasts") == "review" and r.get("id")}
 
 
 def next_id(rows) -> str:
