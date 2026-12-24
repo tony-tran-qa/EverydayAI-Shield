@@ -717,6 +717,10 @@ def _():
         filedialog.answer = ""; click(rb(app.evidence_frame, "Make report")[0]); assert not made and not tab._busy
         tab._work("C:/p"); assert made == ["C:/p"]
     finally: evidence_view.make_report = old
+    import recovery
+    made_sheet = recovery.make; recovery.make = lambda: "C:/sheet.html"; started.clear()
+    try: click(rb(app.evidence_frame, "Recovery sheet")[0]); assert started == ["C:/sheet.html"]
+    finally: recovery.make = made_sheet
     tab._finished(evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))); assert "Saved: C:/r.html" in tab.report_note.cget("text")
     started.clear(); click(rb(app.evidence_frame, "Open report")[0]); assert started == ["C:/r.html"]
     app._select_tab("Dashboard")

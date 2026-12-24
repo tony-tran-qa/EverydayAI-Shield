@@ -5,6 +5,8 @@ opened it. `others` is plain text work on the permission string (SDDL) and runs 
 """
 from __future__ import annotations
 
+import glob
+import os
 import re
 import sys
 
@@ -21,6 +23,16 @@ NAMES = {"WD": "every account", "BU": "every user of this PC", "AU": "every sign
          "BG": "guests", "LG": "the guest account", "NU": "network users"}
 _SID = r"(S-[0-9-]+|[A-Z]{2})"
 _SHAPE = re.compile(rf"(?:O:{_SID})?(?:G:{_SID})?(?:D:([^(]*)(\(.*\))?)?", re.S)
+
+
+def expand(pattern: str, env, keep=glob.escape) -> str:
+    """The pattern with its %NAMES% filled in, '' when one of them is not set. What a name stands for is never read as a pattern."""
+    names = {k.upper(): v for k, v in env.items()}
+    parts = re.split(r"%([^%]+)%", str(pattern))
+    values = [names.get(n.upper(), "") for n in parts[1::2]]
+    if not all(values):
+        return ""
+    return "".join(a + b for a, b in zip([p.replace("\\", os.sep) for p in parts[::2]], [keep(v) for v in values] + [""]))
 
 
 def name(sid: str) -> str:

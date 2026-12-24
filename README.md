@@ -134,8 +134,19 @@ When an AI tool acts with your permission, it writes down what you said: a numbe
 - **Confirm** says "yes, I said that". In the AI Evidence Report it then counts as *confirmed*, the strongest kind.
 - **Dispute** (asks first) says "I did not say this, or I meant something else". Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
 - **Make report...** asks for a project folder and makes the AI Evidence Report for the last 30 days (see `ai_evidence/README.md`). **Open report** shows it. It runs only when you press the button, stays on this PC and changes nothing in the project.
+- **Recovery sheet** makes and opens one page to print: what to do, in the right order, when the sign-in of an AI tool may be stolen. See [Recovery sheet](#recovery-sheet-if-an-ai-login-may-be-stolen).
 - Your answers are added to the approvals log. No line is ever changed or removed, and an answer here gives no program a permission.
 - If the approvals log was changed outside the program, the tab says so and shows no approvals. Files: `evidence_tab.py` (the page), `evidence_view.py` (the logic).
+
+## Recovery sheet: if an AI login may be stolen
+
+Several research teams reported malware in 2026 that collects the sign-ins of AI tools. A new password alone does not always end a session that somebody already holds, and in that moment nobody wants to search six help pages.
+
+- Press **Recovery sheet** in the **AI Evidence** tab, or run `python recovery.py`. The page is saved as `%USERPROFILE%\EverydayAI\recovery\recovery-sheet.html`. **Print it before you need it.**
+- It holds the order of the steps, then a card per account: Claude, OpenAI, GitHub, Google, Cursor, Cline and Continue. The accounts with signs of use on this PC come first.
+- Each card has links to the official pages and the date its steps were checked. After 180 days it says that they may have changed.
+- Shield only looks whether certain files are there. It never opens one, and the page holds no account name and no key. Shield signs nothing out and sends nothing; you do the steps.
+- The accounts are data (`recovery.toml`); copy a block to add your own.
 
 ## Acknowledge All
 
@@ -601,6 +612,7 @@ EverydayAI-Shield/
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
 ├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
+├── recovery.py              # The recovery sheet: what to do when an AI login may be stolen (accounts and steps in recovery.toml)
 ├── gate/                    # Agent gate: judges an AI agent's tool call before it runs; watches and logs only (see gate/README.md)
 ├── ai_evidence/             # AI Evidence Report: what AI tools did in one project, from local records; runs on demand only (see ai_evidence/README.md)
 ├── config_layers.py         # config.json + git-ignored config.local.json, merged on load, split on save

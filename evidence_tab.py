@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox
 
 import approvals
 import evidence_view as view
+import recovery
 from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_PAGE, FONT_ROW_TITLE, PAD, badge_colors, button_look
 from gui_widgets import AutoScrollbar, RoundBadge, RoundButton
 
@@ -48,6 +49,8 @@ class EvidenceTab:
         self.open_btn = self._button(head, "Open report", self.open_report, height=30)
         self.open_btn.configure(state="disabled")
         self.open_btn.pack(side="right", padx=(0, 8))
+        self.sheet_btn = self._button(head, "Recovery sheet", self.recovery_sheet, height=30)
+        self.sheet_btn.pack(side="right", padx=(0, 8))
         _wrap(self._label(self.frame, INTRO)).pack(fill="x", padx=PAD, pady=(0, 6))
         self.report_note = _wrap(self._label(self.frame, f"The report covers one project folder, last {view.DAYS} days. It is made on this PC and sent nowhere."))
         self.report_note.pack(fill="x", padx=PAD, pady=(0, 6))
@@ -149,6 +152,17 @@ class EvidenceTab:
             self.open_btn.configure(state="normal")
         self.report_note.configure(text="\n".join((*outcome.lines, *((f"Saved: {outcome.path}",) if outcome.path else ()))))
         self.logger.info("AI Evidence: report " + ("made" if outcome.path else "not made"))
+
+    def recovery_sheet(self):
+        """What to do when a sign-in may be stolen: make the page and show it."""
+        try:
+            path = recovery.make()
+            os.startfile(str(path))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self.logger.warning(f"AI Evidence: the recovery sheet was not made or not opened ({type(exc).__name__})")
+            messagebox.showwarning(NAME, f"The recovery sheet could not be made or opened ({type(exc).__name__}).", parent=self.root)
+            return
+        self.logger.info("AI Evidence: recovery sheet made")
 
     def open_report(self):
         try:

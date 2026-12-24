@@ -121,6 +121,18 @@ def test_the_report_button(tab, monkeypatch, root):                             
     assert opened == ["C:/r.html"]
 
 
+def test_the_recovery_sheet_button(tab, monkeypatch, tmp_path):
+    t = tab.build().tab
+    opened = []
+    monkeypatch.setattr(et.os, "startfile", opened.append, raising=False)
+    monkeypatch.setattr(et.recovery, "make", lambda: tmp_path / "sheet.html")
+    t.sheet_btn.invoke()
+    assert opened == [str(tmp_path / "sheet.html")] and not tab.warned
+    monkeypatch.setattr(et.recovery, "make", lambda: (_ for _ in ()).throw(PermissionError()))
+    t.sheet_btn.invoke()
+    assert len(opened) == 1 and tab.warned == ["The recovery sheet could not be made or opened (PermissionError)."]
+
+
 def test_a_failed_report_gives_the_button_back(tab, monkeypatch, root):             # noqa: F811
     t = tab.build().tab
     monkeypatch.setattr(view, "make_report", lambda folder: 1 / 0)

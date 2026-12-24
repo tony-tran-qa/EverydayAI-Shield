@@ -21,12 +21,12 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 from datetime import datetime
 from pathlib import Path
 
 import file_access
 from engine import CheckResult
+from file_access import expand
 
 CHECK_ID = "ai_login_files"
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,16 +52,6 @@ DEFAULTS = {"severity": "HIGH", "extra_files": [], "synced_folders": [], "state_
 REMEDIATION = ("Open the file's Properties, Security tab: only you, SYSTEM and Administrators should be listed. Remove the others, on the folder too, because "
                "the tool may write the file anew. Move it out of a synced folder. If somebody else may have read it, sign out of the tool and sign in again, "
                "and replace the tokens of your MCP servers. If it is meant to be so, press Acknowledge.")
-
-
-def expand(pattern: str, env, keep=glob.escape) -> str:
-    """The pattern with its %NAMES% filled in, '' when one of them is not set. What a name stands for is never read as a pattern."""
-    names = {k.upper(): v for k, v in env.items()}
-    parts = re.split(r"%([^%]+)%", str(pattern))
-    values = [names.get(n.upper(), "") for n in parts[1::2]]
-    if not all(values):
-        return ""
-    return "".join(a + b for a, b in zip([p.replace("\\", os.sep) for p in parts[::2]], [keep(v) for v in values] + [""]))
 
 
 def find(cfg: dict, env) -> list:
