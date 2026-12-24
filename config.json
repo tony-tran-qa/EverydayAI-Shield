@@ -232,7 +232,7 @@
     "ai_service_block": {
       "enabled": true,
       "severity": "MEDIUM",
-      "description": "Cuts AI services you do not use off from the network with Windows Firewall rules, and warns when a rule is missing or a blocked service runs. Nothing changes before you say yes and give administrator rights.",
+      "description": "Blocks AI services you do not use: programs with Windows Firewall rules, web sites in Chrome and Edge. Warns when a rule is missing or a blocked service runs. Nothing changes before you say yes and give administrator rights.",
       "block": ["ollama"]
     },
     "agent_instructions": {

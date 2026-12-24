@@ -44,7 +44,7 @@ def test_the_list_of_services_is_well_formed():
     ids = [s.id for s in services]
     assert "ollama" in ids and len(set(ids)) == len(ids) and "claude" not in " ".join(ids)
     for s in services:
-        assert s.name and (s.ports or s.programs or s.packages) and all(0 < p < 65536 for p in s.ports)
+        assert s.name and (s.ports or s.programs or s.packages or s.sites) and all(0 < p < 65536 for p in s.ports)
         assert not ab.UNSAFE.search(s.id + s.name) and "," not in s.id
 
 
@@ -260,6 +260,7 @@ def test_elsewhere_nothing_is_started():
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_reading_the_real_rules():
+    assert all(int(number) in ab.NUMBERS for _browser, number in ab.read_pages())
     rules = ab.read_rules()
     assert len(rules) > 20 and all("Action" in r and "Dir" in r for r in rules)
     assert os.path.isfile(os.path.join(elevate.system_folder(), "netsh.exe"))
@@ -270,9 +271,10 @@ def test_reading_the_real_rules():
 
 @pytest.fixture
 def scan(monkeypatch, programs):
-    box = types.SimpleNamespace(have=[], programs=programs, problem="", running=set(), block=["tool"], services=[SVC])
+    box = types.SimpleNamespace(have=[], pages={}, programs=programs, problem="", running=set(), block=["tool"], services=[SVC])
     monkeypatch.setattr(ab, "load_services", lambda: box.services)
     monkeypatch.setattr(ab, "read_rules", lambda: box.have)
+    monkeypatch.setattr(ab, "read_pages", lambda: box.pages)
     monkeypatch.setattr(ab, "programs_of", lambda s: box.programs)
     monkeypatch.setattr(ck, "firewall_problem", lambda age: box.problem)
     monkeypatch.setattr(ck, "running", lambda: box.running)
@@ -284,12 +286,12 @@ def scan(monkeypatch, programs):
 def test_blocked_is_a_pass(scan):
     scan.have = scan.all
     r = scan.run()
-    assert (r.status, r.message, r.severity) == ("PASS", "Cut off from the network: Tool", "MEDIUM") and len([d for d in r.details if d.startswith("rule: ")]) == 5
+    assert (r.status, r.message, r.severity) == ("PASS", "Blocked: Tool", "MEDIUM") and len([d for d in r.details if d.startswith("rule: ")]) == 5
 
 
 def test_missing_rules_are_a_warning_with_what_to_do(scan):
     r = scan.run()
-    assert r.status == "WARN" and "5 rule(s) are not right" in r.details[0] and "press Apply" in r.remediation
+    assert r.status == "WARN" and "5 rule(s) or site(s) are not right" in r.details[0] and "press Apply" in r.remediation
 
 
 def test_a_changed_rule_is_a_warning(scan):
@@ -367,3 +369,123 @@ def test_the_programs_that_run(monkeypatch):
         raise OSError("x")
     monkeypatch.setattr(ck, "run_hidden", fail)
     assert ck.running() == set()
+
+
+# ---- web sites in the browsers
+
+WEB = ab.Service("web", "Web", sites=("example.com", "chat.example.org"))
+
+
+def listed(service=WEB):
+    return {(p.browser, p.number): p.site for p in ab.pages_for(service)}
+
+
+def test_only_ollama_is_blocked_until_the_owner_chooses_more():
+    config = {"checks": {ab.CHECK_ID: {}}}
+    by_id = {one.service.id: one for one in ab.look_all(config, have=[], pages={})}
+    assert by_id["chatgpt"].service.sites and by_id["gemini"].service.sites and by_id["chatgpt"].state == by_id["gemini"].state == "off"
+
+
+def test_the_sites_are_plain_names_with_a_number_of_their_own():
+    sites = [site for s in ab.load_services() for site in s.sites]
+    numbers = [ab.Page("Edge", site).number for site in sites]
+    assert len(set(numbers)) == len(sites) >= 3 and all(int(n) in ab.NUMBERS for n in numbers) and all(ab.SITE.fullmatch(s) for s in sites)
+
+
+def test_what_is_missing_wrong_or_left_over():
+    new = ab.look(WEB, True, [], [], {})
+    assert new.state == "apply" and len(new.pages_add) == 4 and not new.done
+    assert ab.look(WEB, True, [], [], listed()).state == "blocked" and ab.look(WEB, True, [], [], listed()).done
+    first = ab.pages_for(WEB)[0]
+    assert ab.look(WEB, True, [], [], {**listed(), (first.browser, first.number): "changed.example"}).pages_add == (first,)
+    gone = ab.look(WEB, False, [], [], listed())
+    assert gone.state == "remove" and len(gone.pages_remove) == 4 and not gone.pages_add
+    assert ab.look(WEB, False, [], [], {("Chrome", "770000"): "of.somebody.else"}).done or ab.Page("Chrome", "example.com").number == "770000"
+
+
+def test_the_question_names_every_site_and_what_the_browser_will_say():
+    text = ab.preview(ab.look(WEB, True, [], [], {}))
+    assert all(f"{b}: {s}" in text for b in ab.BROWSERS for s in WEB.sites) and "managed by your organization" in text and "Undo" in text and "firewall" not in text.lower()
+    back = ab.preview(ab.look(WEB, False, [], [], listed()))
+    assert "will open again" in back and "Undo" not in back
+
+
+def test_the_command_touches_only_these_entries():
+    add = ab.command(ab.look(WEB, True, [], [], {}), "netsh.exe", "C:\\S\\reg.exe")
+    first = ab.pages_for(WEB)[0]
+    assert f'"C:\\S\\reg.exe" add "HKLM\\{ab.BROWSERS["Chrome"]}" /v {first.number} /t REG_SZ /d "example.com" /f' in add and add.count(" add ") == 4 and "netsh" not in add
+    away = ab.command(ab.look(WEB, False, [], [], listed()), "netsh.exe")
+    assert away.count(f"/v {first.number} /f") == 2 and away.count(" delete ") == 4 and "/va" not in away
+
+
+@pytest.mark.parametrize("site", ["*", "example", "example.com/path", 'a.com" & calc & "', "https://example.com", "A.com", ""])
+def test_a_site_that_is_not_a_plain_name_is_refused(site):
+    with pytest.raises(ab.BlockError, match="Nothing was changed"):
+        ab.command(ab.look(ab.Service("w", "W", sites=(site,)), True, [], [], {}), "netsh.exe")
+
+
+def test_rules_and_sites_of_one_service_go_together(system, programs):
+    both = ab.Service("both", "Both", programs=SVC.programs, sites=("example.com",))
+    todo = ab.look(both, True, [], programs, {})
+    assert len(todo.add) == 4 and len(todo.pages_add) == 2 and "advfirewall" in ab.command(todo, "netsh.exe") and "URLBlocklist" in ab.command(todo, "netsh.exe")
+    only_sites = ab.look(both, True, [], [], {})
+    assert not only_sites.add and len(only_sites.pages_add) == 2                       # the program is not installed: the site is blocked all the same
+    log = Log()
+    ab.record_approval(todo, log)
+    assert "4 to add" in log.rows[0][1]["scope"] and "2 to add" in log.rows[0][1]["scope"]
+    ran = []
+    ab.apply(todo, run=lambda *a: ran.append(a), again=lambda: ab.look(both, True, [as_windows(r) for r in ab.rules_for(both, programs)], programs, listed(both)))
+    assert os.path.join("SYS", "reg.exe") in ran[0][1]
+    with pytest.raises(ab.BlockError, match="did not take over"):
+        ab.apply(todo, run=lambda *a: 0, again=lambda: ab.look(both, True, [as_windows(r) for r in ab.rules_for(both, programs)], programs, {}), wait=lambda s: None)
+
+
+def test_the_card_for_a_web_site(scan):
+    scan.services, scan.block, scan.programs, scan.problem = [WEB], ["web"], [], "Windows Firewall is switched off"
+    r = scan.run()
+    assert r.status == "WARN" and "4 rule(s) or site(s) are not right" in r.details[0]
+    scan.pages = listed()
+    r = scan.run()                                                                      # sites do not need the firewall
+    assert (r.status, r.message) == ("PASS", "Blocked: Web") and "rule: Web, web site in Edge: example.com" in r.details
+    scan.block = []
+    r = scan.run()
+    assert r.status == "WARN" and "4 rule(s) or site(s) are still there" in r.details[0]
+
+
+def test_look_all_reads_the_browsers_lists(scan):
+    scan.services, scan.pages, scan.programs = [WEB], listed(), []
+    assert ab.look_all({"checks": {ab.CHECK_ID: {"block": ["web"]}}})[0].state == "blocked"
+
+
+class FakeKey:
+    def __init__(self, values):
+        self.values = values
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_reading_takes_only_entries_with_a_number_of_shields_own(monkeypatch):
+    lists = {ab.BROWSERS["Edge"]: [("1", "mine.example"), ("770001", "a.example"), ("notes", "x"), ("780000", "b.example"), ("769999", "c.example")]}
+
+    def open_key(_root, path):
+        if path not in lists:
+            raise FileNotFoundError
+        return FakeKey(lists[path])
+    monkeypatch.setitem(sys.modules, "winreg", types.SimpleNamespace(HKEY_LOCAL_MACHINE=1, OpenKey=open_key, QueryInfoKey=lambda k: (0, len(k.values), 0),
+                                                                     EnumValue=lambda k, i: (*k.values[i], 1)))
+    assert ab.read_pages() == {("Edge", "770001"): "a.example"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_windows_splits_the_command_as_meant(tmp_path):
+    from process_utils import run_hidden
+    script = "import sys; open('seen.txt', 'a').write(repr(sys.argv) + '\\n')"
+    (tmp_path / "add").write_text(script, encoding="utf-8")                             # Python stands in for reg.exe, so nothing is changed
+    run_hidden(f'"{os.path.join(elevate.system_folder(), "cmd.exe")}" {ab.command(ab.look(WEB, True, [], [], {}), "netsh.exe", sys.executable)}', cwd=tmp_path, timeout=60)
+    rows = (tmp_path / "seen.txt").read_text(encoding="utf-8").splitlines()
+    first = ab.pages_for(WEB)[0]
+    assert len(rows) == 4 and eval(rows[0]) == ["add", "HKLM\\" + ab.BROWSERS["Chrome"], "/v", first.number, "/t", "REG_SZ", "/d", "example.com", "/f"]

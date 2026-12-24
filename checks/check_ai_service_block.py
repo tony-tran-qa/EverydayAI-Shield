@@ -1,7 +1,8 @@
 """
 Check: ai_service_block
 Are the AI services you do not use really cut off from the network? You choose them in the Configure tab, inside this check's row; Shield adds
-Windows Firewall rules after you said yes and gave administrator rights. This check compares the rules Windows has with your choice.
+Windows Firewall rules, and entries in the lists of blocked sites of Chrome and Edge, after you said yes and gave administrator rights. This check compares
+what Windows has with your choice.
 
 WARN - a service is set to be blocked and a rule is missing, switched off or changed; its program has moved after an update; its rules are still
        there although you do not want it blocked any more; it is running although you blocked it; or Windows Firewall does not use its rules
@@ -9,7 +10,7 @@ WARN - a service is set to be blocked and a rule is missing, switched off or cha
 PASS - every service you chose is blocked (or not installed).
 SKIP - you chose none.
 
-Read-only: this check changes no rule. Only the Configure tab does (ai_block.py), and only rules named "EverydayAI-Shield block: ...".
+Read-only: this check changes no rule. Only the Configure tab does (ai_block.py), and only rules named "EverydayAI-Shield block: ..." and Shield's own numbered entries.
 
 Settings (config.json -> checks -> ai_service_block): enabled, severity (MEDIUM), block (["ollama"]; the names are the ids in ai_services.toml),
 max_cache_age_seconds (900, for the question whether Windows Firewall is in use).
@@ -89,19 +90,20 @@ def run(config: dict) -> CheckResult:
     blocked = [one for one in mine if one.state == "blocked"]
     for one in mine:
         if one.state == "apply":
-            problems.append(f"{one.service.name} is set to be blocked, but {len(one.add) or len(one.remove)} rule(s) are not right")
+            problems.append(f"{one.service.name} is set to be blocked, but {len(one.add) + len(one.pages_add) or len(one.remove)} rule(s) or site(s) are not right")
         elif one.state == "remove":
-            problems.append(f"{one.service.name} is not to be blocked any more, but {len(one.remove)} rule(s) are still there")
-    if blocked:
+            problems.append(f"{one.service.name} is not to be blocked any more, but {len(one.remove) + len(one.pages_remove)} rule(s) or site(s) are still there")
+    if any(one.programs for one in blocked):
         problem = firewall_problem(float(cfg["max_cache_age_seconds"]))
         if problem:
             problems.append(problem)
+    if blocked:
         alive = running()
         problems += [f"{one.service.name} is running although you blocked it" for one in blocked if alive & {p.lower() for p in one.service.processes}]
     notes = [f"{one.service.name}: {ai_block.STATUS[one.state]}" for one in mine] + [f"rule: {one.service.name}, {rule}" for one in blocked
-                                                                                     for rule in ai_block.rules_for(one.service, one.programs)]
+                                                                                     for rule in [*(ai_block.rules_for(one.service, one.programs) if one.programs else ()), *ai_block.pages_for(one.service)]]
     if problems:
         return CheckResult(CHECK_ID, "WARN", severity, f"{len(problems)} problem(s) with the AI services you want blocked", [f"[~] {p}" for p in problems] + notes,
                            remediation=REMEDIATION)
-    return CheckResult(CHECK_ID, "PASS", severity, f"Cut off from the network: {', '.join(o.service.name for o in blocked)}" if blocked
+    return CheckResult(CHECK_ID, "PASS", severity, f"Blocked: {', '.join(o.service.name for o in blocked)}" if blocked
                        else "The AI services you want blocked are not installed", notes)

@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Block ChatGPT and Gemini web sites** in Chrome and Edge (`ai_block.py`, `ai_services.toml`): off by default, with the same preview, yes and administrator question as the other AI services, and one click to undo.
 - **A check that could not look never says PASS.** When a command gives no answer in time, or a file cannot be read, the card says "Not fully checked" and what was not seen (`engine.not_seen`, `process_utils.could_not_look`). This works for every check, also one you add yourself.
 - **Check and accept** on the AI Sanity and AI Activity Chain cards (`review.py`, `review_window.py`): look at each finding with its full text and accept what is yours with a reason. EverydayAI-Handler is no longer needed for this; both programs use the same lists.
 - **Fixed: the window could freeze** when two parts of the program wrote a log line at the same moment. Log lines now reach the Live Log tab through a queue (`gui_log.py`). A test starts the real window with real threads.

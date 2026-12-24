@@ -251,17 +251,18 @@ An AI agent with permission to change files can also delete them, by mistake or 
 
 ## Blocking AI services you do not use
 
-An AI service that you installed and do not use can still start with Windows, open a port and go online. Shield can cut it off from the network with Windows Firewall rules. **Ollama is chosen by default.** The others are off until you choose them.
+An AI service that you installed and do not use can still start with Windows, open a port and go online. Shield can cut it off from the network with Windows Firewall rules. It can also stop AI web sites from opening in Chrome and Edge. **Ollama is chosen by default.** The others are off until you choose them.
 
 1. Open the **Configure** tab and find `ai_service_block`. It lists the services on this PC.
 2. Press **Apply** (or tick **Block** for another service). Shield shows every rule first.
 3. Say Yes, then give administrator rights when Windows asks. The line changes to "Blocked".
 
 - **What it blocks:** incoming connections on the service's port, and both directions for each of its programs, on every network. While it is blocked, the program cannot update itself or download anything.
-- **Nothing changes before you say Yes.** Your yes is written to the approvals log. Only rules named `EverydayAI-Shield block: ...` are ever added or removed.
+- **Web sites:** ChatGPT (`chatgpt.com`, `chat.openai.com`) and Gemini (`gemini.google.com`) can be blocked in Chrome and Edge, for every user of this PC. Shield uses the browsers' own setting for blocked sites (`URLBlocklist`), so no particular antivirus is needed. While a site is blocked, the browser says that it is managed by your organization. A page that is already open may stay open until you reload it.
+- **Nothing changes before you say Yes.** Your yes is written to the approvals log. Only rules named `EverydayAI-Shield block: ...`, and entries with a number from 770000 to 779999 in the browsers' lists, are ever added or removed.
 - **To undo:** untick **Block** and say Yes. By hand: Windows Defender Firewall with Advanced Security, delete the rules with that name.
 - **WARN** when a rule is missing, switched off or changed, when an update moved the program, when a blocked service is running, or when Windows Firewall is not in use. **PASS** when everything you chose is blocked or not installed. **SKIP** when you chose nothing.
-- **Services:** Ollama, LM Studio, Jan, GPT4All and the ChatGPT desktop app. The list is data (`ai_services.toml`); copy a block to add your own. Web sites in a browser are not blocked by this.
+- **Services:** Ollama, LM Studio, Jan, GPT4All, ChatGPT (desktop app and web site) and Gemini (web site). The list is data (`ai_services.toml`); copy a block to add your own.
 - If you use Ollama: untick **Block** for it, or set `"block": []` in `config.json`.
 
 ## Security baseline: is something actually protecting this PC?

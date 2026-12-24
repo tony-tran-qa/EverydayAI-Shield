@@ -802,10 +802,10 @@ class EverydayAIShieldApp:
         try:
             looks = ai_block.look_all(self.config)
         except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
-            tk.Label(box, text=f"The firewall rules could not be read ({type(exc).__name__})", font=FONT_LABEL, fg=COLORS["text_muted"],
+            tk.Label(box, text=f"The rules could not be read ({type(exc).__name__})", font=FONT_LABEL, fg=COLORS["text_muted"],
                      bg=BG_CARD, anchor="w").grid(row=0, column=0, columnspan=4, sticky="w")
             return
-        shown = [one for one in looks if one.programs or one.state != "off"]
+        shown = [one for one in looks if one.programs or one.service.sites or one.state != "off"]
         for n, one in enumerate(shown):
             tk.Label(box, text=f"└ {one.service.name}", font=FONT_LABEL, fg=COLORS["text_body"], bg=BG_CARD, anchor="w").grid(row=n, column=0, sticky="nw", pady=2)
             note = tk.Label(box, text=ai_block.STATUS[one.state], font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD, anchor="w", justify="left", wraplength=240)
@@ -830,13 +830,13 @@ class EverydayAIShieldApp:
         try:
             service = next(s for s in ai_block.load_services() if s.id == service_id)
             on = service_id in ai_block.wanted(self.config) if turn_on is None else turn_on
-            one = ai_block.look(service, on, ai_block.read_rules(), ai_block.programs_of(service))
-            if (one.add or one.remove) and not messagebox.askyesno(f"Block {service.name}" if on else f"Unblock {service.name}",
-                                                                   ai_block.preview(one) + "\n\nGo ahead?", parent=self.root):
+            one = ai_block.look(service, on, ai_block.read_rules(), ai_block.programs_of(service), ai_block.read_pages())
+            if not one.done and not messagebox.askyesno(f"Block {service.name}" if on else f"Unblock {service.name}",
+                                                        ai_block.preview(one) + "\n\nGo ahead?", parent=self.root):
                 self.logger.info(f"AI service block: {service_id}: not confirmed, nothing changed")
                 self._fill_ai_block()
                 return
-            if one.add or one.remove:
+            if not one.done:
                 ai_block.record_approval(one)
         except (ai_block.BlockError, ImportError, OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
             self._ai_block_done(service_id, str(exc) if isinstance(exc, ai_block.BlockError) else f"This could not be prepared ({type(exc).__name__}). Nothing was changed.")
@@ -847,7 +847,7 @@ class EverydayAIShieldApp:
                 save_config(self.config, CONFIG_PATH)
             except OSError as exc:
                 self.logger.error(f"AI service block: could not save config.json ({type(exc).__name__}); the setting lasts until restart")
-        if not one.add and not one.remove:
+        if one.done:
             self._ai_block_done(service_id, "")
             return
         self._ab_busy = True
@@ -869,7 +869,7 @@ class EverydayAIShieldApp:
         if problem:
             self.logger.warning(f"AI service block: {service_id}: {problem}")
         elif one is not None:
-            self.logger.info(f"AI service block: {service_id}: firewall rules changed (+{len(one.add)} -{len(one.remove)})")
+            self.logger.info(f"AI service block: {service_id}: firewall rules +{len(one.add)} -{len(one.remove)}, web sites +{len(one.pages_add)} -{len(one.pages_remove)}")
         self._fill_ai_block()
         if problem:
             messagebox.showwarning("AI service block", problem, parent=self.root)

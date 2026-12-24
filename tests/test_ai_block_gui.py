@@ -11,14 +11,16 @@ from tests.test_config_tab_gui import root, shield  # noqa: E402,F401  (fixtures
 
 EXES = ["C:\\x\\Tool\\tool.exe"]
 OTHER = ab.Service("other", "Other", ports=(1,))
+WEB = ab.Service("web", "Web", sites=("example.com",))
 NEW = ("_render_ai_block", "_fill_ai_block", "_change_ai_block", "_apply_ai_block", "_ai_block_done")
 
 
 @pytest.fixture
 def tab(shield, root, monkeypatch):                                    # noqa: F811
-    box = types.SimpleNamespace(have=[], asked=[], answer=True, warned=[], applied=[], problem=None, approvals=[], saved=[], scans=[])
-    monkeypatch.setattr(ab, "load_services", lambda: [SVC, OTHER])
+    box = types.SimpleNamespace(have=[], pages={}, services=[SVC, OTHER], asked=[], answer=True, warned=[], applied=[], problem=None, approvals=[], saved=[], scans=[])
+    monkeypatch.setattr(ab, "load_services", lambda: box.services)
     monkeypatch.setattr(ab, "read_rules", lambda: box.have)
+    monkeypatch.setattr(ab, "read_pages", lambda: box.pages)
     monkeypatch.setattr(ab, "programs_of", lambda s: EXES if s is SVC else [])
     monkeypatch.setattr(ab, "record_approval", lambda one: box.approvals.append((one.service.id, one.wanted)))
 
@@ -26,6 +28,9 @@ def tab(shield, root, monkeypatch):                                    # noqa: F
         box.applied.append(one)
         if box.problem:
             raise ab.BlockError(box.problem)
+        if one.service is WEB:
+            box.pages = {(p.browser, p.number): p.site for p in ab.pages_for(WEB)} if one.wanted else {}
+            return
         box.have = [as_windows(r) for r in ab.rules_for(SVC, EXES)] if one.wanted else []
     monkeypatch.setattr(ab, "apply", apply)
     monkeypatch.setattr(shield.messagebox, "askyesno", lambda title, text, **k: box.asked.append(text) or box.answer)
@@ -133,4 +138,18 @@ def test_rules_that_cannot_be_read(tab, monkeypatch):
         raise OSError("x")
     monkeypatch.setattr(ab, "read_rules", fail)
     box.app._fill_ai_block()
-    assert texts(box) == ["The firewall rules could not be read (OSError)"]
+    assert texts(box) == ["The rules could not be read (OSError)"]
+
+
+def test_a_web_site_is_offered_unblocked_and_goes_on_and_off_with_a_yes(tab, root):     # noqa: F811
+    box = tab([])
+    box.services = [WEB]
+    box.app._fill_ai_block()
+    root.update()
+    assert texts(box) == ["└ Web", ab.STATUS["off"], "Block"]
+    tick(box).invoke()
+    root.update()
+    assert "Chrome: example.com" in box.asked[0] and "Edge: example.com" in box.asked[0] and box.saved == [["web"]] and ab.STATUS["blocked"] in texts(box)
+    tick(box).invoke()
+    root.update()
+    assert "will open again" in box.asked[1] and box.pages == {} and box.approvals == [("web", True), ("web", False)] and ab.STATUS["off"] in texts(box)

@@ -1,7 +1,8 @@
-# AI services that Shield can cut off from the network with Windows Firewall rules (ai_block.py).
+# AI services that Shield can block (ai_block.py): programs and ports with Windows Firewall rules, web sites with the blocked-sites setting of Chrome and Edge.
 # ports: where the service listens. programs: its files; %NAMES% are filled in, * is allowed.
 # packages: Microsoft Store apps, by the start of the package name; package_programs: files inside such an app.
 # processes: names that show the service is running.
+# sites: web sites, with everything under that name (chatgpt.com also means www.chatgpt.com).
 # To add your own, copy a block. Which services are blocked is a setting: config.json, checks, ai_service_block, block.
 
 [[service]]
@@ -33,7 +34,13 @@ programs = ['%USERPROFILE%\gpt4all\bin\chat.exe', '%LOCALAPPDATA%\Programs\gpt4a
 
 [[service]]
 id = "chatgpt"
-name = "ChatGPT (desktop app)"
+name = "ChatGPT (app and web site)"
 packages = ["OpenAI.ChatGPT-Desktop_"]
 package_programs = ['*.exe', 'app\*.exe']
 processes = ["ChatGPT.exe"]
+sites = ["chatgpt.com", "chat.openai.com"]
+
+[[service]]
+id = "gemini"
+name = "Gemini (web site)"
+sites = ["gemini.google.com"]
