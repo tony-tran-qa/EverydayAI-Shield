@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+SWITCHED_OFF = "it is switched off"
 VAR = re.compile(r"\$\{([^}]*)\}")
 SECRET_NAME = re.compile(r"key|token|secret|passw|credential|auth", re.I)
 LONG_KEY = re.compile(r"(?=.*\d)[A-Za-z0-9_\-+]{24,}={0,2}")
@@ -97,7 +98,7 @@ def _extensions(folder: Path, env) -> list:
             manifest = _read(file)
             name = str(manifest.get("display_name") or manifest.get("name") or ident)
             if off.is_file() and _read(off).get("isEnabled") is False:       # only this one value is used; the file can hold keys
-                out.append(Server(f"Claude extension: {name}", name, problem="it is switched off"))
+                out.append(Server(f"Claude extension: {name}", name, problem=SWITCHED_OFF))
                 continue
             cfg = dict((manifest.get("server") or {}).get("mcp_config") or {})
             cfg.update(((cfg.pop("platform_overrides", None) or {}).get("win32") or {}))

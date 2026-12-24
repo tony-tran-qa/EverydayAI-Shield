@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **What this card means** (`card_help.py`, `card_help.toml`): **Show details** on every card ends with what each colour means for this check, what you do about it, and what its own button does.
+- **Clearer answer after "Ask the servers":** it says that every tool is as you accepted it, or how many are new, changed or gone, and what to press. The green card names the number of servers that were not checked.
+- **Fixed:** a key found in the Windows registry is masked on the card, like every other key.
 - **Fixed: the Check and accept window did not open.** Its variable had the name of the Reviewed button's method. A test now looks for this in every class.
 - **Shield's own log** (`app_log.py`, `self_use.py`): it can no longer grow without end (5 MB per file, 50 MB together), a check is written only when it says something else than before, changed settings are written as old -> new, and the start, the end and a refused second start have a line. `--debug [minutes]` writes everything and what Shield itself uses.
 - **House rules** (`checks/check_house_rules.py`, `house_rules.toml`): your standing rules for AI agents as patterns, compared with the last commits and, when you switch it on, with the AI Activity log. Add your own in one block.

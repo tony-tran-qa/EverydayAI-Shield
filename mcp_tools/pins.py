@@ -89,6 +89,20 @@ def changes(key: str, known: Known) -> list:
     return out
 
 
+def in_words(key: str, known: Known) -> str:
+    """What the last answer of a server means, and what to do: for the message after "Ask the servers"."""
+    count, found = f"{len(known.seen)} tool{'' if len(known.seen) == 1 else 's'}", changes(key, known)
+    odd = sum(bool(c.warnings) for c in found)
+    if not found:
+        return f"{count}, each one as you accepted it. Nothing to do." if known.accepted is not None else "it has no tools. Nothing to do."
+    if odd:
+        return f"{count}. SUSPICIOUS TEXT in {odd} place{'' if odd == 1 else 's'}. Do not accept it. Switch the server off in your AI tool, then read it in Check and accept."
+    if found[0].kind == "first":
+        return f"{count}. This is its first list. Press Check and accept on the card, read it, and accept it if you trust the server."
+    parts = [f"{n} {word}" for kind, word in (("new", "new"), ("changed", "changed"), ("removed", "gone")) if (n := sum(c.kind == kind for c in found))]
+    return f"{count}, but not as you accepted them: {', '.join(parts)}. Press Check and accept on the card and read what is different."
+
+
 def differences(old: str, new: str) -> list:
     """Which parts changed: ["description", "inputSchema"]."""
     a, b = json.loads(old or "{}"), json.loads(new or "{}")

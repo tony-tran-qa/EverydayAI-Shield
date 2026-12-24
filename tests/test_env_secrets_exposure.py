@@ -212,3 +212,15 @@ class TestUnresolvedTemplatePlaceholders:
     def test_partial_template_with_real_text_still_flagged(self, monkeypatch):
         monkeypatch.setattr(es, "_environ", lambda: {"API_KEY": "prefix-${x}-realsecretvalue99"})
         assert es.run(CONFIG).status == "WARN"
+
+
+def test_a_key_in_the_registry_is_named_but_never_shown(monkeypatch):
+    import types
+    shown = f"\n{{}}\n    OPENAI_API_KEY    REG_SZ    {OPENAI}\n    My Secret Name    REG_EXPAND_SZ    {GH}\n    TEMP    REG_SZ    C:\\Temp\n    EMPTY_TOKEN    REG_SZ    \n"
+    monkeypatch.setattr(es, "run_hidden", lambda cmd, **k: types.SimpleNamespace(stdout=shown.format(cmd[-1]), returncode=0))
+    monkeypatch.setattr(es, "_environ", dict)
+    result = es.run(CONFIG)
+    text = "\n".join([result.message, *result.details, result.remediation])
+    found = [d for d in result.details if "Windows Registry" in d]
+    assert result.status == "FAIL" and any(d.endswith(f"OPENAI_API_KEY ({es.mask(OPENAI)})") for d in found) and any("My Secret Name (" in d for d in found)
+    assert OPENAI[:12] not in text and GH[:8] not in text and "TEMP" not in text and any(d.endswith("EMPTY_TOKEN (***)") for d in found)

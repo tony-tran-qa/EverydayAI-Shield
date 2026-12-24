@@ -409,8 +409,15 @@ def _():
     detail = [w for w in walk(card) if w.winfo_class() == "Frame" and w.cget("bg") == shield.COLORS["bg_detail"]][0]
     btn.invoke(); assert btn.cget("text") == "▲ Hide details" and detail.winfo_manager() == "pack"
     assert any("Remediation" in t for t in labels(detail)) and any("Administrator" in t for t in labels(detail))
+    said = labels(detail)[labels(detail).index("What this card means:") + 1:]                       # the help comes last, and the colour of now is marked
+    assert [t.split(":")[0].strip() for t in said] == ["Looks at", "PASS", "WARN", "FAIL"] and [t.endswith("(now)") for t in said] == [False, False, False, True]
+    bright = [w for w in walk(detail) if w.winfo_class() == "Label" and w.cget("text").endswith("(now)")]
+    assert [w.cget("fg") for w in bright] == [shield.COLORS["text_primary"]]
     btn.invoke(); assert btn.cget("text") == "▼ Show details" and detail.winfo_manager() == ""
-    assert [w.cget("text") for w in walk(app.check_cards["ollama_exposure"]) if w.winfo_class() == "Button"] == ["Copy details"]     # no details -> no Show link
+    card = app.check_cards["ollama_exposure"]                                                       # nothing found: the link is there for the help
+    btn = [w for w in walk(card) if w.winfo_class() == "Button"]; assert [b.cget("text") for b in btn] == ["▼ Show details", "Copy details"]
+    btn[0].invoke(); assert "What this card means:" in labels(card) and not any("Remediation" in t for t in labels(card)); btn[0].invoke()
+    assert [w.cget("text") for w in walk(app.check_cards["weird_check"]) if w.winfo_class() == "Button"] == ["Copy details"]     # nothing found, no help -> no Show link
 
 @check("Copy details: on every card; puts the full text on the clipboard, says so, and turns back")
 def _():

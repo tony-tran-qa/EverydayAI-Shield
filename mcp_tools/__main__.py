@@ -38,7 +38,7 @@ def main(argv=None, config=None) -> int:
             try:
                 pins.remember(known, here[key], ask.ask(here[key]), now=datetime.now().astimezone().isoformat(timespec="seconds"))
                 good += 1
-                print(f"{key}: {len(known[key].seen)} tools, {len(pins.changes(key, known[key]))} change(s) to look at")
+                print(f"{key}: {pins.in_words(key, known[key])}")
             except (ask.AskError, ValueError) as exc:
                 text = str(exc) if isinstance(exc, ask.AskError) else "its list cannot be used: " + str(exc)
                 pins.remember(known, here[key], problem=text)

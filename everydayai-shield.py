@@ -42,6 +42,7 @@ import config_view
 import dashboard_view
 import about
 import build_info
+import card_help
 from evidence_tab import EvidenceTab
 import gui_gc
 import last_state
@@ -195,6 +196,18 @@ def detail_line(parent, text) -> None:
     wrap_to_width(label)
 
 
+def help_lines(parent, rows) -> None:
+    """What the card means and what to do, one line per colour. The line for the colour the card has now is brighter."""
+    if not rows:
+        return
+    tk.Label(parent, text=card_help.TITLE, font=FONT_HEAD, fg=ACCENT2, bg=COLORS["bg_detail"]).pack(anchor="w", pady=(6, 0))
+    for label, text, now in rows:
+        line = tk.Label(parent, text=f"  {label}: {text}" + ("  (now)" if now else ""), font=FONT_LABEL, fg=COLORS["text_primary" if now else "text_muted"],
+                        bg=COLORS["bg_detail"], anchor="w", justify="left", wraplength=820)
+        line.pack(fill="x")
+        wrap_to_width(line)
+
+
 def elevated() -> str:
     """Does Shield run as administrator? For the first line of the log."""
     try:
@@ -205,6 +218,7 @@ def elevated() -> str:
 
 
 COPY_TEXT = "Copy details"
+HELP = card_help.load()
 
 
 def copy_card(button, result) -> None:
@@ -1066,7 +1080,8 @@ class EverydayAIShieldApp:
             self._render_history(body, result.check_id)
 
         # Expandable details: the link sits in the header row, right after the check name
-        if result.details or result.remediation:
+        meaning = card_help.lines(HELP, result.check_id, result.status)
+        if result.details or result.remediation or meaning:
             detail_frame = tk.Frame(body, bg=COLORS["bg_detail"])
             opened = self.__dict__.setdefault("_open_details", set())      # stays open when a scan redraws the list
             shown = [False]
@@ -1113,6 +1128,7 @@ class EverydayAIShieldApp:
                                    anchor="w", justify="left", wraplength=820)
                 fix_lbl.pack(fill="x")
                 wrap_to_width(fix_lbl)
+            help_lines(detail_frame, meaning)
 
         # Copies everything the check said, also the lines that are not on the card
         copy = link_button(hdr, COPY_TEXT, BG_ROW)

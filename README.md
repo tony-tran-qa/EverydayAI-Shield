@@ -120,6 +120,7 @@ The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ER
 - **Show: drop-down:** `Show All`, `Needs attention` (everything except `PASS` and `SKIP`), then each status with its count, for example `WARN (5)`. Choosing one status shows only that group, open. The last choice is remembered too (`dashboard_view.filter`); while a filter is active the count line says so (`... | filter: WARN, 5 shown`), and a remembered status that no longer occurs falls back to `Show All`.
 - **At start** the window is drawn first and the scan starts after that. Cards appear as the checks finish, the quick ones first, and the line on the right says how many are done. The status badge, the tray icon and the Acknowledge buttons follow when the first scan is complete.
 - **Details:** **Show details** opens what the check found. A long list shows the first 15 lines and then **Show all (n more)**, so nothing is left out without saying so. **Copy details** puts the whole card on the clipboard as text: status, message, every detail line and the remediation.
+- **What this card means:** the last part of **Show details**, on every card: what the check looks at, what each colour means for it, what you do, and what its own button does. The line for the colour of now is marked. The texts are data: `card_help.toml`, one block per check.
 - **Not affected:** the status badge in the header, the tray icon and `Ack-All` always use every result, whatever is shown. A scan redraws the list and keeps your filter and folded groups.
 - Revert: open every group and choose `Show All` (or delete the `dashboard_view` block in `config.local.json`). Rules and logic: `dashboard_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
@@ -750,6 +751,7 @@ EverydayAI-Shield/
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)
+├── card_help.py, card_help.toml       # What each card means and what to do, shown under Show details
 ├── dashboard_view.py                  # Dashboard grouping by status, the Show: filter values, folded groups (pure logic, no window code)
 ├── gui_widgets.py                     # Rounded raised buttons, bordered status badges, tab bar, auto-hiding scrollbar
 ├── scroll_router.py                   # Mouse wheel and keys scroll the tab that is showing (one set of window-wide bindings)

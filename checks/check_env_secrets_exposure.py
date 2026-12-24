@@ -221,7 +221,8 @@ def run(config: dict) -> CheckResult:
                     # Find the actual line
                     for line in result.stdout.splitlines():
                         if pat.upper() in line.upper():
-                            issues.append(f"API credential in Windows Registry: {reg_path} → {line.strip()[:60]}")
+                            name, _kind, value = (re.split(r"\s{4}", line.strip(), maxsplit=2) + ["", ""])[:3]       # name, type, value
+                            issues.append(f"API credential in Windows Registry: {reg_path} → {name[:60]} ({mask(value.strip())})")
         except Exception:
             could_not_look("the environment variables stored in the registry")
 
