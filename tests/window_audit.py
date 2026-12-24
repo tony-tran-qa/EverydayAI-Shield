@@ -55,6 +55,7 @@ class FakeEngine:
         self.interval, self.last_results, self.last_scan_time, self.overall_status = 60, [], None, "UNKNOWN"
         self.runs, self.stopped, self.results = 0, False, scenario()
     def add_callback(self, cb): self.callbacks.append(cb)
+    def add_progress(self, cb): self.progress = cb
     def start(self): pass
     def stop(self): self.stopped = True
     def run_now(self):
@@ -424,6 +425,12 @@ def _():
     btn.clipboard_clear = busy; btn.invoke(); assert btn.cget("text") == "Not copied"
     later[-1][1]()
 
+@check("Show details: an open card stays open when a scan redraws the list")
+def _():
+    show = lambda: [w for w in walk(app.check_cards["claude_code_permissions"]) if w.winfo_class() == "Button"][0]
+    show().invoke(); app._render_cards(app.engine.last_results); assert show().cget("text") == "▲ Hide details"
+    show().invoke(); app._render_cards(app.engine.last_results); assert show().cget("text") == "▼ Show details"
+
 @check("Long cards: the lines that are not shown are counted, and one click shows them")
 def _():
     app._render_card(R("long_check", "WARN", details=[f"line {n}" for n in range(26)]))
@@ -762,6 +769,28 @@ def _():
     app.show_window(); assert not root.withdrawn
     shield.TRAY_AVAILABLE = False; app.tray.icon = None
     app._hide_window(); assert app.engine.stopped and root._destroyed
+
+@check("first scan: the window is there before it starts; cards arrive while it runs, without Acknowledge, then the full list")
+def _():
+    waiting, real = [], tk.Tk.after
+    tk.Tk.after = lambda self, ms, f=None, *a: waiting.append((ms, f))
+    try:
+        a = shield.EverydayAIShieldApp()
+        assert a.engine.runs == 0 and list(a.tab_frames) and [t for t in labels(a.cards_frame) if t.startswith("The first scan is running")]
+        started_by = [f for ms, f in waiting if ms == shield.FIRST_SCAN_DELAY_MS]; assert len(started_by) == 1
+        waiting.clear(); a.engine.progress(scenario()[:4], 11)
+        assert waiting and not a.check_cards
+        waiting.pop()[1]()
+        assert set(a.check_cards) == {"claude_code_permissions", "mcp_injection_exposure", "browser_extension_audit", "claude_desktop_update"}
+        assert a.dash_summary.cget("text") == "First scan: 4 of 11 checks done" and a.status_badge.cget("text") == "INITIALIZING"
+        assert not [w for w in walk(a.check_cards["claude_desktop_update"]) if isinstance(w, shield.RoundButton) and w.cget("text") == "Acknowledge"]
+        assert not [t for t in labels(a.cards_frame) if t.startswith("The first scan")]
+        a.engine.progress(scenario()[:5], 11); late = waiting.pop()[1]
+        started_by[0](); assert a.engine.runs == 1
+        while waiting: waiting.pop(0)[1]()
+        assert len(a.check_cards) == 11 and a.status_badge.cget("text") == "FAIL" and [w for w in walk(a.check_cards["claude_desktop_update"]) if isinstance(w, shield.RoundButton) and w.cget("text") == "Acknowledge"]
+        late(); assert len(a.check_cards) == 11                      # progress that comes too late changes nothing
+    finally: tk.Tk.after = real
 
 @check("Dashboard view: a new start comes back with the last filter, and a saved filter that no longer exists falls back to Show All")
 def _():

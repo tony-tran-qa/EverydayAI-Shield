@@ -38,6 +38,7 @@ from pathlib import Path
 from engine import CheckResult
 
 CHECK_ID = "ai_sanity"
+RUN_LAST = True                                       # slow: the quick checks are shown first
 DEFAULTS = {
     "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
     "allowlist_file": "%USERPROFILE%\\EverydayAI-Handler\\ai-sanity\\allowlist.txt",

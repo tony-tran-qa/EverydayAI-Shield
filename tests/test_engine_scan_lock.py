@@ -59,3 +59,37 @@ def test_lock_is_released_when_a_scan_raises():
         except RuntimeError:
             pass
     assert Boom.calls == 2
+
+
+# ---- progress of the first scan
+
+def registry_with(tmp_path, names, slow=()):
+    from types import SimpleNamespace
+
+    from engine import CheckRegistry, CheckResult
+    reg = CheckRegistry(tmp_path, {"checks": {}}, logging.getLogger("t"), trust=SimpleNamespace(scan=lambda: []))
+    for name in names:
+        reg._checks[name] = SimpleNamespace(run=lambda config, n=name: CheckResult(n, "PASS", "LOW", "ok"), RUN_LAST=name in slow)
+    return reg
+
+
+def test_slow_checks_run_last_and_every_result_is_told(tmp_path):
+    seen = []
+    results = registry_with(tmp_path, ["a", "b", "c", "d"], slow=("a", "c")).run_all(on_result=lambda r, n: seen.append(([x.check_id for x in r], n)))
+    assert [r.check_id for r in results] == ["b", "d", "a", "c"]
+    assert seen == [(["b"], 4), (["b", "d"], 4), (["b", "d", "a"], 4)]
+    assert len(registry_with(tmp_path, ["a"]).run_all()) == 1
+
+
+def test_progress_is_told_in_the_first_scan_only_and_not_too_often(tmp_path, monkeypatch):
+    import engine as e
+    clock = iter([100.0, 100.5, 102.0, 200.0, 300.0, 400.0])
+    monkeypatch.setattr(e.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(e.CheckRegistry, "_run", lambda self, i, m, c: m.run({}))
+    eng, seen = make_engine(registry_with(tmp_path, ["a", "b", "c", "d"])), []
+    eng.add_progress(lambda r, n: seen.append((len(r), n)))
+    eng.add_progress(lambda r, n: 1 / 0)
+    eng._scan()
+    assert seen == [(1, 4), (3, 4)] and len(eng.last_results) == 4
+    eng._scan()
+    assert seen == [(1, 4), (3, 4)]

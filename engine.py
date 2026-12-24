@@ -105,11 +105,16 @@ class CheckRegistry:
         self._blocked.clear()
         self._load_checks()
 
-    def run_all(self) -> list[CheckResult]:
+    def run_all(self, on_result=None) -> list[CheckResult]:
+        """Every check once. A check file with RUN_LAST = True (a slow one) runs after the others. `on_result(results so far, number of checks)` is
+        called after each check, so a window can show what is known already."""
         results = []
         enabled_checks = self.config.get("checks", {})
+        total = len(self._checks) + len(self._blocked)
 
-        for check_id, module in self._checks.items():
+        for check_id, module in sorted(self._checks.items(), key=lambda item: bool(getattr(item[1], "RUN_LAST", False))):
+            if results and on_result:
+                on_result(list(results), total)
             check_cfg = enabled_checks.get(check_id, {})
             if not check_cfg.get("enabled", True):
                 results.append(CheckResult(
@@ -174,6 +179,9 @@ class CheckRegistry:
         return list(self._checks.keys())
 
 
+PROGRESS_SECONDS = 2.0       # the window is redrawn at most this often during the first scan
+
+
 # ─── Scan Engine ──────────────────────────────────────────────────────────────
 
 class ScanEngine:
@@ -189,11 +197,28 @@ class ScanEngine:
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._callbacks = []  # fn(results) called after each scan
+        self._progress = []   # fn(results so far, number of checks) called during the first scan
+        self._progress_at = 0.0
         self._scan_lock = threading.Lock()  # one scan at a time
         self.history = None  # optional history.History; set by the app and the service
 
     def add_callback(self, fn):
         self._callbacks.append(fn)
+
+    def add_progress(self, fn):
+        """fn(results so far, number of checks) is called every few seconds while the first scan runs. Later scans replace a full list, so they need none."""
+        self._progress.append(fn)
+
+    def _on_result(self, results, total):
+        now = time.monotonic()
+        if now - self._progress_at < PROGRESS_SECONDS:
+            return
+        self._progress_at = now
+        for fn in self._progress:
+            try:
+                fn(results, total)
+            except Exception as e:                  # showing progress must never stop a scan
+                self.logger.error(f"Scan progress error: {e}")
 
     def start(self):
         self._running = True
@@ -223,7 +248,8 @@ class ScanEngine:
             return
         try:
             self.logger.info("─── Scan started ───────────────────────────────")
-            results = self.registry.run_all()
+            first = self._progress and not self.last_results
+            results = self.registry.run_all(on_result=self._on_result) if first else self.registry.run_all()
             self.last_results = results
             self.last_scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             if self.history:

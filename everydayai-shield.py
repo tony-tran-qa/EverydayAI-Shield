@@ -73,6 +73,7 @@ TAB_NAMES = ["Dashboard", "Live Log", "AI Evidence", "Configure"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
+FIRST_SCAN_DELAY_MS = 400  # time for the window to be drawn before the first scan starts
 GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
 NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Reload All Checks)
 
@@ -298,6 +299,8 @@ class EverydayAIShieldApp:
         self.engine = ScanEngine(self.registry, self.config, self.logger)
         self.engine.history = History(BASE_DIR / "history" / "findings_history.csv")
         self.engine.add_callback(self._on_scan_complete)
+        self.engine.add_progress(self._on_scan_progress)
+        self._first_scan = True                  # cards that arrive during the first scan have no Acknowledge button yet
 
         self.root = tk.Tk()
         self.root.title("EverydayAI-Shield — AI Security Monitor Tool")
@@ -312,14 +315,17 @@ class EverydayAIShieldApp:
         self.root.report_callback_exception = self._log_gui_error   # a failing button or callback leaves a line in the log
 
         self._build_ui()
+        tk.Label(self.cards_frame, text="The first scan is running. Cards appear here as the checks finish.", font=FONT_BODY,
+                 fg=COLORS["text_muted"], bg=BG_MAIN, anchor="w", padx=16, pady=16).pack(fill="x")
 
         self.tray = TrayIcon(self)
         self.tray.start()
 
-        self.engine.start()
         self.logger.info("EverydayAI-Shield started")
+        self.root.after(FIRST_SCAN_DELAY_MS, self._start_scanning)       # the window with its tabs and buttons is drawn first
 
-        # Initial scan
+    def _start_scanning(self):
+        self.engine.start()
         self.engine.run_now()
 
     def _log_gui_error(self, exc_type, exc, tb):
@@ -936,7 +942,8 @@ class EverydayAIShieldApp:
             text=f"{version.display()} | {len(results)} checks | "
                  f"Last: {self.engine.last_scan_time or '—'}"
         )
-        self._update_ack_all(results)
+        if not getattr(self, "_first_scan", False):
+            self._update_ack_all(results)
 
     def _render_group_header(self, group, expanded, foldable=True):
         """One line per status group: fold arrow, the status badge and how many checks it holds. Click, Enter or Space folds it."""
@@ -1006,11 +1013,13 @@ class EverydayAIShieldApp:
         # Expandable details: the link sits in the header row, right after the check name
         if result.details or result.remediation:
             detail_frame = tk.Frame(body, bg=COLORS["bg_detail"])
+            opened = self.__dict__.setdefault("_open_details", set())      # stays open when a scan redraws the list
             shown = [False]
             btn = link_button(hdr, "▼ Show details", BG_ROW)
 
-            def toggle(df=detail_frame, b=btn, state=shown):
+            def toggle(df=detail_frame, b=btn, state=shown, check_id=result.check_id):
                 state[0] = not state[0]
+                (opened.add if state[0] else opened.discard)(check_id)
                 if state[0]:
                     df.pack(fill="x", pady=(4, 0))
                     b.configure(text="▲ Hide details")
@@ -1019,6 +1028,8 @@ class EverydayAIShieldApp:
                     b.configure(text="▼ Show details")
 
             btn.configure(command=toggle)
+            if result.check_id in opened:
+                toggle()
             btn.pack(side="left", padx=(8, 0))
 
             # Details list
@@ -1061,7 +1072,7 @@ class EverydayAIShieldApp:
         module = self.engine.registry._checks.get(result.check_id)
         if not callable(getattr(module, "acknowledge", None)):
             return False
-        if result.status == "WARN":
+        if result.status == "WARN" and not getattr(self, "_first_scan", False):
             row = tk.Frame(body, bg=BG_ROW)
             row.pack(fill="x", pady=(2, 0))
             RoundButton(row, "Acknowledge", lambda: self._acknowledge(result.check_id, module),
@@ -1147,11 +1158,25 @@ class EverydayAIShieldApp:
 
     # ─── Callbacks ────────────────────────────────────────────────────────────
 
+    def _on_scan_progress(self, results: list, total: int):
+        """During the first scan: show the cards that are ready. The status badge and the tray icon wait for the whole scan."""
+        def _update():
+            if not self._first_scan:
+                return                               # the full result was drawn meanwhile
+            top = self._dash_canvas.yview()[0] * self.cards_frame.winfo_height()
+            self._render_cards(results)
+            self.dash_summary.configure(text=f"First scan: {len(results)} of {total} checks done")
+            self.root.update_idletasks()
+            self._dash_canvas.yview_moveto(top / max(1, self.cards_frame.winfo_reqheight()))
+
+        self.root.after(0, _update)
+
     def _on_scan_complete(self, results: list):
         status = self.engine.overall_status
         fill, border, text = badge_colors(status)
 
         def _update():
+            self._first_scan = False
             self._render_cards(results)
             self.status_badge.configure(text=status, bg=fill, fg=text, border=border)
             self.tab_bar.set_right_text(f"Last scan: {self.engine.last_scan_time}")

@@ -39,6 +39,7 @@ from engine import CheckResult
 from process_utils import run_hidden
 
 CHECK_ID = "security_baseline"
+RUN_LAST = True                                       # slow: the quick checks are shown first
 DEFAULTS = {"max_signature_age_days": 3, "max_cache_age_seconds": 900, "query_timeout_seconds": 60}
 PASSIVE_MODES = ("passive", "edr block")           # Defender modes in which another engine (or EDR) is the one that blocks
 REALTIME = {0: "off", 1: "on", 2: "snoozed", 3: "expired"}

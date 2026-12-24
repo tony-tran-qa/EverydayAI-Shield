@@ -61,6 +61,7 @@ from engine import CheckResult
 from process_utils import run_hidden
 
 CHECK_ID = "download_guard"
+RUN_LAST = True                                       # slow: the quick checks are shown first
 TIME_LIMIT_SECONDS = 900                           # its scan engines have their own budgets, which together exceed the usual limit
 BASE_DIR = Path(__file__).resolve().parent.parent
 IS_WINDOWS = os.name == "nt"                       # a module flag, so tests can switch it without touching os.name

@@ -113,6 +113,7 @@ The Dashboard lists the checks in **groups by status**, worst first: `FAIL`, `ER
 
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it. The status badge of a group is drawn as a raised button (3-D edge, lighter on hover, sinks when pressed) so it reads as clickable; the badges inside the rows stay flat. `PASS` and `SKIP` start folded, so the list opens on what needs attention; a folded group keeps its header and count, so nothing is hidden silently. Your choice is remembered in `config.local.json` (`dashboard_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Needs attention` (everything except `PASS` and `SKIP`), then each status with its count, for example `WARN (5)`. Choosing one status shows only that group, open. The last choice is remembered too (`dashboard_view.filter`); while a filter is active the count line says so (`... | filter: WARN, 5 shown`), and a remembered status that no longer occurs falls back to `Show All`.
+- **At start** the window is drawn first and the scan starts after that. Cards appear as the checks finish, the quick ones first, and the line on the right says how many are done. The status badge, the tray icon and the Acknowledge buttons follow when the first scan is complete.
 - **Details:** **Show details** opens what the check found. A long list shows the first 15 lines and then **Show all (n more)**, so nothing is left out without saying so. **Copy details** puts the whole card on the clipboard as text: status, message, every detail line and the remediation.
 - **Not affected:** the status badge in the header, the tray icon and `Ack-All` always use every result, whatever is shown. A scan redraws the list and keeps your filter and folded groups.
 - Revert: open every group and choose `Show All` (or delete the `dashboard_view` block in `config.local.json`). Rules and logic: `dashboard_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
@@ -552,6 +553,8 @@ def run(config: dict) -> CheckResult:
     "description": "What this check does"
 }
 ```
+
+   If the check takes several seconds, add `RUN_LAST = True` to the file: it then runs after the quick ones.
 
 4. Approve the file: `python approve_check.py check_<yourname>.py`. It shows the file's facts and asks you in the terminal. A check is code that runs with your rights, so Shield
    loads only its own unchanged files (`checks/MANIFEST.sha256`) and files you approved. The approval is for exactly this content: after an edit, approve it again.
