@@ -247,13 +247,22 @@ def review_button(app, body, result) -> None:
                 font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="left")
 
 
+def has_action(app, result) -> bool:
+    return isinstance(getattr(app.engine.registry._checks.get(result.check_id), "ACTION", None), str)
+
+
+def quiet_action(app, result) -> bool:
+    """On a green card there is nothing to do, so the button is under Show details. While it works, it is on the card."""
+    return has_action(app, result) and result.status == "PASS" and result.check_id not in app._actions
+
+
 def action_button(app, body, result) -> None:
-    """A check with something to do by hand (it has ACTION) always shows its button, whatever its status."""
-    module = app.engine.registry._checks.get(result.check_id)
-    if not isinstance(getattr(module, "ACTION", None), str):
+    """The button of a check with something to do by hand (it has ACTION)."""
+    if not has_action(app, result):
         return
+    module = app.engine.registry._checks[result.check_id]
     busy = result.check_id in app._actions
-    row = tk.Frame(body, bg=BG_ROW)
+    row = tk.Frame(body, bg=body.cget("bg"))
     row.pack(fill="x", pady=(4, 0))
     RoundButton(row, "Working. This can take a few minutes" if busy else module.ACTION, lambda: app._run_action(result.check_id, module), bg=COLORS["reviewed_bg"],
                 fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25),
@@ -1075,13 +1084,15 @@ class EverydayAIShieldApp:
         wrap_to_width(msg_lbl)
 
         review_button(self, body, result)
-        action_button(self, body, result)
+        tucked = quiet_action(self, result)
+        if not tucked:
+            action_button(self, body, result)
         if not self._render_acknowledge(body, result):
             self._render_history(body, result.check_id)
 
         # Expandable details: the link sits in the header row, right after the check name
         meaning = card_help.lines(HELP, result.check_id, result.status)
-        if result.details or result.remediation or meaning:
+        if result.details or result.remediation or meaning or tucked:
             detail_frame = tk.Frame(body, bg=COLORS["bg_detail"])
             opened = self.__dict__.setdefault("_open_details", set())      # stays open when a scan redraws the list
             shown = [False]
@@ -1129,6 +1140,8 @@ class EverydayAIShieldApp:
                 fix_lbl.pack(fill="x")
                 wrap_to_width(fix_lbl)
             help_lines(detail_frame, meaning)
+            if tucked:
+                action_button(self, detail_frame, result)
 
         # Copies everything the check said, also the lines that are not on the card
         copy = link_button(hdr, COPY_TEXT, BG_ROW)

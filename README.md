@@ -280,7 +280,7 @@ You tell an AI agent "never put your name in my commits" or "never force a push"
 
 It is **off** until you switch it on in the Configure tab, because it keeps copies of your project files on this PC.
 
-1. Before an AI agent starts, press **Start from now** on the card.
+1. Before an AI agent starts, press **Start from now** (under **Show details** on a green card).
 2. Afterwards press **Look at the changes**. One page per file: the lines before (`-`) and now (`+`), and between which two scans it changed.
 3. **It is fine**, or **Put it back**.
 
@@ -296,7 +296,7 @@ It is **off** until you switch it on in the Configure tab, because it keeps copi
 
 New weaknesses are published every day. `security_bulletins` turns the ones that concern this PC into checks, in minutes and without new program code.
 
-1. Press **Check the bulletins now** on the card (or run `python -m bulletins`). Shield downloads the public lists and compares them with this PC.
+1. Press **Check the bulletins now** on the card, or under **Show details** when it is green (or run `python -m bulletins`). Shield downloads the public lists and compares them with this PC.
 2. What concerns you becomes a **draft**: what is wrong, which version has the fix, and the link. Nothing is switched on yet.
 3. Press **Check and accept**: **Switch on**, or **Leave out** with a reason.
 4. From then on every scan looks for it, until the fix is installed. Then the card is a PASS again.
@@ -339,12 +339,12 @@ It is a draft too, until you switch it on. `python -m bulletins list` shows all 
 
 An MCP server tells your AI which tools it has, and the AI follows these descriptions. You approve a server once, but it can change the descriptions later, under the same name and version.
 
-1. Press **Ask the servers** on the `mcp_tool_changes` card and say Yes for each server you want asked. Shield starts it the way your AI tool does, asks for its list of tools, and ends it. No tool is used.
+1. Press **Ask the servers** on the `mcp_tool_changes` card, or under **Show details** when it is green, and say Yes for each server you want asked. Shield starts it the way your AI tool does, asks for its list of tools, and ends it. No tool is used.
 2. Press **Check and accept** and read the first list. Accept it.
 3. Ask again whenever you like. What changed is shown with the new and the old text, one tool at a time.
 
 - **FAIL** when a new or changed text asks for something a description has no reason to ask: ignore other instructions, keep something from you, read a file with keys, or hidden characters. **WARN** for any other change, a first list that waits, a server whose program was changed in the settings, and a server that gave no list. **PASS** when every list is as you accepted it. **SKIP** before the first question.
-- **Which servers:** Claude Desktop (settings file and extensions), Claude Code, Cursor, and the projects in `mcp_project_roots`. Servers on the internet are listed but not asked.
+- **Which servers:** Claude Desktop (settings file and extensions), Claude Code, Cursor, and the projects in `mcp_project_roots`. An extension is asked with the default values of its options, and with an optional one left empty: your own values are not read. A server that Shield can never ask (it is on the internet, or needs a value without a default) is listed as such.
 - **A scan starts nothing.** It reads one local file: `%USERPROFILE%\EverydayAI\mcp_tools\tools.json`.
 - **Each yes is written to the approvals log** before the server is started. Keys from the settings are handed to the server, as your AI tool does; they are never shown or stored.
 - By command: `python -m mcp_tools` lists the servers and starts nothing; `python -m mcp_tools ask "Claude Desktop: name"` asks one.

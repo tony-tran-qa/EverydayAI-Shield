@@ -802,7 +802,7 @@ def _():
         late(); assert len(a.check_cards) == 11                      # progress that comes too late changes nothing
     finally: tk.Tk.after = real
 
-@check("a check with something to do by hand: its button is on the card, asks first, works while the window stays free, and scans afterwards")
+@check("a check with something to do by hand: its button is on the card (on a green card under Show details), asks first, works while the window stays free, and scans afterwards")
 def _():
     import types as _t
     class Now:
@@ -817,7 +817,15 @@ def _():
     try:
         a._render_cards(scenario())
         def find(): return [w for w in walk(a.cards_frame) if isinstance(w, shield.RoundButton) and w.cget("text") == "Do it now"]
-        assert len(find()) == 1; before = a.engine.runs
+        def area(): return [w for w in walk(a.check_cards["ollama_exposure"]) if w.winfo_class() == "Frame" and w.cget("bg") == shield.COLORS["bg_detail"]][0]
+        assert len(find()) == 1 and find()[0] in list(walk(area())) and find()[0].master.cget("bg") == shield.COLORS["bg_detail"]                # green: tucked away
+        a._actions["ollama_exposure"] = {}; a._render_cards(scenario())
+        assert not find() and [w.cget("text") for w in walk(a.check_cards["ollama_exposure"]) if isinstance(w, shield.RoundButton)] == ["Working. This can take a few minutes"]
+        assert not [w for w in walk(area()) if isinstance(w, shield.RoundButton)]; a._actions.clear()                                               # while it works: on the card
+        for status in ("WARN", "FAIL", "SKIP", "ERROR"):
+            a._render_cards([R("ollama_exposure", status, details=["d"])]); assert len(find()) == 1 and find()[0] not in list(walk(area())), status
+        a._render_cards(scenario())
+        before = a.engine.runs
         a._run_action("ollama_exposure", module)
         assert said == ["all done"] and a.engine.runs == before + 1 and not a._actions
         asked, did, answers = [], [], [True, False]

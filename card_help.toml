@@ -45,7 +45,7 @@ yellow = "A block is missing or changed, or a blocked service is running. Open t
 [browser_extension_audit]
 shows = "What the extensions in Chrome, Edge and Brave are allowed to do."
 green = "No extension has unusual rights. Nothing to do."
-yellow = "An extension has far-reaching rights. Many good ones do, so this can stay yellow. Remove the ones that you do not use."
+yellow = "An extension has far-reaching rights. Many good ones do, so this can stay yellow. Remove the ones that you do not use. One that is switched off is only a note in the details."
 red = "An extension is known as risky, or has rights that can take your data. Remove it in the browser, unless you know why it needs them."
 
 [claude_code_permissions]
@@ -115,7 +115,7 @@ shows = "Do the tools of your MCP servers still say what you accepted? Your AI d
 green = "Every tool is as you accepted it. Nothing to do. When the card says NOT CHECKED, green does not count for those servers: the details name them and say why."
 yellow = "At least one tool is new, changed or gone, or a first list waits for you. One change is enough. Press Check and accept and read the old and the new text. Accept it if you expected it, for example after an update."
 red = "A new or changed text asks for something suspicious, for example to ignore other instructions or to read a file with keys. Do not accept it. Switch the server off in your AI tool first."
-button = "Ask the servers: starts each server that you say Yes to, asks for its list of tools and ends it. Press it after an update of a server or when you add one. A scan does not ask by itself."
+button = "Ask the servers: starts each server that you say Yes to, asks for its list of tools and ends it. Press it after an update of a server or when you add one. A scan does not ask by itself. On a green card the button is here, in the details."
 
 [network_beaconing]
 shows = "Which places on the internet AI programs are connected to."
@@ -154,7 +154,7 @@ yellow = "Many files are gone, or work was not committed or pushed for days. Get
 [project_undo]
 shows = "What changed in your project folders since your starting point. This card stays green when something changed: it only counts."
 green = "The card says how many files are different."
-button = "Look at the changes: one file after the other, and you can put it back. Start from now: takes the folders as they are now as the new starting point."
+button = "Look at the changes: one file after the other, and you can put it back. Start from now (here, in the details): takes the folders as they are now as the new starting point."
 
 [python_packages]
 shows = "Did a Python library that Shield needs change, or does it have a known weakness?"
@@ -173,7 +173,7 @@ shows = "Does a newly published weakness concern a program on this PC?"
 green = "None that you switched on concerns this PC."
 yellow = "A program needs an update, a new draft waits for you, or it is time to look again. For a draft press Check and accept: switch it on, or leave it out. After an update press Scan Now."
 red = "A program on this PC has a weakness that is used in attacks now. Update it first of all."
-button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness."
+button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness. On a green card the button is here, in the details."
 
 [suspicious_processes]
 shows = "Programs and automatic starts that look like harmful software that came through an AI tool."

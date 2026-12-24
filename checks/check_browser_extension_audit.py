@@ -210,33 +210,30 @@ def run(config: dict) -> CheckResult:
                     elevated_found.append("<all_urls>")
 
             # Check against known risky extension names
-            known_risky = False
             for bad in KNOWN_RISKY_EXTENSIONS:
                 if bad.lower() in name.lower():
-                    known_risky = True
                     issues.append(f"Known risky extension: '{name}' ({browser}/{profile})")
 
-            # A switched-off extension cannot act, so its permissions are a warning to clean
-            # up, not a failure. Known-risky names still fail; the user can re-enable it.
-            if info["id"] in disabled_ids and not known_risky and (high_found or len(elevated_found) >= 3):
-                details.append(f"  [disabled] {name}")
-                warnings.append(
-                    f"'{name}' is installed but switched off ({browser}/{profile}); it still holds "
-                    f"{len(high_found) + len(elevated_found)} notable permission(s). Remove it if unused"
-                )
+            # A switched-off extension cannot act: a note, not a finding. When it is switched on again, the next scan judges it.
+            # A known-risky name was reported above, also when it is off.
+            if info["id"] in disabled_ids:
+                if high_found or elevated_found:
+                    details.append(f"  [switched off] {name}: {len(high_found) + len(elevated_found)} far-reaching permission(s), not in use. Remove it if you do not need it")
                 continue
 
+            where = f"'{name}' in {browser}/{profile}"           # the findings stand below the list, so each one says where it is
+
             if high_found:
-                issues.append(f"'{name}' -- {len(high_found)} high-risk permission(s):")
+                issues.append(f"{where} -- {len(high_found)} high-risk permission(s):")
                 for h in high_found:
                     details.append(f"    -> {h}")
             elif len(elevated_found) >= 3:
                 issues.append(
-                    f"'{name}' -- {len(elevated_found)} elevated permissions: {', '.join(elevated_found)}"
+                    f"{where} -- {len(elevated_found)} elevated permissions: {', '.join(elevated_found)}"
                 )
             elif elevated_found:
                 warnings.append(
-                    f"'{name}' has elevated permission(s): {', '.join(elevated_found)}"
+                    f"{where} has elevated permission(s): {', '.join(elevated_found)}"
                 )
 
     details.insert(0, f"Total extensions scanned: {total_extensions}")

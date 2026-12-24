@@ -64,10 +64,12 @@ def run(config: dict) -> CheckResult:
             lines.append(f"[~] {key}: its program was changed in the settings since it was asked. Ask it again")
         if k.asked:
             notes.append(f"{key}: {len(k.seen)} tools, asked {k.asked[:16].replace('T', ' ')}")
-    notes += [f"{key}: not asked yet" + (f" ({s.problem})" if s.problem else "") for key, s in here.items() if key not in known]
+    new = {key: s for key, s in here.items() if key not in known}
+    notes += [f"{key}: {s.problem}" if s.problem == servers.SWITCHED_OFF else f"{key}: Shield can never check this one: {s.problem}" if s.never
+              else f"{key}: not checked: {s.problem}" if s.problem else f'{key}: not checked yet. Press "{ACTION}"' for key, s in new.items()]
     lines = sorted(lines)[:SHOWN] + ([f"... and {len(lines) - SHOWN} more"] if len(lines) > SHOWN else [])       # "[!" sorts before "[~"
     if not lines:
-        unseen = sum(key not in known and s.problem != servers.SWITCHED_OFF for key, s in here.items())
+        unseen = sum(s.problem != servers.SWITCHED_OFF and not s.never for s in new.values())
         return CheckResult(CHECK_ID, "PASS", severity, f"The tools of {sum(bool(k.asked) for k in known.values())} MCP server(s) are as you accepted them"
                            + (f". NOT CHECKED: {unseen} more, see the details" if unseen else ""), notes)
     return CheckResult(CHECK_ID, "FAIL" if bad else "WARN", severity, f"{len(lines)} thing(s) to look at in the tools of your MCP servers" + (f", {bad} with a suspicious text" if bad else ""),

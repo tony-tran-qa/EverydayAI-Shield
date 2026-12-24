@@ -160,7 +160,7 @@ class TestNameResolution:
 
 
 class TestDisabledExtensions:
-    """A switched-off extension is a cleanup warning, not a failure."""
+    """A switched-off extension cannot act: a note in the details, not a finding."""
 
     @staticmethod
     def _mark(chrome, ext_id, entry, fname="Secure Preferences"):
@@ -176,13 +176,30 @@ class TestDisabledExtensions:
         assert be.run(cfg()).status == "FAIL"
 
     @pytest.mark.parametrize("entry", [{"disable_reasons": 1}, {"disable_reasons": [1]}, {"state": 0}])
-    def test_disabled_high_risk_extension_warns_not_fails(self, chrome, entry):
+    def test_a_switched_off_extension_is_a_note(self, chrome, entry):
         ext_id = self._vpn(chrome)
         self._mark(chrome, ext_id, entry)
         r = be.run(cfg())
-        assert r.status == "WARN"
-        assert any("[disabled]" in d for d in r.details)
-        assert any("switched off" in d for d in r.details)
+        assert r.status == "PASS" and any(d.startswith("  [switched off] Some VPN: 2 far-reaching") for d in r.details)
+
+    def test_also_with_one_right_and_without_any(self, chrome):
+        chrome("Blocker", host_permissions=["<all_urls>"], ext_id="b" * 32)
+        assert be.run(cfg()).status == "WARN"
+        self._mark(chrome, "b" * 32, {"state": 0})
+        r = be.run(cfg())
+        assert r.status == "PASS" and any("Blocker: 1 far-reaching" in d for d in r.details)
+        chrome("Plain", ext_id="c" * 32)
+        self._mark(chrome, "c" * 32, {"state": 0})
+        r = be.run(cfg())
+        assert not any("Plain" in d or "[switched off]" in d for d in r.details) and r.status == "WARN"     # nothing to say about Plain; Blocker is on again
+
+    def test_a_finding_says_in_which_browser_it_is(self, chrome):
+        chrome("Blocker", host_permissions=["<all_urls>"])
+        assert any(d.startswith("[~] 'Blocker' in Chrome/Default has elevated") for d in be.run(cfg()).details)
+        chrome("Greedy", permissions=["cookies", "history", "webRequestBlocking"])
+        chrome("Shady", permissions=["proxy"])
+        found = be.run(cfg()).details
+        assert any("'Greedy' in Chrome/Default -- 3" in d for d in found) and any("'Shady' in Chrome/Default -- 1" in d for d in found)
 
     def test_disabled_known_risky_name_still_fails(self, chrome):
         chrome(name="Hola VPN", permissions=["proxy"], ext_id="bad" + "a" * 29)
@@ -192,7 +209,7 @@ class TestDisabledExtensions:
     def test_state_in_plain_preferences_also_read(self, chrome):
         ext_id = self._vpn(chrome)
         self._mark(chrome, ext_id, {"disable_reasons": 1}, fname="Preferences")
-        assert be.run(cfg()).status == "WARN"
+        assert be.run(cfg()).status == "PASS"
 
     def test_enabled_entry_with_no_reasons_is_not_disabled(self, chrome):
         ext_id = self._vpn(chrome)

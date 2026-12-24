@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SWITCHED_OFF = "it is switched off"
+ONLINE = "it runs on the internet and needs a sign-in; Shield asks only servers on this PC"
+NEEDS = "it needs a setting that Shield does not read"
 VAR = re.compile(r"\$\{([^}]*)\}")
 SECRET_NAME = re.compile(r"key|token|secret|passw|credential|auth", re.I)
 LONG_KEY = re.compile(r"(?=.*\d)[A-Za-z0-9_\-+]{24,}={0,2}")
@@ -26,6 +28,11 @@ class Server:
     env: dict = field(default_factory=dict, repr=False)
     cwd: str = ""
     problem: str = ""                          # why Shield cannot ask it
+
+    @property
+    def never(self) -> bool:
+        """Shield has no way to ask it, now or later."""
+        return self.problem == ONLINE or self.problem.startswith(NEEDS)
 
     @property
     def mark(self) -> str:
@@ -58,7 +65,7 @@ def _fill(text, names, env):
 
     def one(match):
         name, _colon, default = match[1].partition(":-")
-        if name in names:
+        if name in names and not isinstance(names[name], list):
             return str(names[name])
         if name in env:
             return env[name]
@@ -74,17 +81,21 @@ def make(where, name, cfg, env, names=None, cwd="") -> Server:
     if not isinstance(cfg, dict):
         return Server(key, name, problem="its settings are not readable")
     if cfg.get("url") or cfg.get("type") in ("http", "sse", "streamable-http", "ws"):
-        return Server(key, name, problem="it runs on the internet and needs a sign-in; Shield asks only servers on this PC")
+        return Server(key, name, problem=ONLINE)
     if not cfg.get("command"):
         return Server(key, name, problem="it has no command")
-    lost, values = [], []
+    lost, values, args = [], [], []
+    for arg in cfg.get("args") or []:                                         # an option that holds a list, for example folders, gives one argument for each value
+        whole = VAR.fullmatch(str(arg))
+        many = (names or {}).get(whole[1]) if whole else None
+        args += many if isinstance(many, list) else [arg]
     given = cfg.get("env") if isinstance(cfg.get("env"), dict) else {}
-    for text in (cfg["command"], *(cfg.get("args") or []), *given.values()):
+    for text in (cfg["command"], *args, *given.values()):
         filled, missing = _fill(text, names or {}, env)
         values.append(filled)
         lost += missing
     if lost:
-        return Server(key, name, problem=f"it needs a setting that Shield does not read ({', '.join(dict.fromkeys(lost))})")
+        return Server(key, name, problem=f"{NEEDS} ({', '.join(dict.fromkeys(lost))})")
     split = len(values) - len(given)
     return Server(key, name, values[0], tuple(values[1:split]), dict(zip(map(str, given), values[split:])), str(cfg.get("cwd") or cwd))
 
@@ -104,8 +115,10 @@ def _extensions(folder: Path, env) -> list:
             cfg.update(((cfg.pop("platform_overrides", None) or {}).get("win32") or {}))
             names = {"__dirname": file.parent, "HOME": home, "DESKTOP": home / "Desktop", "DOCUMENTS": home / "Documents", "DOWNLOADS": home / "Downloads", "/": os.sep, "pathSeparator": os.sep}
             for option, spec in (manifest.get("user_config") or {}).items():
-                if isinstance(spec, dict) and isinstance(spec.get("default"), (str, int, float, bool)):
+                if isinstance(spec, dict) and isinstance(spec.get("default"), (str, int, float, bool, list)):
                     names[f"user_config.{option}"] = spec["default"]
+                elif isinstance(spec, dict) and not spec.get("required"):      # it may be left empty, and a list of tools does not depend on it
+                    names[f"user_config.{option}"] = [] if spec.get("multiple") else ""
             out.append(make("Claude extension", name, cfg, {}, names, str(file.parent)))
         except (OSError, ValueError, AttributeError, TypeError):
             out.append(Server(f"Claude extension: {ident}", ident, problem="its settings are not readable"))

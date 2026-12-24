@@ -88,7 +88,7 @@ class TestEnabledFails:
         r = mie.run(config)
         assert r.status == "FAIL"
         assert "windows-mcp" in r.message
-        assert "Extensions" in r.remediation
+        assert "Settings > Plugins" in r.remediation
 
     def test_filesystem_extension_enabled_fails(self, env):
         config, paths = env

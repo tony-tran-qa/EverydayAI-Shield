@@ -261,7 +261,7 @@ def run(config: dict) -> CheckResult:
             details=details + [f"⚠ {i}" for i in issues],
             findings=from_issues(CHECK_ID, "FAIL", severity, issues, prefix="⚠ "),
             remediation=(
-                "1. Claude Desktop: Settings > Extensions > toggle the flagged extension OFF. "
+                "1. Claude Desktop: Settings > Plugins > the flagged extension > three-dot menu > Disable. "
                 "Turn it on only for a session that needs it, and off again after.\n"
                 "2. Keep it off whenever Claude reads untrusted content "
                 "(web pages, job postings, emails, downloaded documents).\n"

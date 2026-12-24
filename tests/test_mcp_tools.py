@@ -151,6 +151,26 @@ def put(path, data):
     path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
 
+def test_an_extension_is_asked_with_its_default_values_and_optional_ones_left_empty(home):
+    ext = home / "Roaming" / "Claude" / "Claude Extensions"
+
+    def one(args, options, env=None):
+        put(ext / "x" / "manifest.json", {"name": "x", "server": {"mcp_config": {"command": "node", "args": args, "env": env or {}}}, "user_config": options})
+        server, = servers.find({}, {"USERPROFILE": str(home), "APPDATA": str(home / "Roaming")})
+        return server
+    folders = lambda **more: {"dirs": {"type": "directory", "multiple": True, "required": True, **more}}
+    assert one(["i.js", "${user_config.dirs}", "z"], folders(default=["${HOME}/a", "b"])).args == ("i.js", f"{home}/a", "b", "z")          # one argument for each value
+    empty = one(["i.js", "${user_config.dirs}"], folders(default=[]))
+    assert empty.args == ("i.js",) and not empty.problem and not empty.never
+    assert one(["${user_config.dirs}"], {"dirs": {"multiple": True}}).args == ()
+    needed = one(["${user_config.dirs}"], folders())
+    assert needed.problem == f"{servers.NEEDS} (user_config.dirs)" and needed.never                                                      # required, and no default: a dead end
+    assert one(["--d=${user_config.dirs}"], folders(default=["b"])).never                                                                # a list inside another text is not guessed
+    keyed = one([], {"api_key": {"required": False}, "mode": {"default": "local"}, "on": {"default": False}}, {"API_KEY": "${user_config.api_key}", "MODE": "${user_config.mode}", "ON": "${user_config.on}"})
+    assert keyed.env == {"API_KEY": "", "MODE": "local", "ON": "False"} and not keyed.problem
+    assert one(["${user_config.odd}"], {"odd": 5}).never
+
+
 def test_every_place_is_looked_at(home):
     put(home / "Roaming" / "Claude" / "claude_desktop_config.json", {"mcpServers": {"a": {"command": "node", "args": ["x.js", "${WHERE:-here}", "${HOME_X}"], "env": {"KEY": "k"}}, "web": {"url": "https://x"}, "none": {}, "odd": 5}})
     put(home / ".cursor" / "mcp.json", "{broken")
@@ -318,12 +338,18 @@ def test_what_the_card_says(pc):
     assert r.status == "WARN" and "no answer" in r.details[1] + r.details[0] and any("Ask it again" in d for d in r.details)
     pc.servers = [servers.Server("S: b", "b", problem="it is switched off")]
     r = ck.run({})
-    assert r.status == "PASS" and r.details == ["S: a: not set up any more", "S: b: not asked yet (it is switched off)"]
+    assert r.status == "PASS" and r.details == ["S: a: not set up any more", "S: b: it is switched off"]
     assert "NOT CHECKED" not in r.message                                    # a server that is off does no harm
     saved()
-    pc.servers = [servers.Server("S: a", "a", "node"), *pc.servers, servers.Server("S: c", "c", problem="it needs a setting"), servers.Server("S: d", "d", "node")]
+    pc.servers = [servers.Server("S: a", "a", "node"), *pc.servers, servers.Server("S: c", "c", problem="its settings are not readable"), servers.Server("S: d", "d", "node")]
+    dead = [servers.Server("S: e", "e", problem=servers.ONLINE), servers.Server("S: f", "f", problem=servers.NEEDS + " (x)")]
+    pc.servers += dead
     r = ck.run({})
-    assert r.status == "PASS" and r.message.endswith("as you accepted them. NOT CHECKED: 2 more, see the details") and "S: c: not asked yet (it needs a setting)" in r.details
+    assert r.status == "PASS" and r.message.endswith("as you accepted them. NOT CHECKED: 2 more, see the details")
+    assert r.details[-5:] == ["S: b: it is switched off", "S: c: not checked: its settings are not readable", 'S: d: not checked yet. Press "Ask the servers"',
+                              f"S: e: Shield can never check this one: {servers.ONLINE}", f"S: f: Shield can never check this one: {servers.NEEDS} (x)"]
+    pc.servers = [pc.servers[0], *dead]
+    assert "NOT CHECKED" not in ck.run({}).message                           # what can never be done is said once, in the details, and does not nag
     Store().path.write_text("{", encoding="utf-8")
     assert ck.run({}).status == "ERROR"
 
