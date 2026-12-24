@@ -34,6 +34,8 @@ import version
 import restart
 import ai_block
 import on_demand_setting
+import review
+from review_window import ReviewWindow
 import config_view
 import dashboard_view
 import about
@@ -201,6 +203,17 @@ def copy_card(button, result) -> None:
         said = "Not copied"
     button.configure(text=said)
     button.after(2000, lambda: button.configure(text=COPY_TEXT) if button.winfo_exists() else None)
+
+
+def review_button(app, body, result) -> None:
+    """A check whose findings the owner can accept one by one (it has review_items) gets this button while it reports something."""
+    module = app.engine.registry._checks.get(result.check_id)
+    if result.status not in ("FAIL", "WARN") or getattr(app, "_first_scan", False) or not callable(getattr(module, "review_items", None)):
+        return
+    row = tk.Frame(body, bg=BG_ROW)
+    row.pack(fill="x", pady=(4, 0))
+    RoundButton(row, "Check and accept...", lambda: app._open_review(result.check_id, module), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
+                font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="left")
 
 
 class GroupButton(RoundButton):
@@ -999,6 +1012,7 @@ class EverydayAIShieldApp:
         msg_lbl.pack(fill="x", pady=(2, 0))
         wrap_to_width(msg_lbl)
 
+        review_button(self, body, result)
         if not self._render_acknowledge(body, result):
             self._render_history(body, result.check_id)
 
@@ -1071,6 +1085,27 @@ class EverydayAIShieldApp:
                         bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12,
                         highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="right", anchor="n", padx=(8, 0))
         return True
+
+    def _open_review(self, check_id, module):
+        """The check and accept window. One at a time; closing it scans again when something was accepted."""
+        old = getattr(self, "_review", None)
+        if old is not None and old.win.winfo_exists():
+            old.win.lift()
+            return
+        name = check_id.replace("_", " ").title()
+        try:
+            items = module.review_items(self.config)
+        except review.ReviewError as exc:
+            messagebox.showinfo(name, str(exc), parent=self.root)
+            return
+        if not items:
+            messagebox.showinfo(name, "There is nothing to accept here. The card says what to do.", parent=self.root)
+            return
+
+        def closed(accepted):
+            if accepted:
+                self.engine.run_now()
+        self._review = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed)
 
     def _acknowledge(self, check_id, module):
         try:

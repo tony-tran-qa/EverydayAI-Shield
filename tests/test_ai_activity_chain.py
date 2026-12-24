@@ -62,7 +62,7 @@ def test_an_edited_row_fails_with_the_file_row_and_kind_and_a_remediation(tmp_pa
     edit(tmp_path, "item2", "tampered")
     r = cc.run(config(tmp_path))
     assert r.status == "FAIL" and r.severity == "HIGH" and r.details == [f"{DAY} row 3 (changed): {logchain.KINDS['changed']}"]
-    assert "Accept breaks" in r.remediation
+    assert "Check and accept" in r.remediation
 
 
 def test_a_cut_end_fails(tmp_path):

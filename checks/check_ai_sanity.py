@@ -35,6 +35,7 @@ import os
 import time
 from pathlib import Path
 
+import review
 from engine import CheckResult
 
 CHECK_ID = "ai_sanity"
@@ -48,9 +49,8 @@ DEFAULTS = {
 SHOWN = 15                                                  # finding groups listed in the details
 SEVERITY = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
 RANK = {"high": 0, "medium": 1, "low": 2}
-HOW_TO_ACCEPT = ("Open EverydayAI-Handler, AI Activity tab, Run sanity check: it shows the stored row each finding points at. If the command is "
-                 "yours, press Accept this command (it adds a line with your reason to the allowlist, and this check picks it up on the next "
-                 "scan). If it is not yours, treat it as a real event.")
+HOW_TO_ACCEPT = ("Press Check and accept on this card: it shows each command with its full text. If the command is yours, type a reason and accept it; the "
+                 "next scan leaves it out. If it is not yours, treat it as a real event. (EverydayAI-Handler offers the same and uses the same list.)")
 HOW_TO_RESTORE = ("The rule files in ai_sanity\\signatures no longer match MANIFEST.sha256. Apps carry an unchanged copy of the package: restore "
                   "the folder from git or from the template, or if the change was a reviewed signature update, copy the whole updated package.")
 
@@ -148,6 +148,19 @@ def _result_for(cfg: dict, folder: Path, allowlist: Path, runner):
     result = runner.run_folder(folder, allowlist_path=allowlist, max_files=max_files)
     _cache.update(key=key, at=time.monotonic(), result=result)
     return result
+
+
+def review_items(config: dict) -> list:
+    """What the check and accept window shows: one item per command of the last scan."""
+    from ai_sanity import runner
+    from ai_sanity.loader import load_signatures
+    if _cache["result"] is None:
+        raise review.ReviewError("There is no scan result yet. Press Scan Now first.")
+    return review.command_items(_groups(list(_cache["result"].findings), runner), os.path.expandvars(_cfg(config)["activity_dir"]), load_signatures().signatures)
+
+
+def review_accept(config: dict, item, reason: str) -> bool:
+    return review.accept_command(os.path.expandvars(_cfg(config)["allowlist_file"]), item, reason)
 
 
 def run(config: dict) -> CheckResult:

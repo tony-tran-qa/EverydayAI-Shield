@@ -87,7 +87,7 @@ def test_a_high_finding_fails_with_its_own_marked_line_and_no_command_text(tmp_p
     first = r.details[0]
     assert first.startswith("[!] S18 [high/medium]") and DAY in first and "record r2" in first
     assert "cloudflared" not in text_of(r) and "localhost" not in text_of(r)
-    assert "Accept this command" in r.remediation
+    assert "Check and accept" in r.remediation
 
 
 def test_a_medium_only_finding_is_a_warning_with_a_tilde_line(tmp_path):

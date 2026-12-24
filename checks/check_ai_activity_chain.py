@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 import logchain
+import review
 from engine import CheckResult
 
 CHECK_ID = "ai_activity_chain"
@@ -88,6 +89,20 @@ def break_lines(report: dict) -> list:
     return lines
 
 
+def review_items(config: dict) -> list:
+    """What the check and accept window shows: the breaks still to deal with, read now."""
+    cfg = _cfg(config)
+    folder = Path(os.path.expandvars(cfg["activity_dir"]))
+    try:
+        return review.break_items(logchain.check_folder(folder, only=sorted(folder.glob(logchain.DEFAULT_PATTERN))[-max(1, int(cfg["max_files"])):]))
+    except (OSError, ValueError) as exc:
+        raise review.ReviewError(f"The log could not be read ({type(exc).__name__}).") from exc
+
+
+def review_accept(config: dict, item, reason: str) -> bool:
+    return review.accept_break(os.path.expandvars(_cfg(config)["activity_dir"]), item, reason)
+
+
 def run(config: dict) -> CheckResult:
     cfg = _cfg(config)
     severity = config.get("checks", {}).get(CHECK_ID, {}).get("severity", "HIGH")
@@ -106,8 +121,8 @@ def run(config: dict) -> CheckResult:
         more = total - min(SHOWN, len(lines))
         return CheckResult(CHECK_ID, "FAIL", severity, f"AI Activity log: {total} chain break(s), possible edit of the log",
                            lines[:SHOWN] + ([f"... and {more} more"] if more > 0 else []),
-                           remediation="Open EverydayAI-Handler, AI Activity tab: the 'Log chain' rows say what changed. If you made or expect the change, "
-                                       "press Accept breaks. If not, treat the log as altered and check who can write the folder.")
+                           remediation="Press Check and accept on this card: it shows each change. If you made or expect the change, type a reason and accept it. "
+                                       "If not, treat the log as altered and check who can write the folder. (EverydayAI-Handler offers the same: Accept breaks.)")
     rows = sum(r["rows"] for r in report["files"].values())
     legacy = sum(r["legacy"] for r in report["files"].values())
     accepted = sum(r["accepted"] for r in report["files"].values())
