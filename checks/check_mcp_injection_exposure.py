@@ -37,6 +37,7 @@ import os
 from datetime import date
 from pathlib import Path
 
+import accepted_risks
 from engine import CheckResult
 from process_utils import could_not_look
 from finding import Issue, from_issues
@@ -185,22 +186,7 @@ AUTO_APPROVE_PREFIX = "Claude Code auto-approves"
 
 def load_accepted(file_setting: str | None):
     """Return ({finding: expiry date}, detail lines). Anything invalid accepts nothing."""
-    if not file_setting:
-        return {}, []
-    path = expand(file_setting)
-    if not path.is_absolute():
-        path = Path(__file__).resolve().parent.parent / path
-    if not path.exists():
-        return {}, []
-    accepted, details = {}, []
-    try:
-        for entry in _load_json(path).get("accepted", []):
-            if entry.get("check") != CHECK_ID:
-                continue
-            accepted[str(entry["finding"])] = date.fromisoformat(str(entry["expires"]))
-    except Exception as e:
-        return {}, [f"Accepted-risk file could not be read, nothing accepted: {path} ({e})"]
-    return accepted, details
+    return accepted_risks.load(file_setting, CHECK_ID)
 
 
 def split_accepted(issues: list[str], accepted: dict, today: date):

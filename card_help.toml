@@ -33,7 +33,7 @@ yellow = "Another account can open one, or it lies in a synced or network folder
 
 [ai_sanity]
 shows = "Do the commands that AI tools ran on this PC look like an attack? It reads the log that EverydayAI-Handler collects, so the Handler has to run."
-green = "Nothing was found. Findings that you accepted are counted in the details."
+green = "Nothing needs you. The details list what you accepted, and what Shield cleared by itself with the proof."
 yellow = "Something is unusual, or not everything could be checked. Press Check and accept and read each one. Accept it only if you know why it happened, and write the reason. The next time it happens, it is reported again; only an accepted command stays quiet."
 red = "A command looks dangerous, or a file with the rules was changed. Read it in Check and accept first. If you do not know it, do not accept it: find out what started it."
 

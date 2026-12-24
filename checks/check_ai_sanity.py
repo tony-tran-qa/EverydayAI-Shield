@@ -19,6 +19,7 @@ so a command that runs 50 times a day is one finding, not 50. Findings point at 
 command text. "Check and accept" on the card accepts a command: the line goes to the Handler's allowlist, which both programs use. A finding that is
 not one command (something was switched on or off, several lines together, rows that could not be read) is explained instead: Shield remembers this
 event in history\\ai_sanity_known.json, and the next one is reported again.
+What Shield can show to be harmless by itself, it does not ask (ai_proof.py): the details name each one with its proof. Never a finding with severity high.
 
 A scan only reads. It opens the newest `max_files` day files and the allowlist and writes nothing. A run over an unchanged folder is not repeated:
 the result is kept until a day file or the allowlist changes, or `max_cache_age_seconds` pass.
@@ -38,6 +39,7 @@ import os
 import time
 from pathlib import Path
 
+import ai_proof
 import review
 from engine import CheckResult
 
@@ -58,7 +60,7 @@ HOW_TO_ACCEPT = ("Press Check and accept on this card: it shows each finding wit
 HOW_TO_RESTORE = ("The rule files in ai_sanity\\signatures no longer match MANIFEST.sha256. Apps carry an unchanged copy of the package: restore "
                   "the folder from git or from the template, or if the change was a reviewed signature update, copy the whole updated package.")
 
-_cache = {"key": None, "at": 0.0, "result": None}
+_cache = {"key": None, "at": 0.0, "result": None, "prover": None, "proofs": {}}
 
 
 def _cfg(config: dict) -> dict:
@@ -103,11 +105,17 @@ def _skipped_item(result) -> review.Item:
                        where, "These rows are left out from now on. When other rows cannot be read, Shield reports it again.", events=(_skipped_key(result),))
 
 
-def build_result(result, default_severity: str = "HIGH", known=(), known_problem: str = "") -> CheckResult:
-    """Turn one engine RunResult into a CheckResult. Pure: no file is read. `known`: the events that the owner explained."""
+def build_result(result, default_severity: str = "HIGH", known=(), known_problem: str = "", proofs=None) -> CheckResult:
+    """Turn one engine RunResult into a CheckResult. Pure: no file is read. `known`: the events that the owner explained. `proofs`: {event: why it is harmless}."""
     from ai_sanity import runner
-    findings = [f for f in result.findings if review.event_key(f) not in known]
+    proofs = proofs or {}
+    findings = [f for f in result.findings if review.event_key(f) not in known and review.event_key(f) not in proofs]
     explained: dict = {}
+    cleared: dict = {}
+    for f in result.findings:
+        if review.event_key(f) in proofs and review.event_key(f) not in known:
+            line = f"{f.signature_id}: {proofs[review.event_key(f)]}"
+            cleared[line] = cleared.get(line, 0) + 1
     for f in result.findings:
         if review.event_key(f) in known:
             explained[f.signature_id] = explained.get(f.signature_id, 0) + 1
@@ -125,6 +133,9 @@ def build_result(result, default_severity: str = "HIGH", known=(), known_problem
         for f in result.suppressed:
             counts[f.signature_id] = counts.get(f.signature_id, 0) + 1
         tail.append("accepted by the allowlist: " + ", ".join(f"{sig} x{n}" for sig, n in sorted(counts.items())))
+    if cleared:
+        tail.append(f"cleared by Shield, because it has the proof ({sum(cleared.values())}):")
+        tail += [f"      {line}" + (f" (x{n})" if n > 1 else "") for line, n in sorted(cleared.items())]
     if explained:
         tail.append("explained by you: " + ", ".join(f"{what} x{n}" for what, n in sorted(explained.items())))
     if result.capped:
@@ -170,8 +181,20 @@ def _result_for(cfg: dict, folder: Path, allowlist: Path, runner):
     if max_age > 0 and _cache["key"] == key and _cache["result"] is not None and time.monotonic() - _cache["at"] < max_age:
         return _cache["result"]
     result = runner.run_folder(folder, allowlist_path=allowlist, max_files=max_files)
-    _cache.update(key=key, at=time.monotonic(), result=result)
+    _cache.update(key=key, at=time.monotonic(), result=result, prover=None, proofs={})
     return result
+
+
+def _proofs(config: dict, folder: Path, max_files: int, result) -> dict:
+    """{event: why it is harmless} for what Shield can show by itself (ai_proof.py). Looked at again in every scan: a file can change later."""
+    ask = [f for f in result.findings if f.signature_id in ai_proof.RULES]
+    if not ask:
+        return {}
+    if _cache["prover"] is None:                                     # the stored rows stay the same as long as the result does
+        names = [p.name for p in sorted(folder.glob("ai-activity-*.jsonl"))[-max(1, max_files):]]
+        _cache["prover"] = ai_proof.Prover(folder, names, config, review.stored_rows(folder, [r for f in result.findings for r in f.refs]))
+    found = {review.event_key(f): _cache["prover"](f) for f in ask}
+    return {k: v for k, v in found.items() if v}
 
 
 def review_items(config: dict) -> list:
@@ -181,7 +204,7 @@ def review_items(config: dict) -> list:
     if _cache["result"] is None:
         raise review.ReviewError("There is no scan result yet. Press Scan Now first.")
     result, known = _cache["result"], review.load_known(KNOWN)
-    groups = _groups([f for f in result.findings if review.event_key(f) not in known], runner)
+    groups = _groups([f for f in result.findings if review.event_key(f) not in known and review.event_key(f) not in _cache["proofs"]], runner)
     items = review.as_events(review.command_items(groups, os.path.expandvars(_cfg(config)["activity_dir"]), load_signatures().signatures), groups)
     return items + ([_skipped_item(result)] if result.quarantined and _skipped_key(result) not in known else [])
 
@@ -211,6 +234,7 @@ def run(config: dict) -> CheckResult:
             known, trouble = review.load_known(KNOWN), ""
         except review.ReviewError as exc:
             known, trouble = {}, str(exc)
-        return build_result(result, severity, known, trouble)
+        _cache["proofs"] = _proofs(config, folder, int(cfg["max_files"]), result)
+        return build_result(result, severity, known, trouble, _cache["proofs"])
     except Exception as exc:                                 # a failing run is shown, never hidden, and never takes a scan down
         return CheckResult(CHECK_ID, "ERROR", severity, f"AI sanity check could not run: {type(exc).__name__}: {exc}")
