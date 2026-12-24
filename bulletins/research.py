@@ -61,6 +61,7 @@ class Look:
         self.drafts: list = []
         self.unsure: list = []                 # "this may concern you", with a link
         self.old: dict = {}                    # {program: [numbers]}: the same for old entries, told in one line
+        self.answers: list = []                # decided by products.toml
         self.missed: list = []                 # what was not looked at
         self.seen: list = []                   # what was compared, for the owner
         self.needed = needed()
@@ -158,6 +159,19 @@ class Look:
                     out.setdefault(p, []).extend((k, part) for k in self.known for part in i["parts"] if set(rules.words(part)) <= set(rules.words(k["product"])))
         return out
 
+    def _answer(self, program, cve):
+        """What products.toml knows about this weakness in this program: the ranges it is in, [] when Windows does not have it, or None. Told to the owner, so nothing is left out silently."""
+        a = next((a for a in self.products.get("answer", []) if a["cve"] == cve and rules.same_name(a["program"], program.name)), None)
+        if a is None:
+            return None
+        ranges, start = [], ""
+        for fixed in a.get("fixed", []):                 # each line of versions has its own fix; a line between two of them has none
+            ranges.append({"from": start, "below": fixed, "upto": ""})
+            start = str(int(fixed.split(".")[0]) + 1)
+        has = versions.affected(program.version, ranges)
+        self.answers.append(f"{program.name} {program.version}: {cve} " + ("is in it" if has else "is fixed in it" if ranges else "is not on Windows") + f" ({a['link']})")
+        return ranges
+
     def programs(self):
         found, vague = self._candidates()
         within = self._inside()
@@ -166,6 +180,12 @@ class Look:
         for program in [*found, *(p for p in within if p not in found)]:
             ranges, hits = [], []
             for k, part in [(k, "") for k in found.get(program, [])[:RECORDS_PER_PROGRAM]] + within.get(program, [])[:RECORDS_PER_PROGRAM]:
+                known = self._answer(program, k["cve"])
+                if known is not None:
+                    if versions.affected(program.version, known):
+                        ranges += [r for r in known if versions.affected(program.version, [r])]
+                        hits.append(k)
+                    continue
                 try:
                     record = feeds.cve_record(self.get(feeds.cve_url(k["cve"]), f"{k['cve']}.json", "record"))
                 except feeds.FeedError as exc:
@@ -224,6 +244,8 @@ class Look:
         self.part("Microsoft's monthly releases", self.microsoft)
         if self.known:
             self.part("installed programs", self.programs)
+        if self.answers:
+            self.seen.append("known answers: " + "; ".join(self.answers))
         from .inventory import python_name
         self.part("Python packages (OSV)", lambda: self.packages("PyPI", "python", {n: [v] for n, v in self.here.python.items()}, python_name))
         self.part("npm packages (OSV)", lambda: self.packages("npm", "npm", {n: sorted(v) for n, v in self.here.npm.items()}, lambda n: n))

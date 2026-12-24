@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Extensions with optional settings or lists of folders can be asked** for their tools, for example Filesystem and Windows-MCP. A server that can never be asked is named once as such.
 - **Security bulletins no longer ask first.** A published weakness that applies here is reported at once, those used in attacks first. **Leave one out...** is there for one that is wrong. A check of your own is on at once too.
 - **Parts inside a program:** a weakness in Brotli, OpenSSL and others is now also looked for in Node.js, which carries them in itself (`bulletins/products.toml`).
+- **Known answers** (`[[answer]]` in `bulletins/products.toml`): when the public record does not say whether a program has the fix, one block with the fixed versions settles it. Versions that a record writes as `>= 2.45.0, < 2.45.4` are now compared too.
+- **Fixed:** after a card's button had finished, the new scan waited until you clicked OK on the message.
 - **A button is there only when there is something to decide**, and after each of your decisions Shield scans again, also when a scan is running.
 - **Fixed:** a package that Shield itself needs is no longer named as one to remove.
 - **Fixed: scans took up to seven times longer, and the window reacted late, when it had been minimised or covered.** Windows 11 slows such programs down. Shield now asks for full speed, for itself and for the programs it starts (`full_speed.py`).

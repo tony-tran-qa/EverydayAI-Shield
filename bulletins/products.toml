@@ -22,3 +22,17 @@ program = "Google Chrome"
 [[inside]]
 program = "Node.js"
 parts = ["Brotli", "OpenSSL", "c-ares", "SQLite", "undici", "nghttp2", "llhttp"]
+
+# What is known about one weakness in one program when the public record does not say it, with the page that says so. This is used instead of the record.
+# fixed: the first fixed version of each line of versions, lowest first (a line that is not named has no fix). windows = false: only other systems have it.
+[[answer]]
+cve = "CVE-2026-111497"
+program = "Node.js"
+fixed = ["22.23.4", "24.22.1", "26.12.1"]
+link = "https://securitylabs.datadoghq.com/articles/node2shell-cve-2026-111497-nodejs-brotli-decoder/"
+
+[[answer]]
+cve = "CVE-2025-48384"
+program = "Git"
+windows = false
+link = "https://securitylabs.datadoghq.com/articles/git-arbitrary-file-write/"

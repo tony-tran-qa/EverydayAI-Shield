@@ -180,7 +180,9 @@ def record(product="Tool", vendor="Maker", **version):
 @pytest.mark.parametrize("version, ranges, exact", [
     ({"version": "2.0", "lessThan": "2.4"}, [{"from": "2.0", "below": "2.4", "upto": ""}], []), ({"version": "0", "lessThan": "2.4"}, [{"from": "", "below": "2.4", "upto": ""}], []),
     ({"version": "131.0.1", "lessThan": "131.0.1"}, [{"from": "", "below": "131.0.1", "upto": ""}], []), ({"version": "unspecified", "lessThanOrEqual": "3"}, [{"from": "", "below": "", "upto": "3"}], []),
-    ({"version": "5", "lessThan": "*"}, [{"from": "5", "below": "", "upto": ""}], []), ({"version": "1.2.3"}, [], ["1.2.3"]), ({"version": "all versions"}, [], []), ({"version": "0", "lessThan": "*"}, [{"from": "0", "below": "", "upto": ""}], [])])
+    ({"version": "5", "lessThan": "*"}, [{"from": "5", "below": "", "upto": ""}], []), ({"version": "1.2.3"}, [], ["1.2.3"]), ({"version": "all versions"}, [], []), ({"version": "0", "lessThan": "*"}, [{"from": "0", "below": "", "upto": ""}], []),
+    ({"version": "< 2.43.7"}, [{"from": "", "below": "2.43.7", "upto": ""}], []), ({"version": ">= 2.45.0-rc0, < 2.45.4"}, [{"from": "2.45.0-rc0", "below": "2.45.4", "upto": ""}], []), ({"version": "<=3.1"}, [{"from": "", "below": "", "upto": "3.1"}], []),
+    ({"version": ">= 4"}, [{"from": "4", "below": "", "upto": ""}], []), ({"version": "= 1.5"}, [], ["1.5"]), ({"version": "> 1, < 2"}, [], []), ({"version": "< 2, < 3"}, [], []), ({"version": "< soon"}, [], []), ({"version": "< 2 or so"}, [], []), ({"version": "= 1, < 2"}, [], [])])
 def test_a_cve_record(version, ranges, exact):
     assert feeds.cve_record(record(**version)) == [{"vendor": "Maker", "product": "Tool", "ranges": ranges, "versions": exact}]
 
@@ -335,6 +337,42 @@ def test_a_part_whose_record_does_not_name_the_program_is_told_not_guessed():
     web = Web(**{feeds.CISA: cisa_data(*rows), **{feeds.cve_url(c): record("Brotli", "Google", version="0", lessThan="99") for c in ("CVE-2026-0001", "CVE-2014-0160")}})
     got, found = look(here(programs=[("Node.js", "24.24.0", "Node.js Foundation")]), web)
     assert not found and len(got["unsure"]) == 1 and "Node.js 24.24.0 contains Brotli" in got["unsure"][0] and "CVE-2026-0001" in got["unsure"][0]      # versions of the part say nothing; an old one is no news
+
+
+@pytest.mark.parametrize("version, goal", [("24.24.0", ""), ("24.22.1", ""), ("24.22.0", "24.22.1"), ("22.23.4", ""), ("22.1.0", "22.23.4"), ("20.19.0", "22.23.4"), ("25.9.0", "26.12.1"), ("26.12.0", "26.12.1"), ("26.12.1", ""), ("27.0.0", "")])
+def test_a_known_answer_is_used_when_the_record_does_not_say_it(version, goal):
+    """The real list: Node.js has the fix for its Brotli in these versions, and the CVE record names Brotli alone."""
+    web = Web(**{feeds.CISA: cisa_data(("CVE-2026-111497", "Google", "Brotli", "2026-10-22"))})
+    got, found = look(here(programs=[("Node.js", version, "Node.js Foundation")]), web)
+    assert got["unsure"] == [] and got["missed"] == [] and bool(found) is bool(goal) and feeds.cve_url("CVE-2026-111497") not in web.asked
+    assert not goal or (found["cisa:Node.js"].urgent and f"Update Node.js to {goal} or newer." == found["cisa:Node.js"].close)
+    assert any(x.startswith("known answers: ") and "CVE-2026-111497" in x and "Node.js" in x for x in got["seen"])
+
+
+def test_a_known_answer_is_only_for_the_program_it_names():
+    web = Web(**{feeds.CISA: cisa_data(("CVE-2026-111497", "Google", "Brotli", "2026-10-22")), feeds.cve_url("CVE-2026-111497"): record("Brotli", "Google", version="1.0.3", lessThan="1.0.10")})
+    got, found = look(here(programs=[("Brotli", "1.0.9", "Google")]), web)
+    assert found["cisa:Brotli"].close == "Update Brotli to 1.0.10 or newer." and not any("known answers" in x for x in got["seen"])
+
+
+def test_a_weakness_that_windows_does_not_have_is_told_as_such_and_only_that_one():
+    rows = [("CVE-2025-48384", "Git", "Git", "2025-08-25"), ("CVE-2026-0001", "Git", "Git", "2026-01-02")]
+    web = Web(**{feeds.CISA: cisa_data(*rows), feeds.cve_url("CVE-2026-0001"): record("git", "git", version=">= 2.45.0, < 2.45.9")})
+    got, found = look(here(programs=[("Git", "2.45.1", "The Git Development Community")]), web)
+    assert found["cisa:Git"].ids == ("CVE-2026-0001",) and got["unsure"] == [] and any("CVE-2025-48384" in x and "not on Windows" in x for x in got["seen"])
+
+
+def test_every_known_answer_in_the_file_can_be_used():
+    import tomllib
+    answers = tomllib.loads((ROOT / "bulletins" / "products.toml").read_text(encoding="utf-8"))["answer"]
+    for a in answers:
+        assert set(a) == {"cve", "program", "link"} | ({"fixed"} if "fixed" in a else {"windows"}) and a["link"].startswith("https://") and a["cve"].startswith("CVE-")
+        assert a.get("windows", False) is False and a.get("fixed", ["1.0"]) == sorted(a.get("fixed", ["1.0"]), key=versions.key)
+
+
+def test_no_known_answers_says_nothing_about_them():
+    got, _found = look(here(programs=[("Tool", "1", "X")]), Web(**{feeds.CISA: cisa_data(("CVE-2026-0001", "Y", "Z", "2026-01-02"))}))
+    assert not any("known answers" in x for x in got["seen"])
 
 
 def test_a_package_that_shield_needs_is_not_to_be_removed(tmp_path):

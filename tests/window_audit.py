@@ -811,9 +811,9 @@ def _():
     module = _t.SimpleNamespace(ACTION="Do it now", ACTION_QUESTION="Sure?", action=lambda c: (True, ["all done"]))
     a = shield.EverydayAIShieldApp()
     real_checks, real_thread, real_info = dict(a.engine.registry._checks), shield.threading.Thread, messagebox.showinfo
-    said = []
+    said, shown, runs = [], [], lambda: a.engine.runs
     a.engine.registry._checks["ollama_exposure"] = module
-    shield.messagebox.askokcancel, shield.messagebox.showinfo, shield.threading.Thread = lambda *a, **k: True, lambda *a, **k: said.append(a[1]), Now
+    shield.messagebox.askokcancel, shield.messagebox.showinfo, shield.threading.Thread = lambda *a, **k: True, lambda *a, **k: (said.append(a[1]), shown.append(runs())), Now
     try:
         a._render_cards(scenario())
         def find(): return [w for w in walk(a.cards_frame) if isinstance(w, shield.RoundButton) and w.cget("text") == "Do it now"]
@@ -827,7 +827,7 @@ def _():
         a._render_cards(scenario())
         before = a.engine.runs
         a._run_action("ollama_exposure", module)
-        assert said == ["all done"] and a.engine.runs == before + 1 and not a._actions
+        assert said == ["all done"] and shown == [before + 1] and not a._actions                                                                  # scanned before the message, which waits for a click
         asked, did, answers = [], [], [True, False]
         module.action_choices = lambda c: [("one", "Start one?"), ("two", "Start two?")]
         module.action = lambda c, chosen: did.append(chosen) or (False, ["no luck"])

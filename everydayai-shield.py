@@ -1231,9 +1231,9 @@ class EverydayAIShieldApp:
             return
         self._actions.pop(check_id, None)
         (self.logger.info if box["ok"] else self.logger.warning)(f"{name}: " + (box["lines"][-1] if box["lines"] else "done"))
-        (messagebox.showinfo if box["ok"] else messagebox.showwarning)(name, "\n".join(box["lines"][-12:]), parent=self.root)
         self._render_cards(self._results())
-        self.engine.run_now(changed=True)
+        self.engine.run_now(changed=True)                             # before the message: the card must not wait for a click on OK
+        (messagebox.showinfo if box["ok"] else messagebox.showwarning)(name, "\n".join(box["lines"][-12:]), parent=self.root)
 
     def _acknowledge(self, check_id, module):
         try:

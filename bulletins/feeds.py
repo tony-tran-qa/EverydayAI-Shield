@@ -178,6 +178,20 @@ def osv(path, names, clean=lambda n: n) -> tuple:
     return out, bad
 
 
+def _written_out(text) -> tuple:
+    """(range or None, exact version or None) of a version written as a sentence, as GitHub does it: ">= 2.45.0, < 2.45.4". What is not fully understood gives nothing."""
+    signs = {">=": "from", "<": "below", "<=": "upto", "=": "exact"}
+    got: dict = {}
+    for piece in text.split(","):
+        m = re.fullmatch(r"\s*(<=|>=|<|=)\s*(v?\d\S*)\s*", piece)
+        if not m or signs[m[1]] in got:
+            return None, None
+        got[signs[m[1]]] = m[2]
+    if "exact" in got:
+        return None, got["exact"] if len(got) == 1 else None
+    return {"from": "", "below": "", "upto": "", **got}, None
+
+
 def cve_record(data) -> list:
     """[{"vendor", "product", "ranges", "versions"}] from one CVE record."""
     try:
@@ -193,6 +207,10 @@ def cve_record(data) -> list:
                     ranges.append(_open_end({"from": start, "below": "" if below == "*" else below, "upto": "" if upto == "*" else upto}))
                 elif re.match(r"v?\d", start):
                     exact.append(start)
+                elif re.match(r"\s*[<=>]", start):
+                    span, one = _written_out(start)
+                    ranges += [span] if span else []
+                    exact += [one] if one else []
             out.append({"vendor": str(a.get("vendor") or ""), "product": str(a.get("product") or ""), "ranges": ranges, "versions": exact})
         return out
     except (KeyError, TypeError, AttributeError):

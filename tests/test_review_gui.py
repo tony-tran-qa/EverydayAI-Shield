@@ -203,8 +203,9 @@ def test_without_a_refuse_there_is_no_second_button(box):
 def test_the_button_of_a_check_asks_first_works_once_and_shows_the_result(root, shield, monkeypatch):           # noqa: F811
     said, asked, runs, answer = [], [], [], [False]
     monkeypatch.setattr(shield.messagebox, "askokcancel", lambda *a, **k: asked.append(a[1]) or answer[0])
-    monkeypatch.setattr(shield.messagebox, "showinfo", lambda *a, **k: said.append(("info", a[1])))
+    monkeypatch.setattr(shield.messagebox, "showinfo", lambda *a, **k: (scanned.append("scan" in runs), said.append(("info", a[1]))))
     monkeypatch.setattr(shield.messagebox, "showwarning", lambda *a, **k: said.append(("warning", a[1])))
+    scanned: list = []
     go = threading.Event()
     module = types.SimpleNamespace(ACTION="Do it now", ACTION_QUESTION="Sure?", action=lambda config: (go.wait(10), (True, ["one", "two"]))[1])
     app = types.SimpleNamespace(root=root, config={}, logger=logging.getLogger("t"), _actions={}, _render_cards=lambda r: runs.append("draw"), _results=lambda: [],
@@ -232,7 +233,7 @@ def test_the_button_of_a_check_asks_first_works_once_and_shows_the_result(root, 
     app._run_action("c", module)
     assert len(asked) == 2                                                          # not twice at the same time
     go.set()
-    assert until(lambda: said) and said == [("info", "one\ntwo")] and until(lambda: "scan" in runs) and not app._actions
+    assert until(lambda: said) and said == [("info", "one\ntwo")] and scanned == [True] and not app._actions      # the new scan does not wait for the click on OK
 
     def broken(config):
         raise ValueError
