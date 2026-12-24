@@ -31,6 +31,7 @@ from history import History, summary
 import ack_all
 import version
 import restart
+import ai_block
 import on_demand_setting
 import config_view
 import dashboard_view
@@ -706,6 +707,8 @@ class EverydayAIShieldApp:
         cb.grid(row=0, column=2, sticky="ne")
         if check_id == on_demand_setting.CHECK_ID:
             self._render_on_demand_switch(row)
+        if check_id == ai_block.CHECK_ID:
+            self._render_ai_block(row)
 
     def _render_on_demand_switch(self, row):
         """The Defender scan is a step of the download guard, so its switch sits inside the guard's row, under the guard's own switch."""
@@ -720,6 +723,100 @@ class EverydayAIShieldApp:
         self._od_note.grid(row=2, column=0, columnspan=3, sticky="we", padx=(26, 0))
         self._od_note.bind("<Configure>", lambda e, lbl=self._od_note: lbl.configure(wraplength=max(120, e.width - 4)))
         self._show_on_demand()
+
+    # ---- AI services cut off from the network (ai_block.py)
+
+    def _render_ai_block(self, row):
+        """One line per AI service that is installed or chosen: its state, a Block box, and Apply while Windows' rules differ from the setting."""
+        self._ab_row, self._ab_vars = row, {}
+        box = tk.Frame(row, bg=BG_CARD)
+        box.grid(row=1, column=0, columnspan=3, sticky="we", padx=(12, 0), pady=(8, 0))
+        box.grid_columnconfigure(1, weight=1)
+        self._ab_box = box
+        self._fill_ai_block()
+
+    def _fill_ai_block(self):
+        box = getattr(self, "_ab_box", None)
+        if box is None or not box.winfo_exists():
+            return
+        for w in box.winfo_children():
+            w.destroy()
+        try:
+            looks = ai_block.look_all(self.config)
+        except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+            tk.Label(box, text=f"The firewall rules could not be read ({type(exc).__name__})", font=FONT_LABEL, fg=COLORS["text_muted"],
+                     bg=BG_CARD, anchor="w").grid(row=0, column=0, columnspan=4, sticky="w")
+            return
+        shown = [one for one in looks if one.programs or one.state != "off"]
+        for n, one in enumerate(shown):
+            tk.Label(box, text=f"└ {one.service.name}", font=FONT_LABEL, fg=COLORS["text_body"], bg=BG_CARD, anchor="w").grid(row=n, column=0, sticky="nw", pady=2)
+            note = tk.Label(box, text=ai_block.STATUS[one.state], font=FONT_LABEL, fg=COLORS["text_muted"], bg=BG_CARD, anchor="w", justify="left", wraplength=240)
+            note.grid(row=n, column=1, sticky="we", padx=12, pady=2)
+            note.bind("<Configure>", lambda e, lbl=note: lbl.configure(wraplength=max(120, e.width - 4)))
+            if one.state in ("apply", "remove"):
+                RoundButton(box, "Apply", lambda i=one.service.id: self._change_ai_block(i, None), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
+                            font=FONT_LABEL, height=22, padx=10, highlight=shade(COLORS["reviewed_bg"], 1.25)).grid(row=n, column=2, sticky="ne", padx=(0, 8))
+            var = self._ab_vars[one.service.id] = tk.BooleanVar(value=one.wanted)
+            tk.Checkbutton(box, variable=var, bg=BG_CARD, activebackground=BG_CARD, fg="#fff", selectcolor=BG_MAIN, text="Block", font=FONT_LABEL,
+                           command=lambda i=one.service.id: self._change_ai_block(i, self._ab_vars[i].get())).grid(row=n, column=3, sticky="ne")
+        others = [one.service.name for one in looks if one not in shown]
+        if others:
+            tk.Label(box, text="Not installed here: " + ", ".join(others), font=FONT_LABEL, fg=COLORS["text_hint"], bg=BG_CARD,
+                     anchor="w").grid(row=len(shown), column=0, columnspan=4, sticky="w", pady=(4, 0))
+
+    def _change_ai_block(self, service_id, turn_on):
+        """The Block box (True or False) or the Apply button (None): show the exact rules, ask, write the yes down, then change the firewall."""
+        if getattr(self, "_ab_busy", False):
+            self._fill_ai_block()
+            return
+        try:
+            service = next(s for s in ai_block.load_services() if s.id == service_id)
+            on = service_id in ai_block.wanted(self.config) if turn_on is None else turn_on
+            one = ai_block.look(service, on, ai_block.read_rules(), ai_block.programs_of(service))
+            if (one.add or one.remove) and not messagebox.askyesno(f"Block {service.name}" if on else f"Unblock {service.name}",
+                                                                   ai_block.preview(one) + "\n\nGo ahead?", parent=self.root):
+                self.logger.info(f"AI service block: {service_id}: not confirmed, nothing changed")
+                self._fill_ai_block()
+                return
+            if one.add or one.remove:
+                ai_block.record_approval(one)
+        except (ai_block.BlockError, ImportError, OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
+            self._ai_block_done(service_id, str(exc) if isinstance(exc, ai_block.BlockError) else f"This could not be prepared ({type(exc).__name__}). Nothing was changed.")
+            return
+        if ai_block.set_wanted(self.config, service_id, on):
+            self.logger.info(f"setting: ai_service_block.block: {service_id}: {'off' if on else 'on'} -> {'on' if on else 'off'}")
+            try:
+                save_config(self.config, CONFIG_PATH)
+            except OSError as exc:
+                self.logger.error(f"AI service block: could not save config.json ({type(exc).__name__}); the setting lasts until restart")
+        if not one.add and not one.remove:
+            self._ai_block_done(service_id, "")
+            return
+        self._ab_busy = True
+        threading.Thread(target=self._apply_ai_block, args=(one,), daemon=True).start()
+
+    def _apply_ai_block(self, one):
+        """In its own thread: Windows' question for administrator rights may stay open for a while."""
+        try:
+            ai_block.apply(one)
+            problem = ""
+        except ai_block.BlockError as exc:
+            problem = str(exc)
+        except Exception as exc:
+            problem = f"The change failed ({type(exc).__name__})."
+        self.root.after(0, lambda: self._ai_block_done(one.service.id, problem, one))
+
+    def _ai_block_done(self, service_id, problem, one=None):
+        self._ab_busy = False
+        if problem:
+            self.logger.warning(f"AI service block: {service_id}: {problem}")
+        elif one is not None:
+            self.logger.info(f"AI service block: {service_id}: firewall rules changed (+{len(one.add)} -{len(one.remove)})")
+        self._fill_ai_block()
+        if problem:
+            messagebox.showwarning("AI service block", problem, parent=self.root)
+        else:
+            self.engine.run_now()
 
     def _build_status_bar(self):
         bar = tk.Frame(self.root, bg=BG_SURFACE, height=24)

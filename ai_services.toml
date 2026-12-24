@@ -1,0 +1,39 @@
+# AI services that Shield can cut off from the network with Windows Firewall rules (ai_block.py).
+# ports: where the service listens. programs: its files; %NAMES% are filled in, * is allowed.
+# packages: Microsoft Store apps, by the start of the package name; package_programs: files inside such an app.
+# processes: names that show the service is running.
+# To add your own, copy a block. Which services are blocked is a setting: config.json, checks, ai_service_block, block.
+
+[[service]]
+id = "ollama"
+name = "Ollama"
+ports = [11434]
+programs = ['%LOCALAPPDATA%\Programs\Ollama\ollama.exe', '%LOCALAPPDATA%\Programs\Ollama\ollama app.exe', '%LOCALAPPDATA%\Programs\Ollama\lib\ollama\*.exe', '%ProgramFiles%\Ollama\*.exe']
+processes = ["ollama.exe", "ollama app.exe"]
+
+[[service]]
+id = "lm-studio"
+name = "LM Studio"
+ports = [1234]
+programs = ['%LOCALAPPDATA%\Programs\LM Studio\LM Studio.exe', '%ProgramFiles%\LM Studio\LM Studio.exe', '%USERPROFILE%\.lmstudio\bin\lms.exe']
+processes = ["LM Studio.exe"]
+
+[[service]]
+id = "jan"
+name = "Jan"
+ports = [1337]
+programs = ['%LOCALAPPDATA%\Programs\jan\Jan.exe', '%LOCALAPPDATA%\Jan\Jan.exe']
+processes = ["Jan.exe"]
+
+[[service]]
+id = "gpt4all"
+name = "GPT4All"
+ports = [4891]
+programs = ['%USERPROFILE%\gpt4all\bin\chat.exe', '%LOCALAPPDATA%\Programs\gpt4all\bin\chat.exe']
+
+[[service]]
+id = "chatgpt"
+name = "ChatGPT (desktop app)"
+packages = ["OpenAI.ChatGPT-Desktop_"]
+package_programs = ['*.exe', 'app\*.exe']
+processes = ["ChatGPT.exe"]

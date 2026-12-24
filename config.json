@@ -228,6 +228,12 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Can another account on this PC open the files where AI tools keep their sign-in, or do copies of them leave this PC (synced folder, network drive)? Looks at permissions only, never inside a file. Read-only."
+    },
+    "ai_service_block": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Cuts AI services you do not use off from the network with Windows Firewall rules, and warns when a rule is missing or a blocked service runs. Nothing changes before you say yes and give administrator rights.",
+      "block": ["ollama"]
     }
   },
   "allowed_processes": [

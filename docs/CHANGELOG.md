@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Blocking AI services** (`ai_block.py`, `ai_services.toml`, `elevate.py`, `checks/check_ai_service_block.py`): cuts an AI service you do not use off from the network with Windows Firewall rules, from the Configure tab. Ollama is chosen by default; LM Studio, Jan, GPT4All and the ChatGPT desktop app are off. Shield shows every rule, asks, writes your yes down and lets Windows ask for administrator rights before anything changes. The check warns when a rule is missing or a blocked service runs.
 - **AI login files** (`checks/check_ai_login_files.py`, `file_access.py`): warns when another account on this PC can read or change the files where AI tools keep their sign-in, or when such a file is in a synced folder or on a network drive. Looks at permissions only, never inside a file.
 - **Tamper check for the agent gate's logs** (`gate/chained.py`): each line is tied to the one before it, as in the other logs. `agent_gate_hooks` warns when a line was edited, removed or added by hand, and the AI Evidence Report says it.
 - **Agent gate hooks** (`checks/check_agent_gate_hooks.py`): warns when a hook of the agent gate that was connected to Claude Code is gone, cannot work any more, or is switched off by a setting. Read-only, with an Acknowledge button.

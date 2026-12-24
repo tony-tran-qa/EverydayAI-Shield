@@ -27,6 +27,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
 | `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
+| `ai_service_block` | MEDIUM | An AI service you do not use and want cut off from the network (Ollama by default) is not blocked by Windows Firewall, or runs although you blocked it. You block and unblock in the Configure tab. See [Blocking AI services](#blocking-ai-services-you-do-not-use) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
@@ -120,7 +121,7 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
 - **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
-- **Count line:** `23 checks, 21 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- **Count line:** `24 checks, 22 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## Acknowledge All
@@ -195,6 +196,21 @@ AI tools keep their sign-in tokens and their MCP server connections in files at 
 - **Scope:** permissions and places. Finding malware is the job of your antivirus; `security_baseline` checks that one is on.
 - Looks for: Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, VS Code (Copilot and other AI extensions), Cline, Continue. Add your own places with `extra_files` and other synced folders with `synced_folders`.
 - Revert: set `"enabled": false` for `ai_login_files`.
+
+## Blocking AI services you do not use
+
+An AI service that you installed and do not use can still start with Windows, open a port and go online. Shield can cut it off from the network with Windows Firewall rules. **Ollama is chosen by default.** The others are off until you choose them.
+
+1. Open the **Configure** tab and find `ai_service_block`. It lists the services on this PC.
+2. Press **Apply** (or tick **Block** for another service). Shield shows every rule first.
+3. Say Yes, then give administrator rights when Windows asks. The line changes to "Blocked".
+
+- **What it blocks:** incoming connections on the service's port, and both directions for each of its programs, on every network. While it is blocked, the program cannot update itself or download anything.
+- **Nothing changes before you say Yes.** Your yes is written to the approvals log. Only rules named `EverydayAI-Shield block: ...` are ever added or removed.
+- **To undo:** untick **Block** and say Yes. By hand: Windows Defender Firewall with Advanced Security, delete the rules with that name.
+- **WARN** when a rule is missing, switched off or changed, when an update moved the program, when a blocked service is running, or when Windows Firewall is not in use. **PASS** when everything you chose is blocked or not installed. **SKIP** when you chose nothing.
+- **Services:** Ollama, LM Studio, Jan, GPT4All and the ChatGPT desktop app. The list is data (`ai_services.toml`); copy a block to add your own. Web sites in a browser are not blocked by this.
+- If you use Ollama: untick **Block** for it, or set `"block": []` in `config.json`.
 
 ## Security baseline: is something actually protecting this PC?
 
@@ -570,6 +586,9 @@ EverydayAI-Shield/
 ├── ai_sanity/                         # Signature engine and signatures (shared with EverydayAI-Handler; identical copy, see its README.md)
 ├── restart.py                         # Tray "Restart EverydayAI-Shield": detached helper that waits for the old copy, then starts a new one
 ├── file_access.py                     # Which other accounts can read or change a file (permissions only, never the content); used by ai_login_files
+├── ai_block.py                        # Cuts AI services off from the network with Windows Firewall rules (you choose them in the Configure tab)
+├── ai_services.toml                   # The AI services ai_block.py knows: ports, programs, Store apps
+├── elevate.py                         # Runs one Windows program with administrator rights, after Windows asked you
 ├── on_demand_setting.py               # Switch "Defender scan of downloads (eShield On-Demand)" for the tray and the Configure tab: the setting and its state in words
 ├── download_guard/                    # Download tripwire package: sources, enrichers, detectors, responders, store, policy.toml (stdlib only, see its README.md)
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
@@ -584,6 +603,7 @@ EverydayAI-Shield/
 │   ├── check_mcp_injection_exposure.py   # High-privilege MCP servers ON (prompt-injection reach)
 │   ├── check_claude_code_permissions.py  # Claude Code CLI config audit
 │   ├── check_ai_login_files.py           # Can other accounts open the files where AI tools keep their sign-in (permissions only)
+│   ├── check_ai_service_block.py         # Are the AI services you do not use really cut off from the network (Windows Firewall)
 │   ├── check_localhost_port_scan.py      # Unexpected local services
 │   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
 │   ├── check_network_beaconing.py        # AI process outbound connections
