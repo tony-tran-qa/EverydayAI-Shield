@@ -239,6 +239,11 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Looks at the files that tell AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands): hidden text, lines that ask for something harmful, and changes that count for all projects. Read-only; it never shows the text."
+    },
+    "project_safety": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Tells you when many files vanish from a project folder within an hour, when its git history is gone, and when work was not committed or pushed for days. Read-only: it counts files and asks git, and opens none of your files."
     }
   },
   "allowed_processes": [

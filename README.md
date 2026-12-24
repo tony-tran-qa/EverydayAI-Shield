@@ -28,6 +28,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
 | `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
 | `agent_instructions` | HIGH | A file that tells AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands) holds hidden text, a line that asks for something harmful, or changed for all your projects. See [Agent instruction files](#agent-instruction-files-what-are-your-ai-agents-told) |
+| `project_safety` | HIGH | Many files vanished from a project folder within an hour, its git history is gone, or work was not committed or pushed for days. See [Project safety](#project-safety-what-if-an-ai-deletes-your-work) |
 | `ai_service_block` | MEDIUM | An AI service you do not use and want cut off from the network (Ollama by default) is not blocked by Windows Firewall, or runs although you blocked it. You block and unblock in the Configure tab. See [Blocking AI services](#blocking-ai-services-you-do-not-use) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
@@ -122,7 +123,7 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
 - **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
-- **Count line:** `25 checks, 23 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- **Count line:** `26 checks, 24 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## AI Evidence tab: did you really say that?
@@ -219,6 +220,19 @@ AI agents do what their instruction files say. If somebody changes one, or hides
 - **Private:** the text stays in the file. A finding names the file, the line number and the rule. Hashes are kept in `history\agent_instructions.json` (local, git-ignored).
 - Files looked at: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `.github/instructions`, and rules, skills, agents, commands and output styles under `.claude`.
 - Revert: set `"enabled": false` for `agent_instructions`. Leave single files out with `ignore_files`.
+
+## Project safety: what if an AI deletes your work?
+
+An AI agent with permission to change files can also delete them, by mistake or because a hidden instruction told it to. `project_safety` tells you soon after it happens, and tells you before that which work could not be brought back.
+
+- **WARN when files vanish:** 20 or more files and at least 10% of a folder within an hour (`vanished_files`, `vanished_percent`). The card names the place and says how many git can bring back. Files that were moved inside the folder, or that a commit or another branch took away, do not count.
+- **WARN when a whole folder or its git history** (`.git`) is gone.
+- **WARN when work is only on this PC:** changed or new files that were not committed, or commits that were not pushed, for 3 days (`work_days`).
+- It stays WARN until the files are back, the work is saved, or you press **Acknowledge**. Later work warns again.
+- **Folders:** Shield's own project folder is always looked at. Add yours to `folders` in `config.local.json`, for example `{"checks": {"project_safety": {"folders": ["C:\\Work\\MyProject"]}}}`. A folder that holds several projects works too. Folders that tools make again (`node_modules`, `.venv`, caches) are left out; add names with `skip_folders`.
+- **Read-only:** it counts files by name and size and asks git for its state. It opens none of your files, and never deletes, restores, commits or pushes. File names are kept in `history\project_safety.json` (local, git-ignored).
+- "Not committed" compares sizes and times, not content. After a tool only touched a file, run `git status` once in the folder; git then notices that nothing changed.
+- Revert: set `"enabled": false` for `project_safety`.
 
 ## Blocking AI services you do not use
 
@@ -630,6 +644,7 @@ EverydayAI-Shield/
 │   ├── check_ai_login_files.py           # Can other accounts open the files where AI tools keep their sign-in (permissions only)
 │   ├── check_ai_service_block.py         # Are the AI services you do not use really cut off from the network (Windows Firewall)
 │   ├── check_agent_instructions.py       # Hidden text and harmful lines in the files that AI agents obey
+│   ├── check_project_safety.py           # Vanished files, a lost git history, and work that is only on this PC
 │   ├── check_localhost_port_scan.py      # Unexpected local services
 │   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
 │   ├── check_network_beaconing.py        # AI process outbound connections
