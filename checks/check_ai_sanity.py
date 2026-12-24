@@ -16,10 +16,11 @@ ERROR - the engine could not run (the package is missing or raised); the reason 
 Each finding is its own line in the details, starting with [!] (high) or [~] (other), so the findings history keeps one row per
 finding and clears it when it stops appearing. Repeats of one command are grouped into one line (with a count on the line below),
 so a command that runs 50 times a day is one finding, not 50. Findings point at a day file, row and record id; they never contain
-command text. Accept a finding in the Handler (AI Activity tab, Run sanity check, "Accept this command..."): the accepted line
-is stored in the Handler's allowlist, which this check reads (read-only) and applies on its next run.
+command text. "Check and accept" on the card accepts a command: the line goes to the Handler's allowlist, which both programs use. A finding that is
+not one command (something was switched on or off, several lines together, rows that could not be read) is explained instead: Shield remembers this
+event in history\\ai_sanity_known.json, and the next one is reported again.
 
-Read-only. It opens the newest `max_files` day files and the allowlist and writes nothing. A run over an unchanged folder is not repeated:
+A scan only reads. It opens the newest `max_files` day files and the allowlist and writes nothing. A run over an unchanged folder is not repeated:
 the result is kept until a day file or the allowlist changes, or `max_cache_age_seconds` pass.
 A PASS means "none of the signatures matched what the log says". The hash-chain check (ai_activity_chain) watches the log itself.
 
@@ -31,6 +32,8 @@ activity_dir (default %USERPROFILE%\\EverydayAI-Handler\\ai-activity, the Handle
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import time
 from pathlib import Path
@@ -39,6 +42,7 @@ import review
 from engine import CheckResult
 
 CHECK_ID = "ai_sanity"
+KNOWN = Path(__file__).resolve().parent.parent / "history" / "ai_sanity_known.json"         # events that the owner explained (local, never committed)
 RUN_LAST = True                                       # slow: the quick checks are shown first
 DEFAULTS = {
     "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
@@ -49,8 +53,8 @@ DEFAULTS = {
 SHOWN = 15                                                  # finding groups listed in the details
 SEVERITY = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
 RANK = {"high": 0, "medium": 1, "low": 2}
-HOW_TO_ACCEPT = ("Press Check and accept on this card: it shows each command with its full text. If the command is yours, type a reason and accept it; the "
-                 "next scan leaves it out. If it is not yours, treat it as a real event. (EverydayAI-Handler offers the same and uses the same list.)")
+HOW_TO_ACCEPT = ("Press Check and accept on this card: it shows each finding with its full text. If it is yours, type a reason and accept it; the "
+                 "next scan leaves it out. If it is not yours, treat it as a real event. (EverydayAI-Handler can accept commands too and uses the same list.)")
 HOW_TO_RESTORE = ("The rule files in ai_sanity\\signatures no longer match MANIFEST.sha256. Apps carry an unchanged copy of the package: restore "
                   "the folder from git or from the template, or if the change was a reviewed signature update, copy the whole updated package.")
 
@@ -71,7 +75,7 @@ def _groups(findings, runner) -> list:
     for hits in grouped.values():
         times = [(h.refs[0].get("ts", "") if h.refs else "") for h in hits]
         oldest = hits[times.index(min(times))]
-        out.append({"finding": oldest, "count": len(hits), "newest": max(times)})
+        out.append({"finding": oldest, "count": len(hits), "newest": max(times), "hits": hits})
     out.sort(key=lambda g: g["newest"], reverse=True)         # two stable sorts: newest first, then by severity
     out.sort(key=lambda g: RANK.get(g["finding"].severity, 9))
     return out
@@ -88,11 +92,29 @@ def _line(group: dict) -> list:
     return lines
 
 
-def build_result(result, default_severity: str = "HIGH") -> CheckResult:
-    """Turn one engine RunResult into a CheckResult. Pure: no file is read."""
+def _skipped_key(result) -> str:
+    """The stored rows that could not be read, as one event. Another number, or other rows, is another event."""
+    return f"skipped|{result.quarantined}|{hashlib.sha256(json.dumps(result.quarantine_sample, sort_keys=True, default=str).encode()).hexdigest()[:24]}"
+
+
+def _skipped_item(result) -> review.Item:
+    where = "\n".join(f"{q.get('file', '?')} line {q.get('line', '?')}: {q.get('reason', '?')}" for q in result.quarantine_sample)
+    return review.Item(_skipped_key(result), f"{result.quarantined} stored row(s) could not be checked", (("What", "these rows do not have the form that the log should have, so no rule looked at them"),),
+                       where, "These rows are left out from now on. When other rows cannot be read, Shield reports it again.", events=(_skipped_key(result),))
+
+
+def build_result(result, default_severity: str = "HIGH", known=(), known_problem: str = "") -> CheckResult:
+    """Turn one engine RunResult into a CheckResult. Pure: no file is read. `known`: the events that the owner explained."""
     from ai_sanity import runner
-    findings = list(result.findings)
-    problems = runner.problems(result)
+    findings = [f for f in result.findings if review.event_key(f) not in known]
+    explained: dict = {}
+    for f in result.findings:
+        if review.event_key(f) in known:
+            explained[f.signature_id] = explained.get(f.signature_id, 0) + 1
+    problems = runner.problems(result) + ([known_problem] if known_problem else [])
+    if result.quarantined and _skipped_key(result) in known:
+        problems = [p for p in problems if not p.startswith(f"{result.quarantined} stored row(s)")]
+        explained["rows that could not be checked"] = result.quarantined
     groups = _groups(findings, runner)
     high = sum(1 for f in findings if f.severity == "high")
     integrity = bool(result.integrity)
@@ -103,6 +125,8 @@ def build_result(result, default_severity: str = "HIGH") -> CheckResult:
         for f in result.suppressed:
             counts[f.signature_id] = counts.get(f.signature_id, 0) + 1
         tail.append("accepted by the allowlist: " + ", ".join(f"{sig} x{n}" for sig, n in sorted(counts.items())))
+    if explained:
+        tail.append("explained by you: " + ", ".join(f"{what} x{n}" for what, n in sorted(explained.items())))
     if result.capped:
         tail.append("the newest rows were read up to the row cap; older rows were left out")
 
@@ -156,10 +180,15 @@ def review_items(config: dict) -> list:
     from ai_sanity.loader import load_signatures
     if _cache["result"] is None:
         raise review.ReviewError("There is no scan result yet. Press Scan Now first.")
-    return review.command_items(_groups(list(_cache["result"].findings), runner), os.path.expandvars(_cfg(config)["activity_dir"]), load_signatures().signatures)
+    result, known = _cache["result"], review.load_known(KNOWN)
+    groups = _groups([f for f in result.findings if review.event_key(f) not in known], runner)
+    items = review.as_events(review.command_items(groups, os.path.expandvars(_cfg(config)["activity_dir"]), load_signatures().signatures), groups)
+    return items + ([_skipped_item(result)] if result.quarantined and _skipped_key(result) not in known else [])
 
 
 def review_accept(config: dict, item, reason: str) -> bool:
+    if item.events:
+        return review.know(KNOWN, item, reason)
     return review.accept_command(os.path.expandvars(_cfg(config)["allowlist_file"]), item, reason)
 
 
@@ -178,6 +207,10 @@ def run(config: dict) -> CheckResult:
             return CheckResult(CHECK_ID, "SKIP", severity,
                                f"No AI Activity day files in {folder}; set checks.{CHECK_ID}.activity_dir in config.json to the Handler's AI Activity folder")
         result = _result_for(cfg, folder, allowlist, runner)
-        return build_result(result, severity)
+        try:
+            known, trouble = review.load_known(KNOWN), ""
+        except review.ReviewError as exc:
+            known, trouble = {}, str(exc)
+        return build_result(result, severity, known, trouble)
     except Exception as exc:                                 # a failing run is shown, never hidden, and never takes a scan down
         return CheckResult(CHECK_ID, "ERROR", severity, f"AI sanity check could not run: {type(exc).__name__}: {exc}")

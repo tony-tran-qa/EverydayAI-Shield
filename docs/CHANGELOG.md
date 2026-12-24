@@ -14,6 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **What this card means** (`card_help.py`, `card_help.toml`): **Show details** on every card ends with what each colour means for this check, what you do about it, and what its own button does.
 - **Clearer answer after "Ask the servers":** it says that every tool is as you accepted it, or how many are new, changed or gone, and what to press. The green card names the number of servers that were not checked.
 - **Extensions with optional settings or lists of folders can be asked** for their tools, for example Filesystem and Windows-MCP. A server that can never be asked is named once as such.
+- **AI sanity check: every finding can be answered.** What is not a command (an extension switched on or off, several lines together, rows that could not be read) can be explained with a reason. That event is then left out, the next one is reported.
 - **Browser extensions:** one that is switched off is a note, not a warning, and each finding names its browser and profile.
 - **The button of a check** (Ask the servers, Check the bulletins now, Start from now) is under **Show details** while its card is green.
 - **Fixed:** a key found in the Windows registry is masked on the card, like every other key.

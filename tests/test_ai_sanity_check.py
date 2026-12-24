@@ -23,6 +23,7 @@ from ai_sanity.engine import RunResult  # noqa: E402
 _spec = importlib.util.spec_from_file_location("check_ai_sanity", ROOT / "checks" / "check_ai_sanity.py")
 cs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cs)
+cs.KNOWN = ROOT / "tests" / "no-such-file.json"                       # never the owner's own list
 
 T0 = datetime(2026, 12, 22, 12, 0, 0, tzinfo=timezone(timedelta(hours=-5)))
 DAY = "ai-activity-2026-12-22.jsonl"
@@ -224,3 +225,9 @@ def test_max_files_limits_how_many_day_files_are_read(tmp_path):
     write_day(tmp_path / "ai", BASELINE, name="ai-activity-2026-12-22.jsonl")
     assert cs.run(config(tmp_path / "ai", max_files=1)).status == "PASS"
     assert cs.run(config(tmp_path / "ai", max_files=2)).status == "FAIL"
+
+
+def test_more_skipped_rows_than_the_sample_shows_are_another_event():
+    sample = [{"file": DAY, "line": 1, "reason": "field too long: location"}]
+    few, many = (RunResult(quarantined=n, quarantine_sample=sample) for n in (1, 50))
+    assert cs._skipped_key(few) != cs._skipped_key(many) and cs._skipped_key(few) == cs._skipped_key(RunResult(quarantined=1, quarantine_sample=list(sample)))

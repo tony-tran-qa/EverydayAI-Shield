@@ -7,8 +7,10 @@ A check module offers it with two functions: review_items(config) -> [Item] and 
 """
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +20,10 @@ from ai_sanity.allowlist import ID_RX, SHA1_RX, Allowlist
 STATE_SOURCES = ("mcpstate", "chromestate")           # rows that say what is switched on or off; every one has the same text
 TOGETHER = "This finding is about several lines together, not about one command, so there is nothing to accept. It leaves the card when the lines are older than the days the check reads."
 STATE = "This is a change of state, not a command, so there is nothing to accept. Ask yourself whether you made the change. It leaves the card when it is older than the days the check reads."
+KNOW_TOGETHER = "This is about several lines of the log together. The text is the first of them."
+KNOW_STATE = "This is a change of state, not a command: something was switched on, switched off or removed."
+KNOW_EFFECT = "This event is left out from now on. When it happens again, Shield reports it again."
+MAX_KNOWN = 2000                                      # events of a few days; the oldest go first
 GONE = "The stored line could not be found any more. Press Scan Now and open this window again."
 HEADER = ("# AI Activity sanity check: accepted findings (local, not in git).\n"
           "# <signature> | <command sha1 or a script/file name> | <parent program, or -> | <reason> | <date>\n")
@@ -36,6 +42,7 @@ class Item:
     effect: str = ""                         # what accepting does
     why_not: str = ""                        # set when it cannot be accepted
     refuse: str = ""                         # what refusing does; empty when it is not offered
+    events: tuple = ()                       # accepting means "I know that this happened": these events, and no later one
 
 
 # ---- commands that matched a signature
@@ -83,6 +90,58 @@ def command_items(groups, folder, signatures) -> list:
                           str(row.get("command") or "") if row else "",
                           f"{f.signature_id} will not report this exact command again. Any other command is still reported.", why))
     return items
+
+
+# ---- events: what cannot be accepted as a command, but has an explanation
+
+def event_key(finding) -> str:
+    """One happening: the rule and the stored rows it points at. The same thing on another day has another key. "" when it points at none."""
+    rows = [str(r.get("record_id") or f"{r.get('file')}:{r.get('line')}") for r in finding.refs]
+    return f"{finding.signature_id}|{hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:24]}" if rows else ""
+
+
+def as_events(items, groups) -> list:
+    """The same items; one that was not a command can now be explained, all its hits at once."""
+    out = []
+    for item, group in zip(items, groups, strict=True):
+        events = tuple(event_key(f) for f in group["hits"])
+        if item.why_not in (STATE, TOGETHER) and all(events):
+            item = replace(item, facts=(*item.facts, ("Note", KNOW_STATE if item.why_not == STATE else KNOW_TOGETHER)), effect=KNOW_EFFECT, why_not="", events=events)
+        out.append(item)
+    return out
+
+
+def load_known(path) -> dict:
+    """{event: {"reason", "date"}}. Raises ReviewError when the file is damaged: it is not replaced by an empty one."""
+    try:
+        known = json.loads(Path(path).read_text(encoding="utf-8"))["known"]
+        if not isinstance(known, dict) or not all(isinstance(v, dict) for v in known.values()):
+            raise ValueError
+        return known
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ReviewError("The list of events that you explained cannot be read.") from exc
+
+
+def know(path, item: Item, reason: str, today: date | None = None) -> bool:
+    """Write down that the owner knows these events. False when all of them were known."""
+    reason, path = " ".join((reason or "").split()), Path(path)
+    if not reason:
+        raise ReviewError("Type a reason first: a few words are enough.")
+    known = load_known(path)
+    new = [e for e in item.events if e not in known]
+    if not new:
+        return False
+    known.update({e: {"reason": reason[:300], "date": (today or date.today()).isoformat()} for e in new})
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps({"known": dict(list(known.items())[-MAX_KNOWN:])}, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        raise ReviewError(f"The list of events could not be written ({type(exc).__name__}).") from exc
+    return True
 
 
 def allowance(item: Item, reason: str, today: date | None = None) -> str:

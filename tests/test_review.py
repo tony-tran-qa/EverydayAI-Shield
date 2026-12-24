@@ -217,6 +217,7 @@ def test_a_log_that_cannot_be_read_is_reported(tmp_path, monkeypatch):
 
 def test_the_sanity_card_fails_shows_the_command_and_passes_the_command_after_it_is_accepted(tmp_path):
     sanity = load("check_ai_sanity")
+    sanity.KNOWN = tmp_path / "known.json"
     folder, config = tmp_path / "ai", {"checks": {"ai_sanity": {"activity_dir": str(tmp_path / "ai"), "allowlist_file": str(tmp_path / "allow.txt"), "max_cache_age_seconds": 0}}}
     with pytest.raises(review.ReviewError, match="Scan Now"):
         sanity.review_items(config)
@@ -229,3 +230,87 @@ def test_the_sanity_card_fails_shows_the_command_and_passes_the_command_after_it
     after = sanity.run(config)
     assert after.status != "FAIL" and "accepted by the allowlist: S18 x2" in after.details
     assert not [i for i in sanity.review_items(config) if i.key.startswith("S18|")]
+
+
+# ---- what is not a command can be explained
+
+def finding(sig, *ids):
+    return NS(signature_id=sig, refs=tuple({"record_id": i, "file": DAY, "line": n} for n, i in enumerate(ids, 1)))
+
+
+def test_an_event_is_known_by_its_rule_and_its_rows():
+    key = review.event_key
+    assert key(finding("S01", "a")) == key(finding("S01", "a")) and key(finding("S01", "a")).startswith("S01|")
+    assert len({key(finding("S01", "a")), key(finding("S02", "a")), key(finding("S01", "b")), key(finding("S01", "a", "b")), key(finding("S01", "ab"))}) == 5
+    assert key(finding("S01")) == "" and key(finding("S01", "")) != key(finding("S01", "", ""))            # a row without an id is known by its place
+
+
+def test_only_what_is_not_a_command_becomes_an_event():
+    group = lambda *f: {"hits": list(f)}
+    make = lambda why: review.Item("k", "t", (("Rule", "S01"),), "text", "old effect", why)
+    state, together, gone, command, nowhere = review.as_events([make(w) for w in (review.STATE, review.TOGETHER, review.GONE, "", review.STATE)],
+                                                               [group(finding("S01", "a"), finding("S01", "b")), group(finding("S19", "c")), group(finding("S01", "d")), group(finding("S04", "e")), group(finding("S01"))])
+    assert not state.why_not and state.events == (review.event_key(finding("S01", "a")), review.event_key(finding("S01", "b"))) and state.effect == review.KNOW_EFFECT
+    assert dict(state.facts)["Note"] == review.KNOW_STATE and dict(together.facts)["Note"] == review.KNOW_TOGETHER and dict(state.facts)["Rule"] == "S01"
+    assert gone == make(review.GONE) and command == make("") and nowhere == make(review.STATE)
+
+
+def test_explaining_needs_a_reason_and_is_written_once(tmp_path):
+    path, item = tmp_path / "h" / "known.json", review.Item("k", "t", (), "", events=("e1", "e2"))
+    assert review.load_known(path) == {}
+    for reason in ("", "  ", None):
+        with pytest.raises(review.ReviewError, match="reason"):
+            review.know(path, item, reason)
+    assert not path.exists() and review.know(path, item, "I  did\nthis", date(2026, 1, 5)) is True
+    assert review.load_known(path) == {"e1": {"reason": "I did this", "date": "2026-01-05"}, "e2": {"reason": "I did this", "date": "2026-01-05"}}
+    assert review.know(path, item, "again") is False and review.load_known(path)["e1"]["reason"] == "I did this"
+    assert review.know(path, review.Item("k", "t", (), "", events=("e2", "e3")), "x" * 400) is True
+    known = review.load_known(path)
+    assert known["e2"]["reason"] == "I did this" and len(known["e3"]["reason"]) == 300 and list(known) == ["e1", "e2", "e3"] and [p.name for p in path.parent.iterdir()] == ["known.json"]
+
+
+def test_the_list_of_events_does_not_grow_without_end_and_a_damaged_one_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "MAX_KNOWN", 3)
+    path = tmp_path / "known.json"
+    for n in range(5):
+        review.know(path, review.Item("k", "t", (), "", events=(f"e{n}",)), "r")
+    assert list(review.load_known(path)) == ["e2", "e3", "e4"]
+    for bad in ("{", "[]", '{"known": []}', '{"known": {"a": 1}}', "{}"):
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(review.ReviewError, match="cannot be read"):
+            review.know(path, review.Item("k", "t", (), "", events=("n",)), "r")
+        assert path.read_text(encoding="utf-8") == bad
+
+    def full(*_a):
+        raise OSError("disk full")
+    monkeypatch.setattr(review.os, "replace", full)
+    with pytest.raises(review.ReviewError, match="written"):
+        review.know(tmp_path / "other.json", review.Item("k", "t", (), "", events=("n",)), "r")
+
+
+def test_the_whole_way_with_a_switched_extension_and_rows_that_do_not_fit(tmp_path):
+    sanity = load("check_ai_sanity")
+    sanity.KNOWN = tmp_path / "known.json"
+    folder, config = tmp_path / "ai", {"checks": {"ai_sanity": {"activity_dir": str(tmp_path / "ai"), "allowlist_file": str(tmp_path / "allow.txt"), "max_cache_age_seconds": 0}}}
+    off = lambda n: stored(n, source="mcpstate", command="Status: Disabled (was Enabled)", command_sha1=f"{9:040x}")
+    base = [stored(1), stored(2, source="proc"), stored(3, source="ps5"), stored(4, source="sysmon"), stored(5, source="chromestate", command="Status: Enabled (first check)")]
+    long = [stored(20, location="x" * 21), stored(21, location="x" * 21)]
+    day(folder, *base, off(10), off(11), *long)
+    first = sanity.run(config)
+    assert first.status == "WARN" and "2 stored row(s) did not fit" in " ".join(first.details)
+    items = {i.key.split("|")[0]: i for i in sanity.review_items(config)}
+    assert set(items) == {"S01", "skipped"} and len(items["S01"].events) == 2 and not items["S01"].why_not and "field too long: location" in items["skipped"].text
+    assert sanity.review_accept(config, items["S01"], "I switch it on and off") is True and not (tmp_path / "allow.txt").exists()
+    second = sanity.run(config)
+    assert second.status == "WARN" and "explained by you: S01 x2" in second.details and [i.key.split("|")[0] for i in sanity.review_items(config)] == ["skipped"]
+    assert sanity.review_accept(config, items["skipped"], "my own long lines") is True
+    third = sanity.run(config)
+    assert third.status == "PASS" and "explained by you: S01 x2, rows that could not be checked x2" in third.details and sanity.review_items(config) == []
+    day(folder, *base, off(10), off(11), *long, off(30))
+    again = sanity.run(config)
+    assert again.status == "WARN" and "1 finding" in again.message and len(sanity.review_items(config)[0].events) == 1                # the next time is reported
+    day(folder, *base, off(10), off(11), *long, stored(31, location="y" * 21))
+    assert "3 stored row(s)" in " ".join(sanity.run(config).details)
+    sanity.KNOWN.write_text("{", encoding="utf-8")
+    broken = sanity.run(config)
+    assert broken.status == "WARN" and "events that you explained cannot be read" in " ".join(broken.details) and "S01" in " ".join(broken.details)
