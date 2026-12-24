@@ -16,9 +16,11 @@ It is not a check: it is not part of the scan, has no severity and sends no aler
 | 1. Which AI tools, models and MCP servers are here? | Program files, settings files, editor extensions, Ollama's model folder |
 | 2. What did AI do in this project? | The AI Activity log kept by EverydayAI-Handler, the agent gate's log, and the commit dates in the project's own Git log file |
 | 3. Who approved it? | The approvals log (`approvals.py`) |
+| 4. What left the PC? | The direction and the labels in the same records. Which way a record went is the AI tool's own word |
+| 5. What is AI allowed to touch? | Claude Code's settings (counts and tool names, never a rule's text) and the MCP servers that are on |
+| 6. Which libraries did AI add? | The package names in the AI tools' install and run commands |
 | 7. Can the records be trusted, and how far back do they go? | The hash chain over the AI Activity log, the approvals log and the agent gate's logs |
-
-Questions 4 (what left the PC), 5 (what AI may touch), 6 (libraries AI added) and 8 (AI data stored here) are planned.
+| 8. What AI data is stored here, and how is it deleted? | Number, size and dates of the files in the places where AI tools keep chats, history and models. No file is opened, nothing is deleted |
 
 **Results.** *Shown*: every source was there and readable. *Partly shown*: something is missing, and the answer says what. *Not shown*: there is no usable record.
 No result says that anything complies with a law or standard.
@@ -64,5 +66,6 @@ questions behind an approval. The scope written in an approval is shown. Read th
 | `prompts.py` | What the owner answered in Claude Code |
 | `trend.py` | The history file and the trend |
 | `inventory.py`, `activity.py`, `trust.py` | Questions 1, 2, and 3 and 7 |
+| `moves.py`, `reach.py`, `storage.py` | Questions 4 and 6, 5, and 8 |
 | `report.py`, `page.css` | The page (no script, nothing loaded from the internet) and the JSON file |
 | `__main__.py` | The command |

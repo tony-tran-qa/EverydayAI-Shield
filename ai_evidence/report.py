@@ -9,8 +9,6 @@ from pathlib import Path
 
 from . import VERSION
 
-LATER = ("4. What left the PC?", "5. What is AI allowed to touch?", "6. Which libraries did AI add, and are they safe?",
-         "8. What AI data is stored here, and how is it deleted?")
 NOTE = "This shows records. It does not say that anything complies with a law or standard."
 
 
@@ -47,12 +45,12 @@ def page(project, period, answers, made, trend=None) -> str:
             f"<style>{css}</style></head><body><main><h1>{title}</h1>"
             f'<p class="soft">{period.first} to {period.last}. Made {escape(made)} by EverydayAI-Shield, AI Evidence Report {VERSION}.</p>'
             f'<p class="note">{NOTE}</p>{glance}{_trend(trend)}{"".join(map(_card, answers))}'
-            f'<section><h2>Not covered yet</h2><ul>{"".join(f"<li>{escape(x)}</li>" for x in LATER)}</ul></section></main></body></html>')
+            "</main></body></html>")
 
 
 def data(project, period, answers, prints, made, trend=None) -> dict:
     return {"report": "ai-evidence", "version": VERSION, "made": made, "project": project.name, "period": [period.first.isoformat(), period.last.isoformat()], "note": NOTE,
-            "answers": [vars(a) for a in answers], "trend": trend, "not_covered": list(LATER), "fingerprints": [{"file": f, "rows": n, "last_chain_value": v} for f, n, v in prints]}
+            "answers": [vars(a) for a in answers], "trend": trend, "fingerprints": [{"file": f, "rows": n, "last_chain_value": v} for f, n, v in prints]}
 
 
 def save(folder, project, period, html, content) -> Path:

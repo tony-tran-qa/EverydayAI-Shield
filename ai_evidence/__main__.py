@@ -12,9 +12,11 @@ import approvals
 import config_layers
 from gate.hook import default_folder as gate_folder
 
-from . import activity, linking, origin, prompts, report, trend, trust
+from . import activity, linking, moves, origin, prompts, report, trend, trust
 from .inventory import Inventory
 from .model import Period, Project
+from .reach import POWERFUL, Reach
+from .storage import Storage
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 NAMES = "names.json"
@@ -32,7 +34,14 @@ def activity_dir(config) -> str:
     return os.path.expandvars(found)
 
 
-def build(project, period, *, folder, gate, log, inventory, now, names=None) -> tuple:
+def powerful(config) -> tuple:
+    """The same names the check mcp_injection_exposure looks for."""
+    own = (config.get("checks") or {}).get("mcp_injection_exposure") or {}
+    listed = own.get("high_privilege_patterns")
+    return tuple(listed) if isinstance(listed, list) and listed else POWERFUL
+
+
+def build(project, period, *, folder, gate, log, inventory, now, names=None, strong=POWERFUL) -> tuple:
     """-> (answers, fingerprints, measures, days)"""
     counted = activity.tally(folder, project, period, names)
     asked = prompts.read(gate, project, period)
@@ -45,7 +54,8 @@ def build(project, period, *, folder, gate, log, inventory, now, names=None) -> 
     days = {d: {**counted.days.get(d, {}), "chained": extra["days"].get(d, (0, 0))[0], "unchained": extra["days"].get(d, (0, 0))[1], **topics.get(d, {})}
             for d in sorted({*counted.days, *extra["days"], *topics})}
     answers = [inventory.answer(), activity.answer(counted, activity.gate_counts(gate, period), silent),
-            trust.approvals_answer(log, period, counted.work, now, asked), trusted]
+            trust.approvals_answer(log, period, counted.work, now, asked), moves.left_answer(counted, asked), Reach(inventory, strong).answer(),
+            moves.libraries_answer(counted), trusted, Storage(inventory).answer()]
     for action in counted.work.actions:
         day = days[action.day]
         day["needed"], day["approved"] = day.get("needed", 0) + 1, day.get("approved", 0) + (not action.state)
@@ -89,7 +99,7 @@ def main(argv=None) -> int:
         print(f"config.json could not be read ({type(exc).__name__}); the default folders are used.")
         config = {}
     answers, prints, measures, days = build(project, period, folder=activity_dir(config), gate=gate_folder(), log=approvals.ApprovalLog(),
-                            inventory=Inventory(project, config.get("mcp_paths") or ()), now=now, names=names)
+                            inventory=Inventory(project, config.get("mcp_paths") or ()), now=now, names=names, strong=powerful(config))
     made = now.isoformat(sep=" ", timespec="minutes")
     earlier, problem = trend.read(out, project.name)
     shown = {"tables": trend.tables(earlier, measures, days, made), "notes": trend.notes(earlier, problem, period, made)}

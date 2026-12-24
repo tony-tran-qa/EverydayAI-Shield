@@ -27,10 +27,11 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
 | `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
+| `agent_instructions` | HIGH | A file that tells AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands) holds hidden text, a line that asks for something harmful, or changed for all your projects. See [Agent instruction files](#agent-instruction-files-what-are-your-ai-agents-told) |
 | `ai_service_block` | MEDIUM | An AI service you do not use and want cut off from the network (Ollama by default) is not blocked by Windows Firewall, or runs although you blocked it. You block and unblock in the Configure tab. See [Blocking AI services](#blocking-ai-services-you-do-not-use) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
-| `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site) |
+| `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site); also compares with the site names this PC looked up |
 | `suspicious_processes` | HIGH | Encoded PowerShell, persistence in scheduled tasks and registry Run keys |
 | `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions |
 | `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
@@ -121,7 +122,7 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 - **Folding:** click a group header (or press Enter or Space on it) to fold or open it; the badge is a raised button. Nothing is folded by default, because this page is for changing switches. Your choice is remembered in `config.local.json` (`config_view.collapsed`, git-ignored; `config.json` is never written for it).
 - **Show: drop-down:** `Show All`, `Enabled`, `Disabled`, then each severity with its count, for example `HIGH (9)`. Choosing one severity shows only that group, open. The last choice is remembered (`config_view.filter`); a remembered value that no longer exists falls back to `Show All`.
 - **Search:** type part of a check's name or description (any case; every word must match). Matching checks are shown in open groups; Escape clears the box. The search text is not saved.
-- **Count line:** `24 checks, 22 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
+- **Count line:** `25 checks, 23 enabled`, plus `| showing 5` while a filter or a search is active. Clicking a switch saves it at once and updates the counts; the row stays where it is until you change the view, so it does not vanish from an `Enabled` or `Disabled` view under the mouse.
 - Revert: open every group and choose `Show All` (or delete the `config_view` block in `config.local.json`). Rules and logic: `config_view.py` (no window code, unit tested); the log gets one line per filter change and per fold change.
 
 ## Acknowledge All
@@ -196,6 +197,17 @@ AI tools keep their sign-in tokens and their MCP server connections in files at 
 - **Scope:** permissions and places. Finding malware is the job of your antivirus; `security_baseline` checks that one is on.
 - Looks for: Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, VS Code (Copilot and other AI extensions), Cline, Continue. Add your own places with `extra_files` and other synced folders with `synced_folders`.
 - Revert: set `"enabled": false` for `ai_login_files`.
+
+## Agent instruction files: what are your AI agents told?
+
+AI agents do what their instruction files say. If somebody changes one, or hides an instruction in it, the agent follows it, and an antivirus sees only a text file. `agent_instructions` reads these files on this PC: in your user folder (they count for every project), in the projects Claude Code knows, in the folders above them, and in your own list (`folders`).
+
+- **FAIL** when a file holds text no editor shows: Unicode tag characters, characters that turn the reading direction, or long runs of zero-width characters. This cannot be acknowledged; delete the line and type it again.
+- **WARN** when a line asks for something an instruction file has no reason to ask: ignore earlier instructions, keep something from you, run a script straight from the web, send keys to a web address, skip the permission questions, run an encoded command. **WARN** too when a file that counts for all projects is new, changed or gone. Press **Acknowledge** if it was you.
+- A change in one project is a note. Set `warn_on_project_changes` to `true` to make it a WARN.
+- **Private:** the text stays in the file. A finding names the file, the line number and the rule. Hashes are kept in `history\agent_instructions.json` (local, git-ignored).
+- Files looked at: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `.github/instructions`, and rules, skills, agents, commands and output styles under `.claude`.
+- Revert: set `"enabled": false` for `agent_instructions`. Leave single files out with `ignore_files`.
 
 ## Blocking AI services you do not use
 
@@ -604,6 +616,7 @@ EverydayAI-Shield/
 │   ├── check_claude_code_permissions.py  # Claude Code CLI config audit
 │   ├── check_ai_login_files.py           # Can other accounts open the files where AI tools keep their sign-in (permissions only)
 │   ├── check_ai_service_block.py         # Are the AI services you do not use really cut off from the network (Windows Firewall)
+│   ├── check_agent_instructions.py       # Hidden text and harmful lines in the files that AI agents obey
 │   ├── check_localhost_port_scan.py      # Unexpected local services
 │   ├── check_nmap_health.py              # Verdict of the Nmap scan of this PC (reads the latest result)
 │   ├── check_network_beaconing.py        # AI process outbound connections

@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Agent instruction files** (`checks/check_agent_instructions.py`): looks at the files that tell AI agents what to do for hidden text, harmful lines, and changes that count for all projects. Never shows the text.
+- **AI Evidence Report 0.6.0**: answers the four open questions: what left the PC, what AI is allowed to touch, which libraries AI commands asked for, and which AI data is stored here and how it is deleted.
+- **Network beaconing** also compares an address with the site names this PC looked up (Windows' own DNS memory). A listed site found that way is a WARN, and an address without a name shows what it was looked up as.
 - **Blocking AI services** (`ai_block.py`, `ai_services.toml`, `elevate.py`, `checks/check_ai_service_block.py`): cuts an AI service you do not use off from the network with Windows Firewall rules, from the Configure tab. Ollama is chosen by default; LM Studio, Jan, GPT4All and the ChatGPT desktop app are off. Shield shows every rule, asks, writes your yes down and lets Windows ask for administrator rights before anything changes. The check warns when a rule is missing or a blocked service runs.
 - **AI login files** (`checks/check_ai_login_files.py`, `file_access.py`): warns when another account on this PC can read or change the files where AI tools keep their sign-in, or when such a file is in a synced folder or on a network drive. Looks at permissions only, never inside a file.
 - **Tamper check for the agent gate's logs** (`gate/chained.py`): each line is tied to the one before it, as in the other logs. `agent_gate_hooks` warns when a line was edited, removed or added by hand, and the AI Evidence Report says it.

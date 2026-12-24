@@ -6,8 +6,12 @@ Red flags:
 - AI process connecting to paste/tunnel sites
 - Node/Python processes beaconing to unexpected IPs
 - Connections from ollama/claude to non-Anthropic/OpenAI endpoints
+
+An address often has no useful name of its own, so the check also looks at the names this PC asked for (Windows' own DNS memory, read-only, nothing is
+sent). A listed site found only that way is a WARN: one address can serve many sites. Settings (checks -> network_beaconing): use_dns_cache (true).
 """
 
+import json
 import subprocess
 from process_utils import run_hidden
 import re
@@ -79,6 +83,46 @@ def reverse_lookup(ip: str) -> str:
         return socket.gethostbyaddr(ip)[0]
     except Exception:
         return ip
+
+
+ASK_CACHE = ("Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { $_.Type -in 1, 5, 28 -and $_.Data } | "
+             "ForEach-Object { [pscustomobject]@{ n = $_.Name; t = [int]$_.Type; d = [string]$_.Data; e = $_.Entry } } | ConvertTo-Json -Compress")
+ALIAS = 5                    # a CNAME: one name stands for another
+
+
+def asked_names() -> dict:
+    """{address: {names}} from Windows' DNS memory. Aliases are followed, so the name that was asked for is found too. {} when Windows does not say."""
+    try:
+        out = run_hidden(["powershell", "-NoProfile", "-NonInteractive", "-Command", ASK_CACHE], capture_output=True, text=True, timeout=20)
+        rows = json.loads(out.stdout or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    names, stands_for = {}, {}
+    for row in rows if isinstance(rows, list) else [rows]:
+        if not isinstance(row, dict):
+            continue
+        name, data = str(row.get("n") or "").lower().rstrip("."), str(row.get("d") or "").lower().rstrip(".")
+        if row.get("t") == ALIAS:
+            stands_for.setdefault(data, set()).add(name)
+        elif _normalize_ip(data):
+            names.setdefault(_normalize_ip(data), set()).update(n for n in (name, str(row.get("e") or "").lower().rstrip(".")) if n)
+    for found in names.values():
+        todo = list(found)
+        while todo:
+            more = stands_for.get(todo.pop(), set()) - found
+            found |= more
+            todo += more
+    return names
+
+
+def is_listed(name: str, listed) -> str:
+    """The listed site this name is, or belongs to; '' when there is none. Compared at a dot, so notngrok.io is not ngrok.io."""
+    name = (name or "").lower().rstrip(".")
+    for site in listed:
+        host = site.lower().split("/")[0]
+        if host and (name == host or name.endswith("." + host)) and "/" not in site:
+            return site
+    return ""
 
 
 def get_ai_connections(ai_processes: list[str]) -> list[dict]:
@@ -170,6 +214,7 @@ def run(config: dict) -> CheckResult:
         )
 
     details.append(f"Active AI process connections: {len(ai_conns)}")
+    asked = asked_names() if config.get("checks", {}).get(check_id, {}).get("use_dns_cache", True) else {}
 
     for conn in ai_conns:
         remote = conn["remote_ip"]
@@ -188,6 +233,12 @@ def run(config: dict) -> CheckResult:
             if sus_domain.lower() in hostname.lower():
                 issues.append(f"Connection to suspicious domain: {sus_domain} from {proc}")
                 break
+        else:
+            by_name = {site for site in (is_listed(n, suspicious_domains) for n in asked.get(_normalize_ip(remote), ())) if site}
+            for site in sorted(by_name):
+                warnings.append(f"AI process {proc} (PID {conn['pid']}) talks to an address this PC looked up as {site}")
+            if by_name:
+                continue
 
         # Check if it's a known-safe domain
         is_safe = is_known_safe(hostname, extra_safe)
@@ -202,7 +253,9 @@ def run(config: dict) -> CheckResult:
             warnings.append(f"AI process {proc} connecting to unrecognized host: {hostname}")
         elif not is_safe and hostname == remote:
             # Raw IP -- worth noting
-            warnings.append(f"AI process {proc} connecting to raw IP {remote}:{port} (no domain)")
+            names = sorted(asked.get(_normalize_ip(remote), ()))[:3]
+            warnings.append(f"AI process {proc} connecting to raw IP {remote}:{port} "
+                            + (f"(this PC looked it up as {', '.join(names)})" if names else "(no domain)"))
 
     if issues:
         return CheckResult(
@@ -220,7 +273,7 @@ def run(config: dict) -> CheckResult:
     if warnings:
         return CheckResult(
             check_id=check_id, status="WARN", severity=severity,
-            message=f"AI processes have connections to {len(warnings)} unrecognized host(s)",
+            message=f"AI processes have {len(warnings)} connection(s) to look at",
             details=details + [f"[~] {w}" for w in warnings],
             remediation="Review unrecognized connections -- they may be legitimate CDNs or telemetry endpoints"
         )

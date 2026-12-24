@@ -234,6 +234,11 @@
       "severity": "MEDIUM",
       "description": "Cuts AI services you do not use off from the network with Windows Firewall rules, and warns when a rule is missing or a blocked service runs. Nothing changes before you say yes and give administrator rights.",
       "block": ["ollama"]
+    },
+    "agent_instructions": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Looks at the files that tell AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands): hidden text, lines that ask for something harmful, and changes that count for all projects. Read-only; it never shows the text."
     }
   },
   "allowed_processes": [

@@ -12,8 +12,10 @@ import pytest
 import approvals
 import logchain
 from ai_evidence import __main__ as cli
-from ai_evidence import activity, give, inventory, linking, model, origin, report, trend, trust
+from ai_evidence import activity, give, inventory, linking, model, moves, origin, prompts, report, trend, trust
 from ai_evidence.model import NOT_SHOWN, PARTLY, SHOWN, Period, Project
+from ai_evidence.reach import POWERFUL, Reach
+from ai_evidence.storage import Storage, project_folder, readable
 
 HOME = "C:\\Work\\Demo-Project"
 D1, D2, D3 = date(2026, 3, 10), date(2026, 3, 11), date(2026, 3, 12)
@@ -485,7 +487,7 @@ def test_page_is_escaped_and_self_contained():
     assert "<script" not in html and html.count("&lt;script&gt;") == 7 and "A&amp;B-long" in html
     assert "http" not in html and "src=" not in html and "@import" not in html
     assert [html.count(f'class="card {c}"') for c in ("partly", "not", "shown")] == [1, 1, 1]
-    assert report.NOTE in html and all(x[:12] in html for x in report.LATER)
+    assert report.NOTE in html and "Not covered yet" not in html
     assert html.count("<details>") == 1 and html.count("What this does not show") == 1
     assert "@media print" in html and "</" not in html[html.index("<style>") + 7:html.index("</style>")]
     assert "2. Q &amp; A?</h2>" in html and html.count("<th>Measure</th>") == 1
@@ -506,11 +508,12 @@ def test_data_is_plain_json(project):
     assert d["project"] == "Demo-Project" and [a["number"] for a in d["answers"]] == [2, 3, 7] and HOME not in json.dumps(d)
 
 
-def test_build_puts_the_four_answers_together(tmp_path, pc, log):
+def test_build_puts_the_eight_answers_together(tmp_path, pc, log):
     write_day(tmp_path / "act", D1, [row(HOME), row("elsewhere")])
     record(log)
     answers, prints, measures, days = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
-    assert [a.number for a in answers] == [1, 2, 3, 7] and [a.result for a in answers] == [NOT_SHOWN, SHOWN, PARTLY, PARTLY]
+    assert [a.number for a in answers] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [a.result for a in answers] == [NOT_SHOWN, SHOWN, PARTLY, PARTLY, NOT_SHOWN, SHOWN, PARTLY, NOT_SHOWN]
     assert dict(answers[2].facts)["Actions that needed an approval"] == 0 and len(prints) == 1
     assert days == {"2026-03-10": {"ai": 1, "chained": 2, "unchained": 0}}
     assert measures == {"explained": 100.0, "linked": None, "chained": 100.0, "silent": 0, "missing": 2, "security": 0, "privacy": 0}
@@ -904,3 +907,129 @@ def test_give_command(log, capsys):
     assert "Nothing was written" in capsys.readouterr().out and len(log.rows()) == 3
     with pytest.raises(SystemExit):
         give.main(["--words", "x", "--covers", "everything", "--scope", "x"], log)
+
+
+# ---- questions 4 and 6
+
+def tally_of(tmp_path, project, rows):
+    write_day(tmp_path / "moves", D1, rows)
+    return activity.tally(tmp_path / "moves", project, PERIOD)
+
+
+def test_what_left_the_pc(tmp_path, project):
+    rows = [row(f"cd {HOME}; git push origin main", direction="out", hour=1), row(f"curl -F f=@{HOME}\\a.txt https://x.example", direction="out", hour=2), row(HOME, direction="in", hour=3),
+            row(HOME, actor="unknown", direction="out", hour=4), row("elsewhere", direction="out", hour=5), row(f"dir {HOME}", hour=6), row(HOME, direction="up", hour=7)]
+    a = moves.left_answer(tally_of(tmp_path, project, rows))
+    facts = dict(a.facts)
+    assert (a.number, a.result) == (4, PARTLY) and facts["Records the AI tool itself marked as leaving the PC"] == 2 and facts["Records it marked as coming in"] == 1
+    assert facts["Published to a remote repository"] == 1 and facts["Commands labelled upload or send out"] >= 1 and "2 record(s) marked" in a.summary
+    assert "x.example" not in text_of(a) and "a.txt" not in text_of(a)
+
+
+def test_requests_seen_in_claude_code_are_added(tmp_path, project):
+    asked = prompts.Prompts(kinds={"upload": Counter(requests=3), "cloud": Counter(requests=2)})
+    a = moves.left_answer(tally_of(tmp_path, project, [row(HOME)]), asked)
+    assert dict(a.facts)["Commands labelled upload or send out"] == 3 and dict(a.facts)["Commands whose content goes to the AI in the cloud"] == 2
+
+
+def test_nothing_left_and_no_records(tmp_path, project):
+    a = moves.left_answer(tally_of(tmp_path, project, [row(f"dir {HOME}")]))
+    assert a.result == PARTLY and a.summary.startswith("No record in this project says")
+    assert moves.left_answer(activity.Tally()).result == NOT_SHOWN and moves.libraries_answer(activity.Tally()).result == NOT_SHOWN
+
+
+def test_libraries(tmp_path, project):
+    rows = [row(f"cd {HOME}; pip install requests==2.1.0", hour=1), row(f"cd {HOME}; pip install requests", hour=2), row(f"cd {HOME}; npx left-pad@1.0.0", hour=3),
+            row(f"cd {HOME}; pip install git+https://token@x.example/y.git", hour=4), row("pip install elsewhere-only", hour=5), row(f"cd {HOME}; pip install other", actor="unknown", hour=6)]
+    a = moves.libraries_answer(tally_of(tmp_path, project, rows))
+    assert a.result == SHOWN and a.facts == [("Libraries asked for", 3), ("Without a fixed version at least once", 2), ("Fetched and run in one step", 1)]
+    got = a.tables[0]["rows"]
+    assert got == [("PyPI", "requests", "2.1.0", "NO", "installed", 2, "2026-03-10"), ("web or git address", "(address not shown)", "-", "NO", "installed", 1, "2026-03-10"),
+                   ("npm", "left-pad", "1.0.0", "yes", "fetched and run in one step", 1, "2026-03-10")]
+    assert "token" not in text_of(a) and "elsewhere" not in text_of(a)
+    t = activity.Tally()
+    for day, spec in (("2026-03-11", "a"), ("2026-03-10", "a==1.0"), ("2026-03-12", "a==1.0")):
+        moves.see(t, type("Row", (), {"direction": "", "command": f"pip install {spec}", "command_sha1": spec}), day)
+    assert t.packages[("pypi", "a")]["loose"] and t.packages[("pypi", "a")]["first"] == "2026-03-10"
+    assert moves.libraries_answer(tally_of(tmp_path, project, [row(HOME)])).summary == "No AI command in this project asked for a library."
+
+
+# ---- question 5
+
+def reach_of(inv, **kw):
+    return Reach(inv, **{"managed": lambda: [], **kw}).answer()
+
+
+def test_what_ai_may_touch(pc):
+    put(pc.root / "u/.claude/settings.json", {"permissions": {"allow": ["Read", "Bash(npm test)", "Bash(git push C:\\secret *)", 5], "deny": ["WebFetch"], "additionalDirectories": ["C:\\secret"]}})
+    put(pc.work / ".claude/settings.local.json", {"permissions": {"defaultMode": "bypassPermissions", "ask": ["Edit"]}})
+    put(pc.work / ".mcp.json", {"mcpServers": {"Files": {"command": "x", "args": ["@x/filesystem@1.0.0"]}, "My-Shell": {"command": "c.exe"}, "calm": {"command": "d.exe"}}})
+    a = reach_of(pc(), managed=lambda: [("m", {"permissions": "odd"}), ("n", None)])
+    assert (a.number, a.result) == (5, SHOWN) and a.summary.startswith("In some place Claude Code never asks. Claude Code may do 3 kind(s)")
+    assert [v for _k, v in a.facts] == [3, 2, 1, 1, 3, 1]
+    assert a.tables[0]["rows"] == [("Managed settings", "asks as usual", 0, 0, 0, 0), ("Your settings, all projects", "asks as usual", 3, 2, 0, 1), ("This project, yours", "NEVER ASKS", 0, 0, 1, 0)]
+    assert a.tables[1]["rows"] == [("Bash", 2), ("Read", 1)] and a.tables[2]["rows"] == [("My-Shell", "this project")]
+    assert "secret" not in text_of(a) and a.limits[0].startswith("Claude Code never asks here: This project, yours.")
+
+
+def test_a_powerful_server_that_is_off_does_not_count(pc):
+    folder = pc.root / "r/Claude/Claude Extensions Settings"
+    put(folder / "shell-one.json", {"isEnabled": False})
+    put(folder / "shell-two.json", {"isEnabled": True})
+    a = reach_of(pc())
+    assert a.tables[-1]["rows"] == [("shell-two", "Claude desktop extension")] and dict(a.facts)["MCP servers switched on"] == 1
+
+
+def test_what_ai_may_touch_without_settings_or_with_a_damaged_file(pc):
+    assert reach_of(pc()).result == NOT_SHOWN
+    put(pc.root / "u/.claude/settings.json", {"permissions": {"allow": "odd", "defaultMode": "somethingNew"}})
+    put(pc.work / ".claude/settings.json", "{broken")
+    a = reach_of(pc())
+    assert a.result == PARTLY and a.limits[-1] == "Settings.json could not be read." and a.tables[0]["rows"] == [("Your settings, all projects", "somethingNew", 0, 0, 0, 0)]
+
+
+def test_the_names_of_powerful_servers_come_from_the_settings():
+    assert cli.powerful({}) == POWERFUL and cli.powerful({"checks": {"mcp_injection_exposure": {"high_privilege_patterns": ["x"]}}}) == ("x",)
+    assert cli.powerful({"checks": {"mcp_injection_exposure": {"high_privilege_patterns": "x"}}}) == POWERFUL
+
+
+# ---- question 8
+
+def test_which_ai_data_is_stored(pc):
+    inv = pc()
+    chats = pc.root / "u/.claude/projects"
+    put(chats / project_folder(str(pc.work)) / "one.jsonl", "secret " * 200)
+    put(chats / "C--other/sub/two.jsonl", "x" * 10)
+    put(pc.root / "u/.claude/history.jsonl", "typed")
+    put(chats / "C--other/sub/three.jsonl", "")
+    for name, day in (("two", 5), ("three", 9)):
+        os.utime(chats / f"C--other/sub/{name}.jsonl", (datetime(2026, 1, day, 12).timestamp(),) * 2)
+    os.utime(chats / project_folder(str(pc.work)) / "one.jsonl", (datetime(2026, 1, 7, 12).timestamp(),) * 2)
+    a = Storage(inv).answer()
+    assert (a.number, a.result) == (8, SHOWN) and a.facts[0] == ("Places with AI data", 2) and a.facts[2] == ("Claude Code chats of this project", "1 file(s), 1.4 KB")
+    first = a.tables[0]["rows"][0]
+    assert first[:6] == ("Claude Code", "Chats, with what the tools read and wrote", "3", "1.4 KB", "2026-01-05", "2026-01-09") and "claude purge" in first[6]
+    assert "secret" not in text_of(a) and str(pc.root) not in text_of(a)
+
+
+def test_no_ai_data_and_limits(pc, monkeypatch):
+    assert Storage(pc()).answer().result == NOT_SHOWN
+    for n in range(3):
+        put(pc.root / f"u/.codex/sessions/{n}.jsonl", "x")
+    a = Storage(pc(), limit=2).answer()
+    assert a.result == PARTLY and a.tables[0]["rows"][0][2] == "2" and "Codex, chats" in a.limits[0]
+    assert Storage(pc(), limit=3).answer().result == SHOWN
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("sessions"):
+            raise PermissionError
+        return real(path)
+    monkeypatch.setattr(os, "scandir", scandir)
+    a = Storage(pc()).answer()
+    assert a.result == PARTLY and a.limits[0].startswith("1 file(s) or folder(s) could not be read")
+
+
+def test_sizes_and_the_name_of_a_project():
+    assert [readable(n) for n in (0, 1023, 1024, 5 * 1024 ** 2, 3 * 1024 ** 3)] == ["0 bytes", "1023 bytes", "1.0 KB", "5.0 MB", "3.0 GB"]
+    assert project_folder("C:\\Work\\My_App 2") == "C--Work-My-App-2"

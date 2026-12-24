@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ai_sanity.records import from_row
 
-from . import linking, origin
+from . import linking, moves, origin
 from .model import NOT_SHOWN, PARTLY, SHOWN, Answer, day_list
 
 QUESTION = "What did AI do in this project?"
@@ -39,6 +39,8 @@ class Tally:
     work: linking.Collector = field(default_factory=linking.Collector)           # the actions that need an approval
     actors: Counter = field(default_factory=Counter)
     tools: Counter = field(default_factory=Counter)
+    directions: Counter = field(default_factory=Counter)         # which way, in the AI tool's own words
+    packages: dict = field(default_factory=dict)         # (registry, name) -> what moves.see notes
     days: dict = field(default_factory=dict)             # day -> Counter of ai, started, program, unexplained
 
     @property
@@ -121,6 +123,7 @@ def _count(row, out, project, period, tracer):
     out.actors[row.actor] += 1
     out.tools[row.tool_type or row.source] += 1
     out.commands.add(row.command_sha1 or row.command)
+    moves.see(out, row, day.isoformat())
     if row.source != SELF_REPORTED:                      # a report repeats an action Windows logged
         out.work.see(row, day.isoformat())
 

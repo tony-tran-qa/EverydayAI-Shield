@@ -27,11 +27,12 @@ def conn(host_ip="52.1.2.3", proc="node.exe", port="443"):
             "remote_ip": host_ip, "remote_port": port, "remote_host": ""}
 
 
-def run_with(monkeypatch, conns, hostnames=None, config=CONFIG):
+def run_with(monkeypatch, conns, hostnames=None, config=CONFIG, asked=None):
     """hostnames maps remote_ip -> reverse-DNS name; unmapped IPs resolve to themselves."""
     hostnames = hostnames or {}
     monkeypatch.setattr(nb, "get_ai_connections", lambda procs: conns)
     monkeypatch.setattr(nb, "reverse_lookup", lambda ip: hostnames.get(ip, ip))
+    monkeypatch.setattr(nb, "asked_names", lambda: dict(asked or {}))
     return nb.run(config)
 
 
@@ -200,3 +201,72 @@ class TestRawIpAndExtraDomains:
         assert nb.is_known_safe("ip-1.stripe.com", ["stripe.com"])
         assert not nb.is_known_safe("stripe.com.evil.net", ["stripe.com"])
         assert not nb.is_known_safe("notstripe.com", ["stripe.com"])
+
+
+class TestAskedNames:
+    """The names this PC asked for (Windows' DNS memory)."""
+    IP = "3.4.5.6"
+
+    def ask(self, monkeypatch, rows):
+        import json
+        import types
+        monkeypatch.setattr(nb, "run_hidden", lambda *a, **k: types.SimpleNamespace(stdout=rows if isinstance(rows, str) else json.dumps(rows)))
+        return nb.asked_names()
+
+    def test_address_to_names_through_aliases(self, monkeypatch):
+        got = self.ask(monkeypatch, [{"n": "edge.cdn.net", "t": 1, "d": self.IP, "e": "Edge.cdn.net."}, {"n": "Hook.webhook.site", "t": 5, "d": "alias.cdn.net."},
+                                     {"n": "alias.cdn.net", "t": 5, "d": "edge.cdn.net"}, {"n": "v6.example", "t": 28, "d": "2001:DB8::1", "e": None}, "nonsense",
+                                     {"n": "loop.a", "t": 5, "d": "loop.a"}])
+        assert got[self.IP] == {"edge.cdn.net", "alias.cdn.net", "hook.webhook.site"} and got["2001:db8::1"] == {"v6.example"}
+
+    def test_the_name_that_was_asked_for_counts_too(self, monkeypatch):
+        assert self.ask(monkeypatch, [{"n": "edge", "t": 1, "d": self.IP, "e": "X.ngrok.io."}]) == {self.IP: {"edge", "x.ngrok.io"}}
+
+    def test_aliases_in_a_circle_end(self, monkeypatch):
+        assert self.ask(monkeypatch, [{"n": "a", "t": 1, "d": self.IP}, {"n": "b", "t": 5, "d": "a"}, {"n": "a", "t": 5, "d": "b"}]) == {self.IP: {"a", "b"}}
+
+    @pytest.mark.parametrize("rows", ["", "not json", "5", "{}"])
+    def test_no_answer_is_no_names(self, monkeypatch, rows):
+        assert self.ask(monkeypatch, rows) == {}
+
+    def test_one_record_is_not_a_list(self, monkeypatch):
+        assert self.ask(monkeypatch, {"n": "x.y", "t": 1, "d": self.IP, "e": "x.y"}) == {self.IP: {"x.y"}}
+
+    def test_a_failing_command_is_no_names(self, monkeypatch):
+        def fail(*_a, **_k):
+            raise nb.subprocess.TimeoutExpired("x", 1)
+        monkeypatch.setattr(nb, "run_hidden", fail)
+        assert nb.asked_names() == {}
+
+    @pytest.mark.parametrize("name, site", [("abc.ngrok.io", "ngrok.io"), ("NGROK.IO.", "ngrok.io"), ("notngrok.io", ""), ("ngrok.io.evil.net", ""), ("", ""), (None, ""),
+                                            ("discord.com", "")])
+    def test_a_listed_site_is_compared_at_a_dot(self, name, site):
+        assert nb.is_listed(name, nb.SUSPICIOUS_DOMAINS) == site
+
+    def test_a_listed_site_found_this_way_is_a_warning_with_its_name(self, monkeypatch):
+        r = run_with(monkeypatch, [conn(self.IP)], asked={self.IP: {"x.webhook.site", "other.example"}})
+        assert r.status == "WARN" and [d for d in r.details if d.startswith("[~]")] == ["[~] AI process node.exe (PID 10) talks to an address this PC looked up as webhook.site"]
+
+    def test_also_when_the_address_has_a_name_of_a_safe_host(self, monkeypatch):
+        r = run_with(monkeypatch, [conn(self.IP)], {self.IP: "ec2-3-4-5-6.compute-1.amazonaws.com"}, asked={self.IP: {"x.webhook.site"}})
+        assert r.status == "WARN" and "webhook.site" in r.details[-1]
+
+    def test_a_listed_reverse_name_is_still_a_fail_and_is_said_once(self, monkeypatch):
+        r = run_with(monkeypatch, [conn(self.IP)], {self.IP: "x.ngrok.io"}, asked={self.IP: {"x.ngrok.io"}})
+        assert r.status == "FAIL" and not any("looked up" in d for d in r.details)
+
+    def test_an_unknown_address_shows_the_name_and_stays_a_warning(self, monkeypatch):
+        monkeypatch.setattr(nb, "resolve_safe_ips", set)
+        r = run_with(monkeypatch, [conn(self.IP)], asked={self.IP: {"d", "c", "b", "a"}})
+        assert r.status == "WARN" and r.details[-1].endswith("(this PC looked it up as a, b, c)")
+
+    def test_a_safe_name_does_not_make_an_unknown_address_safe(self, monkeypatch):
+        monkeypatch.setattr(nb, "resolve_safe_ips", set)
+        assert run_with(monkeypatch, [conn(self.IP)], asked={self.IP: {"github.com"}}).status == "WARN"
+
+    def test_it_can_be_switched_off(self, monkeypatch):
+        monkeypatch.setattr(nb, "get_ai_connections", lambda procs: [conn(self.IP)])
+        monkeypatch.setattr(nb, "reverse_lookup", lambda ip: "api.anthropic.com")
+        monkeypatch.setattr(nb, "asked_names", lambda: pytest.fail("asked"))
+        off = {"checks": {"network_beaconing": {"use_dns_cache": False}}, "known_ai_processes": ["node"]}
+        assert nb.run(off).status == "PASS"
