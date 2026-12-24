@@ -41,6 +41,7 @@ import dashboard_view
 import about
 import build_info
 from evidence_tab import EvidenceTab
+import gui_gc
 from gui_log import QueueLogHandler
 from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
@@ -319,6 +320,7 @@ class EverydayAIShieldApp:
         self._first_scan = True                  # cards that arrive during the first scan have no Acknowledge button yet
 
         self.root = tk.Tk()
+        gui_gc.automatic_off()                      # old window parts are cleaned up on this thread only: see run()
         self.root.title("EverydayAI-Shield — AI Security Monitor Tool")
         self.root.geometry("{}x{}".format(*WINDOW["monitor"][0]))
         self.root.minsize(*WINDOW["monitor"][1])
@@ -1403,6 +1405,7 @@ class EverydayAIShieldApp:
 
     def run(self):
         self._poll_log()
+        gui_gc.sweep(self.root)
         self.root.mainloop()
 
 

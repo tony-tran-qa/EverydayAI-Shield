@@ -618,6 +618,7 @@ EverydayAI-Shield/
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
 ├── review.py                # Check and accept: which findings can be accepted, and writing the acceptance (no window code)
 ├── review_window.py         # The window for it: one finding per page, its text, a reason
+├── gui_gc.py                # Memory clean-up on the window's own thread only
 ├── gui_log.py               # Queue between the log and the Live Log tab (a log line never touches the window from another thread)
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
 ├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
