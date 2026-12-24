@@ -752,6 +752,7 @@ EverydayAI-Shield/
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)
+├── full_speed.py                      # Asks Windows not to slow Shield down while its window is not visible
 ├── ai_proof.py                        # Which findings of the sanity check Shield can prove to be harmless by itself
 ├── accepted_risks.py                  # Reads your list of accepted risks
 ├── card_help.py, card_help.toml       # What each card means and what to do, shown under Show details

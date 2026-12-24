@@ -103,19 +103,19 @@ class TestGetClipboard:
         class R:
             stdout, returncode = "  copied text \n", 0
 
-        monkeypatch.setattr(ce.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert ce.get_clipboard_text() == "copied text"
 
     def test_an_error_code_is_not_an_empty_clipboard(self, monkeypatch):
         class R:
             stdout, returncode = "", 1
 
-        monkeypatch.setattr(ce.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert ce.get_clipboard_text() is None
 
     def test_returns_none_on_failure(self, monkeypatch):
         def boom(*a, **k):
             raise OSError("no powershell")
 
-        monkeypatch.setattr(ce.subprocess, "run", boom)
+        monkeypatch.setattr("process_utils.run_program", boom)
         assert ce.get_clipboard_text() is None

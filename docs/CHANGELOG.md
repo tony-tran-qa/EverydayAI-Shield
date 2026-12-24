@@ -14,6 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **What this card means** (`card_help.py`, `card_help.toml`): **Show details** on every card ends with what each colour means for this check, what you do about it, and what its own button does.
 - **Clearer answer after "Ask the servers":** it says that every tool is as you accepted it, or how many are new, changed or gone, and what to press. The green card names the number of servers that were not checked.
 - **Extensions with optional settings or lists of folders can be asked** for their tools, for example Filesystem and Windows-MCP. A server that can never be asked is named once as such.
+- **Fixed: scans took up to seven times longer, and the window reacted late, when it had been minimised or covered.** Windows 11 slows such programs down. Shield now asks for full speed, for itself and for the programs it starts (`full_speed.py`).
 - **AI sanity check asks less** (`ai_proof.py`): a finding that Shield can prove to be harmless is cleared, and the details say why. Only evidence counts, for example that the file was not changed or the program never started. Severity high is never cleared.
 - **AI sanity check: every finding can be answered.** What is not a command (an extension switched on or off, several lines together, rows that could not be read) can be explained with a reason. That event is then left out, the next one is reported.
 - **Browser extensions:** one that is switched off is a note, not a warning, and each finding names its browser and profile.

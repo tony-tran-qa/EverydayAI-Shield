@@ -61,7 +61,7 @@ def empty_home(tmp_path, monkeypatch):
 @pytest.mark.parametrize("fault", FAULTS)
 @pytest.mark.parametrize("check_id", HERE)
 def test_no_check_says_pass_when_its_programs_fail(check_id, fault, empty_home, monkeypatch):
-    monkeypatch.setattr(process_utils.subprocess, "run", FAULTS[fault])
+    monkeypatch.setattr("process_utils.run_program", FAULTS[fault])
     result = registry(load(check_id), check_id).run_one(check_id)
     if (check_id, fault) not in NOTHING_NEEDED:
         assert result.status not in QUIET, result.message
@@ -111,7 +111,7 @@ def test_the_engine_collects_for_each_check_and_starts_empty_each_time(monkeypat
 
 def collected(monkeypatch, fault, args, **more):
     missed = process_utils.start_looking()
-    monkeypatch.setattr(process_utils.subprocess, "run", fault)
+    monkeypatch.setattr("process_utils.run_program", fault)
     try:
         process_utils.run_hidden(args, **more)
     except Exception:
@@ -149,7 +149,7 @@ def test_threads_do_not_mix_and_outside_a_check_nothing_is_kept():
 def test_a_file_that_cannot_be_read_is_not_a_pass(empty_home, monkeypatch):
     broken = empty_home / "servers.json"
     broken.write_text("{broken", encoding="utf-8")
-    monkeypatch.setattr(process_utils.subprocess, "run", FAULTS["nothing"])
+    monkeypatch.setattr("process_utils.run_program", FAULTS["nothing"])
     config = {"checks": {}, "mcp_paths": [str(broken)], "mcp_project_roots": []}
     for check_id in ("mcp_package_integrity", "mcp_injection_exposure", "mcp_baseline_drift"):
         module = load(check_id)
@@ -160,5 +160,5 @@ def test_a_file_that_cannot_be_read_is_not_a_pass(empty_home, monkeypatch):
 @pytest.mark.parametrize("empty", ["netstat", "tasklist"])
 def test_connections_need_both_lists(empty, monkeypatch):
     lists = {"netstat": "TCP 10.0.0.5:5 1.2.3.4:443 ESTABLISHED 12", "tasklist": '"other.exe","12","Console","1","5 K"', empty: ""}
-    monkeypatch.setattr(process_utils.subprocess, "run", lambda args, **k: subprocess.CompletedProcess(args, 0, lists[args[0]], ""))
+    monkeypatch.setattr("process_utils.run_program", lambda args, **k: subprocess.CompletedProcess(args, 0, lists[args[0]], ""))
     assert load("network_beaconing").run({"checks": {}}).status == "ERROR"

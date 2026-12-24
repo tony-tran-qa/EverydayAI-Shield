@@ -14,6 +14,8 @@ import subprocess
 import threading
 import time
 
+import full_speed
+
 CREATE_NO_WINDOW = 0x08000000
 SLOW_COMMAND_SECONDS = 3.0
 LONG_WORK_SECONDS = 600
@@ -53,12 +55,40 @@ def could_not_look(what: str) -> None:
         missed.append(what)
 
 
+def _start(*args, **kwargs):
+    child = subprocess.Popen(*args, **kwargs)
+    full_speed.ask(getattr(child, "_handle", None) or 0)
+    return child
+
+
+def run_program(*args, input=None, capture_output=False, timeout=None, check=False, **kwargs):          # noqa: A002  the names of subprocess.run
+    """subprocess.run, for a program that is asked to run at full speed: subprocess.run itself does not give access to the program it started."""
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+    if capture_output:
+        kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
+    with _start(*args, **kwargs) as child:
+        try:
+            out, err = child.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            child.kill()
+            exc.stdout, exc.stderr = child.communicate()
+            raise
+        except BaseException:
+            child.kill()
+            raise
+        code = child.poll()
+    if check and code:
+        raise subprocess.CalledProcessError(code, child.args, output=out, stderr=err)
+    return subprocess.CompletedProcess(child.args, code, out, err)
+
+
 def run_hidden(*args, **kwargs):
     """subprocess.run without a console window. Slow or failed launches are logged with their duration."""
     started = time.monotonic()
     failure = ""
     try:
-        return subprocess.run(*args, **_with_no_window(kwargs))
+        return run_program(*args, **_with_no_window(kwargs))
     except Exception as exc:
         failure = type(exc).__name__
         if isinstance(exc, subprocess.TimeoutExpired):
@@ -105,4 +135,4 @@ def own_processes() -> set:
 
 def popen_hidden(*args, **kwargs):
     """subprocess.Popen without a console window."""
-    return subprocess.Popen(*args, **_with_no_window(kwargs))
+    return _start(*args, **_with_no_window(kwargs))

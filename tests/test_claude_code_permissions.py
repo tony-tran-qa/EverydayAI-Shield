@@ -190,14 +190,14 @@ class TestLatestLookup:
             return R()
 
         monkeypatch.setattr(cc.shutil, "which", lambda n: "C:\\npm\\npm.cmd")
-        monkeypatch.setattr(cc.subprocess, "run", fake_run)
+        monkeypatch.setattr("process_utils.run_program", fake_run)
         assert cc.latest_version() == (2, 1, 332)
         assert cc.latest_version() == (2, 1, 332)
         assert len(calls) == 1 and calls[0][0] == "C:\\npm\\npm.cmd"
 
     def test_failure_returns_none_and_is_not_cached(self, monkeypatch):
         monkeypatch.setattr(cc.shutil, "which", lambda n: None)
-        monkeypatch.setattr(cc.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
         assert cc.latest_version() is None
         assert cc._latest_cache["value"] is None
 
@@ -295,7 +295,7 @@ def env(monkeypatch, tmp_path):
 class TestRun:
     def test_not_installed_passes(self, monkeypatch):
         monkeypatch.setattr(cc.shutil, "which", lambda name: None)
-        monkeypatch.setattr(cc.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: (_ for _ in ()).throw(OSError()))
         assert cc.run(CONFIG).status == "PASS"
 
     def test_clean_config_passes(self, env):

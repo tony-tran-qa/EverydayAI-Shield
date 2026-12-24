@@ -169,7 +169,7 @@ class TestRun:
         class R:
             stdout = json.dumps({"dependencies": {"cloude-code": {"version": "1.0.0"}, "typescript": {}}})
 
-        monkeypatch.setattr(mp.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         r = mp.run(machine["cfg"])
         assert r.status == "FAIL" and any("cloude-code" in d for d in r.details)
 
@@ -266,7 +266,7 @@ class TestCompromisedVersions:
         class R:
             stdout = json.dumps({"dependencies": {"axios": {"version": "1.14.1"}, "typescript": {}}})
 
-        monkeypatch.setattr(mp.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         r = mp.run(machine["cfg"])
         assert r.status == "FAIL" and any("axios@1.14.1" in d for d in r.details)
 

@@ -118,7 +118,7 @@ class TestConnectionParsing:
             def __init__(self, out):
                 self.stdout, self.returncode = out, 0
 
-        monkeypatch.setattr(nb.subprocess, "run",
+        monkeypatch.setattr("process_utils.run_program",
                             lambda cmd, **k: R(NETSTAT if cmd[0] == "netstat" else TASKLIST))
 
     def test_keeps_only_ai_process_external_connections(self):
@@ -143,7 +143,7 @@ class TestConnectionParsing:
         def boom(*a, **k):
             raise OSError("denied")
 
-        monkeypatch.setattr(nb.subprocess, "run", boom)
+        monkeypatch.setattr("process_utils.run_program", boom)
         assert "error" in nb.get_ai_connections(["node"])[0]
 
 

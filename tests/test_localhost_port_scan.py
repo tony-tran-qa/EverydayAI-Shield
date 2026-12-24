@@ -133,7 +133,7 @@ class TestNetstatParsing:
 
         r = R()
         r.stdout, r.returncode = stdout, 0
-        monkeypatch.setattr(lp.subprocess, "run", lambda *a, **k: r)
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: r)
         return lp.get_listening_ports()
 
     def test_parses_localhost_and_wildcard_listeners(self, monkeypatch):
@@ -157,7 +157,7 @@ class TestNetstatParsing:
         def boom(*a, **k):
             raise OSError("no netstat")
 
-        monkeypatch.setattr(lp.subprocess, "run", boom)
+        monkeypatch.setattr("process_utils.run_program", boom)
         assert "error" in lp.get_listening_ports()[0]
 
 
@@ -166,14 +166,14 @@ class TestProcessName:
         class R:
             stdout = '"node.exe","4488","Console","1","50,000 K"\n'
 
-        monkeypatch.setattr(lp.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert lp.get_process_name("4488") == "node.exe"
 
     def test_unknown_on_failure(self, monkeypatch):
         def boom(*a, **k):
             raise OSError()
 
-        monkeypatch.setattr(lp.subprocess, "run", boom)
+        monkeypatch.setattr("process_utils.run_program", boom)
         assert lp.get_process_name("1") == "unknown"
 
 
@@ -267,11 +267,11 @@ class TestVendorAndProcessRules:
         assert r.status == "PASS"
 
     def test_get_process_path_failure_returns_none(self, monkeypatch):
-        monkeypatch.setattr(lp.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: (_ for _ in ()).throw(OSError()))
         assert lp.get_process_path("1") is None
 
     def test_get_signer_parses_status_and_subject(self, monkeypatch):
         class R:
             stdout = "Valid|CN=JetBrains s.r.o.\n"
-        monkeypatch.setattr(lp.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert lp.get_signer("C:\\x.exe") == ("Valid", "CN=JetBrains s.r.o.")

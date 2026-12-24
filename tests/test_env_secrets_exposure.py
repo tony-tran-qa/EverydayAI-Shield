@@ -133,7 +133,7 @@ def machine(monkeypatch, tmp_path):
     class R:
         stdout = ""
 
-    monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: R())
+    monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
     return {"home": home, "tmp": tmp_path}
 
 
@@ -176,7 +176,7 @@ class TestRun:
         class R:
             stdout = "    MY_SECRET    REG_SZ    topsecretvalue\n"
 
-        monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert es.run(CONFIG).status == "FAIL"
 
 
@@ -192,7 +192,7 @@ class TestUnresolvedTemplatePlaceholders:
             returncode = 1
             stdout = ""
             stderr = ""
-        monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: R())
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
 
     def test_unresolved_placeholder_is_not_flagged(self, monkeypatch):
         monkeypatch.setattr(es, "_environ", lambda: {"API_KEY": "${user_config.api_key}"})

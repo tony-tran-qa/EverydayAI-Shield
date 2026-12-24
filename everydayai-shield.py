@@ -44,6 +44,7 @@ import about
 import build_info
 import card_help
 from evidence_tab import EvidenceTab
+import full_speed
 import gui_gc
 import last_state
 from gui_log import QueueLogHandler
@@ -366,6 +367,7 @@ class EverydayAIShieldApp:
         self.logger = setup_logger(LOG_DIR, self.config.get("log_retention_days", 30), debug_minutes is not None)
         self.logger.info(f"Start: {version.display()}, source {build_info.describe(build_info.source_version())}, process {os.getpid()}, administrator: {elevated()}"
                          + (f", --debug: a line about what Shield uses every {debug_minutes:g} minutes" if debug_minutes is not None else ""))
+        self.logger.info("Full speed also when the window is not visible: " + ("yes" if full_speed.ask() else "no, Windows decides"))
         self._use_watch = app_log.UseWatch(LOG_DIR, self.logger, debug_minutes)
         self.registry = CheckRegistry(CHECKS_DIR, self.config, self.logger)
         self.engine = ScanEngine(self.registry, self.config, self.logger)

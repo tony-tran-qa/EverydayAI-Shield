@@ -101,13 +101,13 @@ class TestCommandLines:
             seen["cmd"] = cmd
             return Out("powershell.exe -File a.ps1\n\npwsh -c x\n")
 
-        monkeypatch.setattr(sp.subprocess, "run", fake)
+        monkeypatch.setattr("process_utils.run_program", fake)
         assert sp.get_powershell_command_lines() == ["powershell.exe -File a.ps1", "pwsh -c x"]
         assert "wmic" not in " ".join(seen["cmd"]).lower()
         assert "Get-CimInstance" in " ".join(seen["cmd"])
 
     def test_nonzero_exit_raises(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out("", 1, "access denied"))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out("", 1, "access denied"))
         with pytest.raises(RuntimeError):
             sp.get_powershell_command_lines()
 
@@ -152,7 +152,7 @@ Task To Run:                          {cmd}
 
 class TestScheduledTasks:
     def _run(self, monkeypatch, name, cmd):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(SCHTASKS.format(name=name, cmd=cmd)))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(SCHTASKS.format(name=name, cmd=cmd)))
         return sp.check_scheduled_tasks()
 
     @pytest.mark.parametrize("cmd", [
@@ -180,18 +180,18 @@ class TestScheduledTasks:
     HIDDEN = 'powershell.exe -NonInteractive -WindowStyle Hidden -File "C:\\TNY\\Scripts\\restore.ps1"'
 
     def test_allowlisted_task_not_flagged(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(SCHTASKS.format(name="\\ClaudeMCPRestore", cmd=self.HIDDEN)))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(SCHTASKS.format(name="\\ClaudeMCPRestore", cmd=self.HIDDEN)))
         issues, details = sp.check_scheduled_tasks(self.ALLOW)
         assert issues == [] and any("Allowed scheduled task" in d for d in details)
 
     def test_allowlist_needs_matching_command_path(self, monkeypatch):
         evil = 'powershell.exe -WindowStyle Hidden -File "C:\\Users\\Public\\x.ps1"'
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(SCHTASKS.format(name="\\ClaudeMCPRestore", cmd=evil)))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(SCHTASKS.format(name="\\ClaudeMCPRestore", cmd=evil)))
         issues, _ = sp.check_scheduled_tasks(self.ALLOW)
         assert len(issues) == 1
 
     def test_allowlist_needs_matching_name(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(SCHTASKS.format(name="\\Other", cmd=self.HIDDEN)))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(SCHTASKS.format(name="\\Other", cmd=self.HIDDEN)))
         assert len(sp.check_scheduled_tasks(self.ALLOW)[0]) == 1
 
     @pytest.mark.parametrize("entry", [{"name_prefix": "\\ClaudeMCP"}, {"command_contains": "C:\\TNY\\"}, {}, "str", None])
@@ -199,7 +199,7 @@ class TestScheduledTasks:
         assert not sp.is_allowed_task("\\ClaudeMCPRestore", self.HIDDEN, [entry])
 
     def test_run_passes_config_allowlist_through(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda cmd, **k: Out(
+        monkeypatch.setattr("process_utils.run_program", lambda cmd, **k: Out(
             SCHTASKS.format(name="\\ClaudeMCPRestore", cmd=self.HIDDEN) if cmd[0] == "schtasks" else ""))
         monkeypatch.setattr(sp, "get_powershell_command_lines", lambda: [])
         cfg = {"checks": {"suspicious_processes": {"severity": "HIGH", "allowed_tasks": self.ALLOW}}}
@@ -210,14 +210,14 @@ class TestScheduledTasks:
         def boom(*a, **k):
             raise OSError("denied")
 
-        monkeypatch.setattr(sp.subprocess, "run", boom)
+        monkeypatch.setattr("process_utils.run_program", boom)
         issues, details = sp.check_scheduled_tasks()
         assert issues == [] and "Scheduled task check error" in details[0]
 
 
 class TestRunKeys:
     def _run(self, monkeypatch, line):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(f"HKEY\\Run\n    {line}\n"))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(f"HKEY\\Run\n    {line}\n"))
         return sp.check_registry_run_keys()
 
     @pytest.mark.parametrize("line", [
@@ -240,7 +240,7 @@ class TestRunKeys:
         assert issues == [] and any("Run key entry" in d for d in details)
 
     def test_non_value_lines_ignored(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out("HKEY_CURRENT_USER\\Run\n\n"))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out("HKEY_CURRENT_USER\\Run\n\n"))
         assert sp.check_registry_run_keys() == ([], [])
 
 
@@ -270,7 +270,7 @@ class TestStaleAllowlistEntries:
     CMD = 'powershell.exe -WindowStyle Hidden -File "C:\\Scripts\\export.ps1"'
 
     def _tasks(self, monkeypatch, name, cmd):
-        monkeypatch.setattr(sp.subprocess, "run", lambda c, **k: Out(
+        monkeypatch.setattr("process_utils.run_program", lambda c, **k: Out(
             SCHTASKS.format(name=name, cmd=cmd) if c[0] == "schtasks" else ""))
         monkeypatch.setattr(sp, "get_powershell_command_lines", lambda: [])
 
@@ -299,7 +299,7 @@ class TestStaleAllowlistEntries:
         assert [d for d in details if d.startswith(sp.STALE_PREFIX)]
 
     def test_empty_task_list_is_not_treated_as_stale(self, monkeypatch):
-        monkeypatch.setattr(sp.subprocess, "run", lambda *a, **k: Out(""))
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: Out(""))
         _, details = sp.check_scheduled_tasks(self.ALLOW)
         assert not any(d.startswith(sp.STALE_PREFIX) for d in details)
 
