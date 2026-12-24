@@ -129,24 +129,25 @@ def test_opening_shows_the_reason_when_there_is_nothing_yet_and_only_one_window(
 
     def nothing(config):
         raise review.ReviewError("Press Scan Now first.")
-    app = types.SimpleNamespace(root=root, config={}, logger=logging.getLogger("t"), engine=types.SimpleNamespace(run_now=lambda: runs.append(1)))
+    app = object.__new__(shield.EverydayAIShieldApp)                                 # the real class: a stand-in hid that a method had the window's name
+    app.root, app.config, app.logger, app.engine = root, {}, logging.getLogger("t"), types.SimpleNamespace(run_now=lambda: runs.append(1))
     shield.EverydayAIShieldApp._open_review(app, "c", types.SimpleNamespace(review_items=nothing))
-    assert said == ["Press Scan Now first."] and getattr(app, "_review", None) is None
+    assert said == ["Press Scan Now first."] and getattr(app, "_review_window", None) is None
     shield.EverydayAIShieldApp._open_review(app, "c", types.SimpleNamespace(review_items=lambda c: []))
-    assert "nothing to accept" in said[-1] and getattr(app, "_review", None) is None
+    assert "nothing to accept" in said[-1] and getattr(app, "_review_window", None) is None
     module = types.SimpleNamespace(review_items=lambda c: [item(1)], review_accept=lambda c, i, r: True)
     shield.EverydayAIShieldApp._open_review(app, "c", module)
-    first = app._review
+    first = app._review_window
     first.win.attributes("-alpha", 0.0)
     shield.EverydayAIShieldApp._open_review(app, "c", module)
-    assert app._review is first
+    assert app._review_window is first
     first.close()
     assert runs == []                                                               # nothing accepted, no scan
     shield.EverydayAIShieldApp._open_review(app, "c", module)
-    app._review.win.attributes("-alpha", 0.0)
-    app._review.reason.set("mine")
-    app._review.accept()
-    app._review.close()
+    app._review_window.win.attributes("-alpha", 0.0)
+    app._review_window.reason.set("mine")
+    app._review_window.accept()
+    app._review_window.close()
     assert runs == [1]
 
 

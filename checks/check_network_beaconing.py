@@ -13,7 +13,7 @@ sent). A listed site found only that way is a WARN: one address can serve many s
 
 import json
 import subprocess
-from process_utils import run_hidden
+from process_utils import own_processes, run_hidden
 import re
 import ipaddress
 import socket
@@ -218,6 +218,7 @@ def run(config: dict) -> CheckResult:
         )
 
     details.append(f"Active AI process connections: {len(ai_conns)}")
+    own = own_processes()
     asked = asked_names() if config.get("checks", {}).get(check_id, {}).get("use_dns_cache", True) else {}
 
     for conn in ai_conns:
@@ -246,6 +247,9 @@ def run(config: dict) -> CheckResult:
 
         # Check if it's a known-safe domain
         is_safe = is_known_safe(hostname, extra_safe)
+        if not is_safe and conn["pid"] in own:
+            details.append("    [ok] Shield itself, for a look you started")
+            is_safe = True
         if not is_safe and hostname == remote:
             if safe_ips is None:
                 safe_ips = resolve_safe_ips()

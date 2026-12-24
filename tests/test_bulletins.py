@@ -332,6 +332,34 @@ def test_a_part_of_a_browser_is_the_browser():
     assert found["cisa:Google Chrome"].ranges[0]["below"] == "144.0.5"
 
 
+def test_old_entries_that_cannot_be_decided_are_one_line():
+    rows = [("CVE-2010-0001", "Maker", "Tool", "2026-01-03"), ("CVE-2013-0002", "Maker", "Multiple Products", "2026-01-02"), ("CVE-2020-0003", "Maker", "Tool", "2026-01-02"), ("CVE-2021-0004", "Maker", "Tool", "2026-01-01")]
+    got, found = look(here(programs=[("Tool", "2.0", "Maker")]), Web(**{feeds.CISA: cisa_data(*rows), feeds.cve_url("CVE-2010-0001"): record(version="see the notes")}))
+    assert not found and len(got["unsure"]) == 2 and "CVE-2021-0004" in got["unsure"][0]                  # five years back is not old yet
+    assert got["unsure"][1] == "Tool: 3 old entries give no version to compare: CVE-2020-0003, CVE-2013-0002, CVE-2010-0001"
+
+
+def test_one_weakness_under_two_numbers_counts_once():
+    e = lambda *ids: {"ids": list(ids)}                                                                       # noqa: E731
+    assert research.together([e("GHSA-1", "CVE-2026-0001"), e("PYSEC-7", "CVE-2026-0001"), e("GHSA-2")]) == ["CVE-2026-0001", "GHSA-2"]
+    assert research.together([e("GHSA-1"), e("PYSEC-1"), e("X", "GHSA-1", "PYSEC-1")]) == ["GHSA-1"]           # the third one joins the first two
+    assert research.together([e("CVE-2025-9"), e("CVE-2026-10"), e("CVE-2026-9")]) == ["CVE-2026-10", "CVE-2026-9", "CVE-2025-9"] and research.together([]) == []
+    web = Web(**{feeds.OSV.format("PyPI"): lambda t: zipped(t, advisory("GHSA-1", "lib", [{"introduced": "0"}, {"fixed": "2"}], aliases=["CVE-2026-0001"]),
+                                                                                             advisory("PYSEC-1", "lib", [{"introduced": "0"}, {"fixed": "2"}], aliases=["CVE-2026-0001"]))})
+    _got, found = look(here(python={"lib": "1.0"}), web)
+    assert found["osv:PyPI:lib"].title == "lib 1.0 has 1 known weakness(es): CVE-2026-0001"
+
+
+def test_only_json_is_asked_for(tmp_path):
+    seen = []
+
+    def opener(_url, headers, _timeout):
+        seen.append(headers["Accept"])
+        return Answer(b"{}", {})
+    feeds.fetch(feeds.MICROSOFT, tmp_path / "x", 100, opener=opener)
+    assert seen == ["application/json"]                                                                        # Microsoft sends XML when anything else is welcome too
+
+
 def test_only_the_newest_records_are_asked_for():
     rows = [(f"CVE-2026-{n:04}", "Maker", "Tool", f"2026-01-{n:02}") for n in range(1, 20)]
     web = Web(**{feeds.CISA: cisa_data(*rows)})

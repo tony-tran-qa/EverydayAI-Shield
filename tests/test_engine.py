@@ -5,6 +5,7 @@ and CheckRegistry discovery — all without triggering real system checks.
 """
 
 import json
+import logging
 import sys
 import pytest
 from pathlib import Path
@@ -234,3 +235,12 @@ class TestCheckRegistry:
         assert len(results) == 1
         assert results[0].status == "ERROR"
         assert "boom" in results[0].message
+
+
+def test_the_same_change_in_the_history_is_one_line(caplog, minimal_config):
+    registry = type("R", (), {"run_all": lambda self, **k: [], "config": minimal_config})()
+    scan = ScanEngine(registry, minimal_config, logging.getLogger("history-lines"))
+    scan.history = type("H", (), {"record": lambda self, results: ["a: WARN recorded"] * 3 + ["b: WARN cleared"]})()
+    with caplog.at_level(logging.INFO, "history-lines"):
+        scan._scan()
+    assert [r.message for r in caplog.records if "history" in r.message] == ["Findings history: a: WARN recorded, 3 times", "Findings history: b: WARN cleared"]

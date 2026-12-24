@@ -45,7 +45,7 @@ def fetch(url: str, target, limit: int, timeout: float = 60, opener=_open) -> Pa
     if parts.scheme != "https" or parts.hostname not in HOSTS:
         raise FeedError("this address is not on the list of allowed sources")
     mark, part = target.with_name(target.name + ".etag"), target.with_name(target.name + ".part")
-    headers = {"User-Agent": "EverydayAI-Shield", "Accept": "application/json, */*"}
+    headers = {"User-Agent": "EverydayAI-Shield", "Accept": "application/json"}        # with "or anything else" Microsoft sends XML
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.is_file() and mark.is_file():

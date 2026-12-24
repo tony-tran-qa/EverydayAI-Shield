@@ -70,6 +70,15 @@ class TestRunFindings:
         r = run_with(monkeypatch, [conn("2.2.2.2")], {"2.2.2.2": "drop.evil-exfil.example"}, cfg)
         assert r.status == "FAIL"
 
+    def test_what_shield_started_itself_is_known_and_a_listed_site_still_fails(self, monkeypatch):
+        monkeypatch.setattr(nb, "own_processes", lambda: {"10"})
+        r = run_with(monkeypatch, [conn("3.3.3.3", "pythonw.exe")])
+        assert r.status == "PASS" and "    [ok] Shield itself, for a look you started" in r.details
+        assert run_with(monkeypatch, [conn("3.3.3.3")], {"3.3.3.3": "cdn.some-vendor.net"}).status == "PASS"
+        assert run_with(monkeypatch, [conn("2.2.2.2")], {"2.2.2.2": "pastebin.com"}).status == "FAIL"
+        monkeypatch.setattr(nb, "own_processes", lambda: {"11"})
+        assert run_with(monkeypatch, [conn("3.3.3.3", "pythonw.exe")]).status == "WARN"
+
     def test_unrecognized_hostname_warns(self, monkeypatch):
         r = run_with(monkeypatch, [conn("3.3.3.3")], {"3.3.3.3": "cdn.some-vendor.net"})
         assert r.status == "WARN"

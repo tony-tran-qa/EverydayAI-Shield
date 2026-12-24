@@ -15,6 +15,7 @@ from . import feeds, rules, versions
 PRODUCTS = Path(__file__).with_name("products.toml")
 LAST = "last_look.json"
 MONTHS = 2                                     # Windows updates hold all earlier ones, so the newest months are enough
+OLD_YEARS = 5
 RECORDS_PER_PROGRAM = 10                       # the newest entries: who has their fixes has the older ones too
 LIMITS = {"cisa": 20 * feeds.MB, "month": 120 * feeds.MB, "list": 5 * feeds.MB, "record": 5 * feeds.MB, "PyPI": 300 * feeds.MB, "npm": 900 * feeds.MB}
 CVE_PAGE = "https://www.cve.org/CVERecord?id="
@@ -22,6 +23,20 @@ CVE_PAGE = "https://www.cve.org/CVERecord?id="
 
 def _names(ids, most=3) -> str:
     return ", ".join(ids[:most]) + (f" and {len(ids) - most} more" if len(ids) > most else "")
+
+
+def together(entries) -> list:
+    """[one number for each weakness]: entries that share a number are the same one. Its CVE number when it has one."""
+    groups: list = []
+    for e in entries:
+        mine, rest = set(e["ids"]), []
+        for g in groups:
+            if g & mine:
+                mine |= g
+            else:
+                rest.append(g)
+        groups = [*rest, mine]
+    return sorted((min(g, key=lambda i: (not i.startswith("CVE-"), i)) for g in groups), key=lambda i: [int(x) if x.isdigit() else 0 for x in i.split("-")], reverse=True)
 
 
 class Look:
@@ -33,6 +48,7 @@ class Look:
         self.products = tomllib.loads(Path(products).read_text(encoding="utf-8"))
         self.drafts: list = []
         self.unsure: list = []                 # "this may concern you", with a link
+        self.old: dict = {}                    # {program: [numbers]}: the same for old entries, told in one line
         self.missed: list = []                 # what was not looked at
         self.seen: list = []                   # what was compared, for the owner
         self.attacked: set = set()             # numbers of weaknesses used in attacks
@@ -50,6 +66,13 @@ class Look:
         except (feeds.FeedError, OSError, ValueError, KeyError, ImportError) as exc:
             text = str(exc) if isinstance(exc, feeds.FeedError) else type(exc).__name__
             self.missed.append(f"{title}: {text}")
+
+    def doubt(self, name, cve, text):
+        """An entry that cannot be decided. One from years ago is only counted, with its number."""
+        if int(cve.split("-")[1]) < self.now.year - OLD_YEARS:
+            self.old.setdefault(name, []).append(cve)
+        else:
+            self.unsure.append(f"{text}: {CVE_PAGE}{cve}")
 
     def add(self, **fields):
         fields["ids"] = tuple(dict.fromkeys(fields.get("ids", ())))[:200]
@@ -115,20 +138,21 @@ class Look:
 
     def programs(self):
         found, vague = self._candidates()
-        self.unsure += [f"{name}: {title}. The entry names no product: {CVE_PAGE}{cve}" for name, cve, title in sorted(vague)]
+        for name, cve, title in sorted(vague):
+            self.doubt(name, cve, f"{name}: {title}. The entry names no product")
         for program, entries in found.items():
             ranges, hits = [], []
             for k in entries[:RECORDS_PER_PROGRAM]:
                 try:
                     record = feeds.cve_record(self.get(feeds.cve_url(k["cve"]), f"{k['cve']}.json", "record"))
                 except feeds.FeedError as exc:
-                    self.unsure.append(f"{program.name} {program.version}: {k['title']}. The record is {exc}: {CVE_PAGE}{k['cve']}")
+                    self.doubt(program.name, k["cve"], f"{program.name} {program.version}: {k['title']}. The record is {exc}")
                     continue
                 mine = [a for a in record if set(rules.words(a["product"])) & set(rules.words(program.name))] or record
                 usable = [r for a in mine for r in a["ranges"] if any(r.values()) and all(versions.key(v) for v in r.values() if v)]
                 exact = [v for a in mine for v in a["versions"]]
                 if not usable and not exact:
-                    self.unsure.append(f"{program.name} {program.version}: {k['title']}. The record gives no version to compare: {CVE_PAGE}{k['cve']}")
+                    self.doubt(program.name, k["cve"], f"{program.name} {program.version}: {k['title']}. The record gives no version to compare")
                 elif versions.affected(program.version, usable, exact):
                     ranges += [r for r in usable if versions.affected(program.version, [r])] or [{"from": program.version, "below": "", "upto": program.version}]
                     hits.append(k)
@@ -139,6 +163,7 @@ class Look:
                          ranges=tuple({"from": r["from"], "below": r["below"], "upto": r["upto"]} for r in {json.dumps(r, sort_keys=True): r for r in ranges}.values()),
                          title=f"{program.name} {program.version} has {len(ids)} weakness(es) used in attacks: {_names(ids)}",
                          close=f"Update {program.name}" + (f" to {goal} or newer." if goal else " to the newest version, or remove it."), links=tuple(CVE_PAGE + c for c in ids[:3]))
+        self.unsure += [f"{name}: {len(set(cves))} old entries give no version to compare: {_names(sorted(set(cves), reverse=True))}" for name, cves in sorted(self.old.items())]
         return f"{len(self.here.programs)} installed programs compared with the CISA list, {len(found)} have a name on it"
 
     def packages(self, ecosystem, kind, have, clean):
@@ -154,13 +179,13 @@ class Look:
             if not mine:
                 continue
             evil, ids = [e for e in mine if e["malicious"]], [i for e in mine for i in e["ids"]]
-            used = sorted(set(ids) & self.attacked)
+            used, numbers = sorted(set(ids) & self.attacked), together(mine)
             hit = [r for e in mine for r in e["ranges"] if any(versions.affected(v, [r]) for v in have[name])]
             exact = sorted({v for v in have[name] for e in mine if not versions.affected(v, e["ranges"]) and versions.affected(v, (), e["versions"])})
             goal, here = versions.highest(r["below"] for r in hit), ", ".join(have[name])
             self.add(id=f"osv:{ecosystem}:{name}", kind=kind, name=name, source="OSV", urgent=bool(evil or used), ids=ids, versions=tuple(exact), ranges=tuple(hit),
                      title=(f"{name} {here} is reported as malicious: {_names([e['id'] for e in evil])}" if evil else
-                            f"{name} {here} has {len(mine)} known weakness(es): {_names([e['id'] for e in mine])}"),
+                            f"{name} {here} has {len(numbers)} known weakness(es): {_names(numbers)}"),
                      close=(f"Remove {name} now, and change the passwords and keys this PC holds." if evil else
                             f"Update {name}" + (f" to {goal} or newer." if goal else ": no fixed version is named yet. Remove it if you do not need it.")),
                      links=tuple(f"https://osv.dev/vulnerability/{e['id']}" for e in (evil or mine)[:3]))

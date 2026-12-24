@@ -9,6 +9,7 @@ import os
 import importlib.util
 import time
 import threading
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from dataclasses import dataclass, field, replace
@@ -266,8 +267,8 @@ class ScanEngine:
             self.last_scan_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             if self.history:
                 try:
-                    for change in self.history.record(results):
-                        self.logger.info(f"Findings history: {change}")
+                    for change, times in Counter(self.history.record(results)).items():
+                        self.logger.info(f"Findings history: {change}" + (f", {times} times" if times > 1 else ""))
                 except OSError as e:
                     self.logger.error(f"Findings history not saved: {e}")
 

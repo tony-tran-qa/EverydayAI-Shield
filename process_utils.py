@@ -16,6 +16,7 @@ import time
 
 CREATE_NO_WINDOW = 0x08000000
 SLOW_COMMAND_SECONDS = 3.0
+LONG_WORK_SECONDS = 600
 _log = logging.getLogger("EverydayAI-Shield")
 _IS_WINDOWS = os.name == "nt"
 _looking = threading.local()          # what the check on this thread could not look at
@@ -67,8 +68,39 @@ def run_hidden(*args, **kwargs):
         raise
     finally:
         elapsed = time.monotonic() - started
-        if failure or elapsed >= SLOW_COMMAND_SECONDS:
+        if failure or elapsed >= SLOW_COMMAND_SECONDS and not (kwargs.get("timeout") or 0) >= LONG_WORK_SECONDS:      # work that may take minutes is not "slow"
             _log.warning("Command %s: %s after %.1f s", _program_name(args, kwargs), failure or "slow", elapsed)
+
+
+def own_processes() -> set:
+    """The numbers of this program and of what it started itself, as text. What those started is not in it."""
+    out = {str(os.getpid())}
+    if os.name != "nt":
+        return out
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD), ("name", wintypes.WCHAR * 260)]
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    seen = k.CreateToolhelp32Snapshot(2, 0)
+    if seen in (None, wintypes.HANDLE(-1).value):
+        return out
+    try:
+        entry = Entry()
+        entry.size = ctypes.sizeof(entry)
+        more = k.Process32FirstW(seen, ctypes.byref(entry))
+        while more:
+            if entry.parent == os.getpid():
+                out.add(str(entry.pid))
+            more = k.Process32NextW(seen, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(seen)
+    return out
 
 
 def popen_hidden(*args, **kwargs):

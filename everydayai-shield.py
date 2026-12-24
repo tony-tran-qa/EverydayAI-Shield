@@ -1137,7 +1137,7 @@ class EverydayAIShieldApp:
 
     def _open_review(self, check_id, module):
         """The check and accept window. One at a time; closing it scans again when something was accepted."""
-        old = getattr(self, "_review", None)
+        old = getattr(self, "_review_window", None)
         if old is not None and old.win.winfo_exists():
             old.win.lift()
             return
@@ -1155,7 +1155,7 @@ class EverydayAIShieldApp:
             if accepted:
                 self.engine.run_now()
         refuse = getattr(module, "review_refuse", None)
-        self._review = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed,
+        self._review_window = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed,
                                     refuse and (lambda item, reason: refuse(self.config, item, reason)), getattr(module, "WORDS", None))
 
     # ---- something a check does only when the owner presses its button (module.ACTION; ACTION_QUESTION or action_choices; action)
