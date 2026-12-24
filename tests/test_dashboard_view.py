@@ -326,3 +326,29 @@ def test_the_tracked_config_json_has_no_personal_dashboard_setting():
     if not root.is_file():
         pytest.skip("config.json is not part of this working copy")
     assert "dashboard_view" not in json.loads(root.read_text(encoding="utf-8"))
+
+
+# ---- the details of one card
+
+@pytest.mark.parametrize("count, shown, hidden", [(0, 0, 0), (15, 15, 0), (16, 16, 0), (17, 15, 2), (40, 15, 25)])
+def test_no_line_is_left_out_silently(count, shown, hidden):
+    lines = [f"l{n}" for n in range(count)]
+    first, rest = dv.split_details(lines)
+    assert (len(first), len(rest)) == (shown, hidden) and first + rest == lines
+
+
+def test_details_may_be_missing():
+    assert dv.split_details(None) == ([], [])
+
+
+def test_the_copied_text_holds_everything():
+    result = SimpleNamespace(check_id="ai_sanity", status="FAIL", severity="HIGH", timestamp="2026-12-23T21:20:32.123456", message="23 findings",
+                             details=[f"l{n}" for n in range(40)], remediation="Open the Handler")
+    text = dv.card_text(result, "Shield v1").split("\n")
+    assert text[:5] == ["Ai Sanity (ai_sanity)", "Status: FAIL   Severity: HIGH   Checked: 2026-12-23 21:20:32   Shield v1", "23 findings", "", "Details:"]
+    assert text[5:45] == [f"  l{n}" for n in range(40)] and text[45:] == ["", "Remediation:", "  Open the Handler"]
+
+
+def test_the_copied_text_of_a_card_without_details():
+    result = SimpleNamespace(check_id="x", status="PASS", severity="LOW", timestamp="", message="ok", details=[], remediation="")
+    assert dv.card_text(result) == "X (x)\nStatus: PASS   Severity: LOW   Checked: \nok"

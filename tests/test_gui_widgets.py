@@ -69,9 +69,9 @@ def test_tab_layout_and_hit_test():
     assert [gw.tab_at(spans, x) for x in (0, 16, 115, 116, 119, 120, 179, 180)] == [None, 0, 0, None, None, 1, 1, None]
 
 
-def test_only_show_details_is_still_a_plain_tk_button():
+def test_only_the_links_of_a_card_are_plain_tk_buttons():
     code = (ROOT / "everydayai-shield.py").read_text(encoding="utf-8")
-    assert code.count("tk.Button(") == 1 and "Show details" in code.split("tk.Button(")[1][:60]
+    assert code.count("tk.Button(") == 1 and "def link_button(" in code.split("tk.Button(")[0][-200:]
 
 
 # ---- widgets (need a display) -----------------------------------------------------------------

@@ -62,7 +62,7 @@ def test_show_details_is_in_the_header_after_the_name(shield, root):
         # pack_slaves() lists widgets in the order they were packed, not left to right, so the two sides are told apart
         return [w.cget("text").strip() for w in hdr.pack_slaves()
                 if w.pack_info()["side"] == side and w.winfo_class() in ("Label", "Button", "Canvas")]
-    assert texts("left") == ["PASS", "Claude Desktop Update", "\u25bc Show details"]   # link right after the name
+    assert texts("left") == ["PASS", "Claude Desktop Update", "\u25bc Show details", "Copy details"]   # link right after the name
     assert texts("right") == ["[MEDIUM]"]                                               # severity at the far right
 
 
@@ -84,7 +84,33 @@ def test_card_without_details_has_no_link(shield, root):
     app = fake_app(shield, root)
     shield.EverydayAIShieldApp._render_card(app, CheckResult("net", "PASS", "LOW", "ok"))
     buttons = [w for w in header_of(app.check_cards["net"]).pack_slaves() if w.winfo_class() == "Button"]
-    assert buttons == []
+    assert [b.cget("text") for b in buttons] == ["Copy details"]
+
+
+@pytest.mark.parametrize("width", [800, 1020])
+def test_the_links_of_a_long_card_fit_and_every_line_can_be_shown(shield, root, width):
+    app = fake_app(shield, root)
+    app.dash_frame.pack(fill="both", expand=True)          # the cards sit in its scrolling list, so a card gets its full height
+    result = CheckResult("a_check_with_a_rather_long_name", "WARN-RISK", "CRITICAL", "msg", [f"line {n} " + "word " * 60 for n in range(26)], remediation="fix it")
+    shield.EverydayAIShieldApp._render_card(app, result)
+    root.geometry(f"{width}x600+0+0")
+    card = app.check_cards["a_check_with_a_rather_long_name"]
+    hdr = header_of(card)
+    links = [w for w in hdr.pack_slaves() if w.winfo_class() == "Button"]
+    links[0].invoke()
+    root.update()
+    right = next(w for w in hdr.pack_slaves() if w.pack_info()["side"] == "right")
+    assert hdr.winfo_width() > width - 100 and all(b.winfo_width() >= b.winfo_reqwidth() for b in links) and links[-1].winfo_rootx() + links[-1].winfo_width() <= right.winfo_rootx()
+
+    def walk(w):
+        for c in w.winfo_children():
+            yield c
+            yield from walk(c)
+    lines = lambda: [w for w in walk(card) if w.winfo_class() == "Label" and w.cget("text").startswith("  line")]
+    assert len(lines()) == 15
+    next(w for w in walk(card) if w.winfo_class() == "Button" and w.cget("text") == "Show all (11 more)").invoke()
+    root.update()
+    assert len(lines()) == 26 and all(w.winfo_height() >= w.winfo_reqheight() for w in lines())
 
 
 def test_ack_all_button_follows_the_waiting_count(shield, root):

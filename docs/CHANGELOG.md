@@ -11,6 +11,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Copy details** on every Dashboard card: puts the whole card on the clipboard as text.
+- **Long cards** no longer stop after 15 detail lines without a word: **Show all (n more)** shows the rest.
 - **Recovery sheet** (`recovery.py`, `recovery.toml`): one page to print with what to do, in the right order, when the sign-in of an AI tool may be stolen, with official links per account. A button in the AI Evidence tab.
 - **Project safety** (`checks/check_project_safety.py`): warns when many files vanish from a project folder within an hour, when a folder or its git history is gone, and when work was not committed or pushed for days. Read-only.
 - **AI Evidence tab** (`evidence_tab.py`, `evidence_view.py`): shows every numbered approval an AI tool wrote down in your name, with your words, what it covers and when it ends. Confirm or Dispute each one, and make the AI Evidence Report with one button. AI Evidence Report 0.7.0: a confirmed approval is the strongest evidence, a disputed one does not count.

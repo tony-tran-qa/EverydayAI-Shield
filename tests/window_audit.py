@@ -408,7 +408,30 @@ def _():
     btn.invoke(); assert btn.cget("text") == "▲ Hide details" and detail.winfo_manager() == "pack"
     assert any("Remediation" in t for t in labels(detail)) and any("Administrator" in t for t in labels(detail))
     btn.invoke(); assert btn.cget("text") == "▼ Show details" and detail.winfo_manager() == ""
-    assert not [w for w in walk(app.check_cards["ollama_exposure"]) if w.winfo_class() == "Button"]     # no details -> no link
+    assert [w.cget("text") for w in walk(app.check_cards["ollama_exposure"]) if w.winfo_class() == "Button"] == ["Copy details"]     # no details -> no Show link
+
+@check("Copy details: on every card; puts the full text on the clipboard, says so, and turns back")
+def _():
+    for card in app.check_cards.values(): assert [w.cget("text") for w in walk(card) if w.winfo_class() == "Button"][-1] == "Copy details"
+    btn = [w for w in walk(app.check_cards["claude_code_permissions"]) if w.winfo_class() == "Button"][-1]
+    held, later = [], []
+    btn.clipboard_clear = held.clear; btn.clipboard_append = held.append; btn.after = lambda ms, f: later.append((ms, f))
+    btn.invoke(); btn.invoke()
+    assert len(held) == 1 and "running as Administrator" in held[0] and "Run without admin" in held[0] and "Status: FAIL" in held[0]
+    assert btn.cget("text") == "Copied" and later[0][0] == 2000
+    later[0][1](); assert btn.cget("text") == "Copy details"
+    def busy(): raise tk.TclError("busy")
+    btn.clipboard_clear = busy; btn.invoke(); assert btn.cget("text") == "Not copied"
+    later[-1][1]()
+
+@check("Long cards: the lines that are not shown are counted, and one click shows them")
+def _():
+    app._render_card(R("long_check", "WARN", details=[f"line {n}" for n in range(26)]))
+    card = app.check_cards.pop("long_check"); more = [w for w in walk(card) if w.winfo_class() == "Button" and w.cget("text").startswith("Show all")]
+    assert [m.cget("text") for m in more] == ["Show all (11 more)"] and "  line 14" in labels(card) and "  line 15" not in labels(card)
+    more[0].invoke()
+    assert [t for t in labels(card) if t.startswith("  line")] == [f"  line {n}" for n in range(26)] and more[0]._destroyed
+    app._render_cards(app.engine.last_results)
 
 @check("Scan Now: click runs a scan and redraws; keyboard Space/Return also works; disabled does nothing")
 def _():

@@ -172,6 +172,33 @@ def wrap_to_width(label) -> None:
     label.bind("<Configure>", lambda e, lbl=label: lbl.configure(wraplength=max(200, e.width - 8)))
 
 
+def link_button(parent, text, bg):
+    """A flat button that looks like a link, for the small actions of a card."""
+    return tk.Button(parent, text=text, font=FONT_LABEL, fg=COLORS["text_link"], bg=bg, activeforeground=COLORS["text_link"], activebackground=bg,
+                     relief="flat", bd=0, cursor="hand2")
+
+
+def detail_line(parent, text) -> None:
+    label = tk.Label(parent, text=f"  {text}", font=FONT_MONO, fg=COLORS["text_muted"], bg=COLORS["bg_detail"], anchor="w", justify="left", wraplength=820)
+    label.pack(fill="x")
+    wrap_to_width(label)
+
+
+COPY_TEXT = "Copy details"
+
+
+def copy_card(button, result) -> None:
+    """Put the card's full text on the clipboard; the button says for two seconds whether it worked."""
+    try:
+        button.clipboard_clear()
+        button.clipboard_append(dashboard_view.card_text(result, version.display()))
+        said = "Copied"
+    except tk.TclError:
+        said = "Not copied"
+    button.configure(text=said)
+    button.after(2000, lambda: button.configure(text=COPY_TEXT) if button.winfo_exists() else None)
+
+
 class GroupButton(RoundButton):
     """The status badge of a group header that can be clicked: a raised button with the face and text of the flat badge.
     A badge face is dark, so the lower edge is drawn in a darker shade of the badge's own border colour to make the raised look show."""
@@ -980,9 +1007,7 @@ class EverydayAIShieldApp:
         if result.details or result.remediation:
             detail_frame = tk.Frame(body, bg=COLORS["bg_detail"])
             shown = [False]
-            btn = tk.Button(hdr, text="▼ Show details", font=FONT_LABEL, fg=COLORS["text_link"], bg=BG_ROW,
-                            activeforeground=COLORS["text_link"], activebackground=BG_ROW,
-                            relief="flat", bd=0, cursor="hand2")
+            btn = link_button(hdr, "▼ Show details", BG_ROW)
 
             def toggle(df=detail_frame, b=btn, state=shown):
                 state[0] = not state[0]
@@ -998,12 +1023,20 @@ class EverydayAIShieldApp:
 
             # Details list
             if result.details:
-                for d in result.details[:15]:
-                    detail_lbl = tk.Label(detail_frame, text=f"  {d}", font=FONT_MONO,
-                                          fg=COLORS["text_muted"], bg=COLORS["bg_detail"], anchor="w",
-                                          justify="left", wraplength=820)
-                    detail_lbl.pack(fill="x")
-                    wrap_to_width(detail_lbl)
+                lines = tk.Frame(detail_frame, bg=COLORS["bg_detail"])
+                lines.pack(fill="x")
+                first, rest = dashboard_view.split_details(result.details)
+                for d in first:
+                    detail_line(lines, d)
+                if rest:
+                    more = link_button(lines, f"Show all ({len(rest)} more)", COLORS["bg_detail"])
+
+                    def show_all(button=more, parent=lines, hidden=rest):
+                        button.destroy()
+                        for d in hidden:
+                            detail_line(parent, d)
+                    more.configure(command=show_all)
+                    more.pack(anchor="w", padx=(12, 0), pady=(2, 0))
 
             # Remediation
             if result.remediation:
@@ -1014,6 +1047,11 @@ class EverydayAIShieldApp:
                                    anchor="w", justify="left", wraplength=820)
                 fix_lbl.pack(fill="x")
                 wrap_to_width(fix_lbl)
+
+        # Copies everything the check said, also the lines that are not on the card
+        copy = link_button(hdr, COPY_TEXT, BG_ROW)
+        copy.configure(command=lambda b=copy, r=result: copy_card(b, r))
+        copy.pack(side="left", padx=(8, 0))
 
         tk.Frame(self.cards_frame, bg=COLORS["divider"], height=1).pack(fill="x")   # thin line between rows
         self.check_cards[result.check_id] = card

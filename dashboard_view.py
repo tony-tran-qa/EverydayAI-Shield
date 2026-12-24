@@ -36,6 +36,9 @@ class Group:
         return len(self.items)
 
 
+DETAIL_LINES = 15          # detail lines a card shows at once; the rest is one click away
+
+
 def _status_rank(status: str) -> tuple:
     try:
         return (STATUS_ORDER.index(status), "")
@@ -186,6 +189,24 @@ def empty_text(selected: str) -> str:
     if selected == FILTER_ALL:
         return "No scan results yet."
     return f"No checks with status {selected}."
+
+
+def split_details(details, limit: int = DETAIL_LINES) -> tuple:
+    """(lines shown at once, lines behind the "Show all" link). One line more than the limit is shown too: a link would take as much room."""
+    lines = list(details or [])
+    return (lines, []) if len(lines) <= limit + 1 else (lines[:limit], lines[limit:])
+
+
+def card_text(result, version_text: str = "") -> str:
+    """One card as plain text for the clipboard: everything the check said, also the lines the card does not show at once."""
+    parts = [f"{str(result.check_id).replace('_', ' ').title()} ({result.check_id})",
+             f"Status: {result.status}   Severity: {result.severity}   Checked: {str(result.timestamp)[:19].replace('T', ' ')}" + (f"   {version_text}" if version_text else ""),
+             str(result.message)]
+    if result.details:
+        parts += ["", "Details:", *(f"  {d}" for d in result.details)]
+    if result.remediation:
+        parts += ["", "Remediation:", f"  {result.remediation}"]
+    return "\n".join(parts)
 
 
 def summary(groups, selected: str = FILTER_ALL) -> str:
