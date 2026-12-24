@@ -60,7 +60,7 @@ HOW_TO_ACCEPT = ("Press Check and accept on this card: it shows each finding wit
 HOW_TO_RESTORE = ("The rule files in ai_sanity\\signatures no longer match MANIFEST.sha256. Apps carry an unchanged copy of the package: restore "
                   "the folder from git or from the template, or if the change was a reviewed signature update, copy the whole updated package.")
 
-_cache = {"key": None, "at": 0.0, "result": None, "prover": None, "proofs": {}}
+_cache = {"key": None, "at": 0.0, "result": None, "prover": None, "proofs": {}, "open": False}
 
 
 def _cfg(config: dict) -> dict:
@@ -197,6 +197,11 @@ def _proofs(config: dict, folder: Path, max_files: int, result) -> dict:
     return {k: v for k, v in found.items() if v}
 
 
+def review_label() -> str:
+    """Nothing to decide when every finding is explained and only a source could not be read."""
+    return "Check and accept..." if _cache["open"] else ""
+
+
 def review_items(config: dict) -> list:
     """What the check and accept window shows: one item per command of the last scan."""
     from ai_sanity import runner
@@ -235,6 +240,7 @@ def run(config: dict) -> CheckResult:
         except review.ReviewError as exc:
             known, trouble = {}, str(exc)
         _cache["proofs"] = _proofs(config, folder, int(cfg["max_files"]), result)
+        _cache["open"] = any(review.event_key(f) not in known and review.event_key(f) not in _cache["proofs"] for f in result.findings) or bool(result.quarantined and _skipped_key(result) not in known)
         return build_result(result, severity, known, trouble, _cache["proofs"])
     except Exception as exc:                                 # a failing run is shown, never hidden, and never takes a scan down
         return CheckResult(CHECK_ID, "ERROR", severity, f"AI sanity check could not run: {type(exc).__name__}: {exc}")

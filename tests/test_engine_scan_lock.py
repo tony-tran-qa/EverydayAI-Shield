@@ -35,6 +35,26 @@ def test_overlapping_scan_is_skipped():
     first.join(5)
 
 
+def test_a_change_during_a_scan_brings_another_scan():
+    reg = BlockingRegistry()
+    engine, told = make_engine(reg), []
+    engine.logger = type("L", (), {"info": lambda self, m: told.append(m), "debug": lambda *a: None, "error": lambda *a: None})()
+    first = threading.Thread(target=engine._scan)
+    first.start()
+    assert reg.entered.wait(5)
+    engine.run_now(changed=True)                              # for example: an update was made and a button pressed
+    for _ in range(100):
+        if told:
+            break
+        threading.Event().wait(0.05)
+    assert told[0].endswith("another one follows") and reg.calls == 1
+    reg.release.set()
+    first.join(5)
+    assert reg.calls == 2                                     # one more, not one for every press, and then it stops
+    engine._scan()
+    assert reg.calls == 3
+
+
 def test_next_scan_runs_after_the_first_finishes():
     reg = BlockingRegistry()
     reg.release.set()

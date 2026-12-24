@@ -16,3 +16,9 @@ program = "Google Chrome"
 vendor = "Google"
 product = "Chrome"
 program = "Google Chrome"
+
+# A program that carries parts of others in itself. The lists name the part (Brotli) and not the program (Node.js). The record of the weakness then says
+# which versions of the program have it; when it does not, Shield says so and names the link.
+[[inside]]
+program = "Node.js"
+parts = ["Brotli", "OpenSSL", "c-ares", "SQLite", "undici", "nghttp2", "llhttp"]

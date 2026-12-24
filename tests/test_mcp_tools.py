@@ -328,6 +328,7 @@ def test_what_the_card_says(pc):
     saved(seen={"read_file": text(description="New words.")})
     r = ck.run({})
     assert r.status == "WARN" and r.details[0] == "[~] S: a: read_file is changed (description)" and r.remediation
+    assert ck.review_label() == "Check and accept..."
     saved(seen={"read_file": text(description=EVIL), "x": text()})
     r = ck.run({})
     assert r.status == "FAIL" and r.details[0].startswith("[!] S: a: read_file") and r.details[1].startswith("[~]") and ".ssh" not in "".join(r.details)
@@ -346,6 +347,7 @@ def test_what_the_card_says(pc):
     pc.servers += dead
     r = ck.run({})
     assert r.status == "PASS" and r.message.endswith("as you accepted them. NOT CHECKED: 2 more, see the details")
+    assert ck.review_label() == ""
     assert r.details[-5:] == ["S: b: it is switched off", "S: c: not checked: its settings are not readable", 'S: d: not checked yet. Press "Ask the servers"',
                               f"S: e: Shield can never check this one: {servers.ONLINE}", f"S: f: Shield can never check this one: {servers.NEEDS} (x)"]
     pc.servers = [pc.servers[0], *dead]

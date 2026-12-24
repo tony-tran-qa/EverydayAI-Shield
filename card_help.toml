@@ -170,8 +170,8 @@ red = "No antivirus is protecting this PC. Switch one on now, before you open an
 
 [security_bulletins]
 shows = "Does a newly published weakness concern a program on this PC?"
-green = "None that you switched on concerns this PC."
-yellow = "A program needs an update, a new draft waits for you, or it is time to look again. For a draft press Check and accept: switch it on, or leave it out. After an update press Scan Now."
+green = "None of the ones that are watched concerns this PC. Nothing to do."
+yellow = "A program or package needs an update, or it is time to look again. Do what the line says, then press Scan Now: it clears by itself. If there is no fix yet, there is nothing to do. Leave one out only when it is wrong for this PC."
 red = "A program on this PC has a weakness that is used in attacks now. Update it first of all."
 button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness. On a green card the button is here, in the details."
 

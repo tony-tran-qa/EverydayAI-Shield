@@ -59,7 +59,7 @@ class FakeEngine:
     def add_progress(self, cb): self.progress = cb
     def start(self): pass
     def stop(self): self.stopped = True
-    def run_now(self):
+    def run_now(self, changed=False):
         self.runs += 1
         res = self.results
         self.history.record(res)

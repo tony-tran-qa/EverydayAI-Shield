@@ -1,13 +1,13 @@
 """
 Check: security_bulletins
 Does a newly published weakness concern this PC? The checks it runs are data that came from bulletins (Microsoft, CISA, OSV) or from you, and that you
-switched on. A scan compares them with what is installed here: it reads this PC only, uses no network and no AI, and reads only the parts a check needs.
+left switched on. A scan compares them with what is installed here: it reads this PC only, uses no network and no AI, and reads only the parts a check needs.
 
 New checks are made when you press "Check the bulletins now" on the card (or run `python -m bulletins`). That downloads the public lists, compares them
-with this PC, and writes drafts. A draft does nothing until you switch it on with "Check and accept".
+with this PC, and writes a check for each weakness that applies. It is on at once. If one is wrong for this PC, "Leave one out..." on the card ends it.
 
 FAIL - a check that is on applies here, and the weakness is used in attacks or the package is malicious.
-WARN - a check that is on applies here; drafts wait for you; the last look is older than remind_days; or a source could not be read then.
+WARN - a check that is on applies here; a draft (from an older version of Shield) waits for you; the last look is older than remind_days; or a source could not be read then.
 PASS - nothing that is on applies. SKIP - the bulletins have not been looked at yet. ERROR - the file with the checks cannot be read.
 
 Settings (config.json -> checks -> security_bulletins): enabled, severity (HIGH), remind_days (30; 0 = never remind).
@@ -33,6 +33,7 @@ ACTION_QUESTION = ("Shield downloads the public lists of Microsoft, CISA and OSV
                    "It takes a few minutes. You can go on working. Start?")
 TIME_LIMIT = 1800
 SHOWN = 20
+_open = {"hits": 0, "drafts": 0}                 # what the last scan found, for the button on the card
 WORDS = {"ask": "This is a draft of a new check. Switch it on, and every scan looks for it. Leave it out if it does not concern you.",
          "accept": "Switch on", "refuse": "Leave out", "reason": "Reason (needed to leave out):", "accept_needs_reason": False}
 PARTS = {"windows": "the Windows version", "program": "the installed programs", "python": "the Python packages", "npm": "the npm packages", "setting": "the Windows settings"}
@@ -76,8 +77,13 @@ def run(config: dict) -> CheckResult:
     hits, closed = _look(on, _inventory(config)) if on else ([], set())
     for kind in sorted(closed):
         could_not_look(f"{PARTS.get(kind, kind)}: not readable")
+    if drafts:                                                    # one whose program was updated or removed is not asked about any more
+        here_now, unread = _look(drafts, _inventory(config))
+        drafts = [r for r in drafts if r.source == rules.OWN or r.kind in unread or r.id in {h.id for h, _w in here_now}]
+    hits.sort(key=lambda h: not h[0].urgent)
+    _open.update(hits=len(hits), drafts=len(drafts))
     lines = [f"[{'!' if r.urgent else '~'}] {r.title} (found: {what}). {r.close}" for r, what in hits]
-    lines += [f"[~] New check waits for you: {r.title}" for r in drafts]
+    lines += [f"[{'!' if r.urgent else '~'}] New check waits for you: {r.title}" for r in sorted(drafts, key=lambda r: not r.urgent)]
     days = _days_ago(last["when"]) if last else None
     if cfg["remind_days"] and (days is None or days >= cfg["remind_days"]):
         lines.append(f"[~] The bulletins were last looked at {days} days ago" if last else "[~] The bulletins have not been looked at yet")
@@ -95,6 +101,10 @@ def run(config: dict) -> CheckResult:
 
 
 # ---- the buttons on the card
+
+def review_label() -> str:
+    return "Check and accept..." if _open["drafts"] else "Leave one out..." if _open["hits"] else ""
+
 
 def action(config: dict, run_command=run_hidden) -> tuple:
     """(did it work, lines for the owner). Runs in its own process, so the window and the scan stay light."""
@@ -119,7 +129,7 @@ def _item(rule, found="") -> review.Item:
     text += ["", "Weaknesses: " + ", ".join(rule.ids)] if rule.ids else []
     text += ["", *rule.links] if rule.links else []
     return review.Item(rule.id, rule.title, tuple(facts), "\n".join(text), "every scan looks for it from now on.",
-                       "" if rule.state == "draft" else "This check is on, and it applies to this PC. Do what it says, or leave it out if it is wrong. Then type a reason.",
+                       "" if rule.state == "draft" else "This weakness applies to this PC. Do what the text says; the card then clears by itself. Leave it out only if it is wrong for this PC, with a reason.",
                        "It is not looked for any more. It comes back only when a newer bulletin names something new.")
 
 
@@ -130,7 +140,7 @@ def review_items(config: dict) -> list:
     except rules.RuleError as exc:
         raise review.ReviewError(f"The checks cannot be read: {exc}") from None
     here = _inventory(config)
-    drafts = [r for r in every if r.state == "draft"]
+    drafts = [r for r in every if r.state == "draft" and (r.source == rules.OWN or not (found := _look([r], here)) or found[0] or found[1])]
     shown = [_item(r, dict((h.id, w) for h, w in _look([r], here)[0]).get(r.id, "")) for r in drafts]
     return shown + [_item(r, what) for r, what in _look([r for r in every if r.state == "on"], here)[0]]
 

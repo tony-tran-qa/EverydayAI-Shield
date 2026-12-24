@@ -213,6 +213,7 @@ class ScanEngine:
         self._progress = []   # fn(results so far, number of checks) called during the first scan
         self._progress_at = 0.0
         self._scan_lock = threading.Lock()  # one scan at a time
+        self._again = False
         self.history = None  # optional history.History; set by the app and the service
 
     def add_callback(self, fn):
@@ -243,8 +244,10 @@ class ScanEngine:
         self._running = False
         self.logger.info("Scan engine stopped")
 
-    def run_now(self):
-        """Trigger an immediate scan (non-blocking)."""
+    def run_now(self, changed: bool = False):
+        """Trigger an immediate scan (non-blocking). `changed`: the owner just changed something, so a scan that is running now does not count: another one follows."""
+        if changed:
+            self._again = True
         t = threading.Thread(target=self._scan, daemon=True)
         t.start()
 
@@ -257,8 +260,9 @@ class ScanEngine:
         # The timer loop, the startup run_now() and a manual 'Scan now' can all arrive at once.
         # Only one scan runs at a time; a request that arrives during a scan is skipped.
         if not self._scan_lock.acquire(blocking=False):
-            self.logger.info("Scan already in progress - skipped")
+            self.logger.info("Scan already in progress - " + ("another one follows" if self._again else "skipped"))
             return
+        self._again = False
         try:
             self.logger.debug("─── Scan started ───────────────────────────────")
             first = self._progress and not self.last_results
@@ -285,6 +289,8 @@ class ScanEngine:
                     self.logger.error(f"Scan callback error: {e}")
         finally:
             self._scan_lock.release()
+        if self._again:                      # something was changed while this scan ran: its cards may be out of date
+            self._scan()
 
     @property
     def overall_status(self) -> str:

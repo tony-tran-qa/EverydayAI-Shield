@@ -74,7 +74,7 @@ def test_a_setting_of_ones_own(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert cli.main(["add", "--setting", NAME, "--good", "4", "--good", "3", "--missing", "right", "--title", "Switch it off"]) == 0
     (r,) = rules.Store().load()
-    assert (r.kind, r.good, r.missing, r.state) == ("setting", ("4", "3"), "right", "draft") and r.close == r"Set HKLM\SYSTEM\Example, value Start to 4 or 3."
+    assert (r.kind, r.good, r.missing, r.state) == ("setting", ("4", "3"), "right", "on") and r.close == r"Set HKLM\SYSTEM\Example, value Start to 4 or 3."
     assert cli.main(["add", "--setting", NAME, "--title", "No value"]) == 1 and "with the values that are right" in capsys.readouterr().err
 
 

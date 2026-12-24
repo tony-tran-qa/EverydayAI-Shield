@@ -216,7 +216,7 @@ def test_the_whole_way_the_card_is_green_and_says_why_until_the_file_changes(tmp
     config = {"checks": {"ai_sanity": {"activity_dir": str(folder), "allowlist_file": str(tmp_path / "allow.txt")}}}
     r = ck.run(config)
     assert r.status == "PASS" and "cleared by Shield, because it has the proof (2):" in r.details
-    assert "      S09: it only read .mcp.json: the file was not changed since (x2)" in r.details and ck.review_items(config) == []
+    assert "      S09: it only read .mcp.json: the file was not changed since (x2)" in r.details and ck.review_items(config) == [] and ck.review_label() == ""
     reads, real = [], review.stored_rows
     ck.review.stored_rows = lambda *a: reads.append(1) or real(*a)
     try:

@@ -298,14 +298,15 @@ def test_the_whole_way_with_a_switched_extension_and_rows_that_do_not_fit(tmp_pa
     day(folder, *base, off(10), off(11), *long)
     first = sanity.run(config)
     assert first.status == "WARN" and "2 stored row(s) did not fit" in " ".join(first.details)
+    assert sanity.review_label() == "Check and accept..."
     items = {i.key.split("|")[0]: i for i in sanity.review_items(config)}
     assert set(items) == {"S01", "skipped"} and len(items["S01"].events) == 2 and not items["S01"].why_not and "field too long: location" in items["skipped"].text
     assert sanity.review_accept(config, items["S01"], "I switch it on and off") is True and not (tmp_path / "allow.txt").exists()
     second = sanity.run(config)
-    assert second.status == "WARN" and "explained by you: S01 x2" in second.details and [i.key.split("|")[0] for i in sanity.review_items(config)] == ["skipped"]
+    assert sanity.review_label() and second.status == "WARN" and "explained by you: S01 x2" in second.details and [i.key.split("|")[0] for i in sanity.review_items(config)] == ["skipped"]
     assert sanity.review_accept(config, items["skipped"], "my own long lines") is True
     third = sanity.run(config)
-    assert third.status == "PASS" and "explained by you: S01 x2, rows that could not be checked x2" in third.details and sanity.review_items(config) == []
+    assert sanity.review_label() == "" and third.status == "PASS" and "explained by you: S01 x2, rows that could not be checked x2" in third.details and sanity.review_items(config) == []
     day(folder, *base, off(10), off(11), *long, off(30))
     again = sanity.run(config)
     assert again.status == "WARN" and "1 finding" in again.message and len(sanity.review_items(config)[0].events) == 1                # the next time is reported

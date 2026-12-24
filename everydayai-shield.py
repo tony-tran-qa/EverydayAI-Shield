@@ -242,9 +242,13 @@ def review_button(app, body, result) -> None:
     always = always if isinstance(always, str) else ""
     if result.status not in ("FAIL", "WARN", *(["PASS"] if always else [])) or getattr(app, "_first_scan", False) or not callable(getattr(module, "review_items", None)):
         return
+    label = getattr(module, "review_label", None)                    # a check can say that there is nothing to decide now ("") or name the button itself
+    label = always or (label() if callable(label) else "Check and accept...")
+    if not label:
+        return
     row = tk.Frame(body, bg=BG_ROW)
     row.pack(fill="x", pady=(4, 0))
-    RoundButton(row, always or "Check and accept...", lambda: app._open_review(result.check_id, module), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
+    RoundButton(row, label, lambda: app._open_review(result.check_id, module), bg=COLORS["reviewed_bg"], fg=COLORS["reviewed_fg"],
                 font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25)).pack(side="left")
 
 
@@ -945,7 +949,7 @@ class EverydayAIShieldApp:
         if problem:
             messagebox.showwarning("AI service block", problem, parent=self.root)
         else:
-            self.engine.run_now()
+            self.engine.run_now(changed=True)
 
     def _build_status_bar(self):
         bar = tk.Frame(self.root, bg=BG_SURFACE, height=24)
@@ -1184,7 +1188,7 @@ class EverydayAIShieldApp:
 
         def closed(accepted):
             if accepted:
-                self.engine.run_now()
+                self.engine.run_now(changed=True)
         refuse = getattr(module, "review_refuse", None)
         self._review_window = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed,
                                     refuse and (lambda item, reason: refuse(self.config, item, reason)), getattr(module, "WORDS", None))
@@ -1229,7 +1233,7 @@ class EverydayAIShieldApp:
         (self.logger.info if box["ok"] else self.logger.warning)(f"{name}: " + (box["lines"][-1] if box["lines"] else "done"))
         (messagebox.showinfo if box["ok"] else messagebox.showwarning)(name, "\n".join(box["lines"][-12:]), parent=self.root)
         self._render_cards(self._results())
-        self.engine.run_now()
+        self.engine.run_now(changed=True)
 
     def _acknowledge(self, check_id, module):
         try:
@@ -1244,7 +1248,7 @@ class EverydayAIShieldApp:
                 self.engine.history.review(check_id)
             except OSError as e:
                 self.logger.error(f"Findings history not saved: {e}")
-        self.engine.run_now()          # re-check at once so the card turns green
+        self.engine.run_now(changed=True)          # re-check at once so the card turns green
 
     def _update_ack_all(self, results):
         """Show how many checks the button would clear; disabled when nothing is waiting."""
@@ -1273,7 +1277,7 @@ class EverydayAIShieldApp:
                                    "Not saved for: " + ", ".join(ack_all.title(c) for c in failed) +
                                    "\nSee the Live Log tab.", parent=self.root)
         if any(todo[c]["ack"] for c in done):
-            self.engine.run_now()      # re-check at once so those cards turn green
+            self.engine.run_now(changed=True)      # re-check at once so those cards turn green
         else:
             self._render_cards(self._results())
             self._update_tray(self.engine.overall_status)

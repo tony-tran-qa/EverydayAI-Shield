@@ -33,6 +33,7 @@ TIME_LIMIT = 1200
 SHOWN = 40
 WORDS = {"ask": "Read what the tool tells your AI. If you did not expect the change, do not accept it, and switch the server off until you know why.", "accept": "Accept",
          "reason": "Note (optional):"}
+_open = {"changes": 0}                                                     # what the last scan found that can be accepted
 KINDS = {"new": "a new tool", "changed": "changed", "removed": "gone"}
 
 
@@ -50,12 +51,14 @@ def run(config: dict) -> CheckResult:
         return CheckResult(CHECK_ID, "SKIP", severity, "No MCP server was asked for its tools yet", [f'Press "{ACTION}" on this card'])
     here = {s.key: s for s in servers.find(config)}
     lines, notes, bad = [], [], 0
+    _open["changes"] = 0
     for key, k in sorted(known.items()):
         if key not in here:
             notes.append(f"{key}: not set up any more")
             continue
         for c in pins.changes(key, k):
             bad += bool(c.warnings)
+            _open["changes"] += 1
             lines.append(f"[{'!' if c.warnings else '~'}] {_title(c)}" + (f" ({', '.join(pins.differences(c.old, c.new))})" if c.kind == "changed" else "")
                          + (f". It {'; '.join(c.warnings[:4])}" if c.warnings else ""))
         if k.problem:
@@ -120,6 +123,10 @@ def _changes(known, config) -> list:
 
 
 _shown: dict = {}                                                          # what the window showed: exactly that is accepted, not something newer
+
+
+def review_label() -> str:
+    return "Check and accept..." if _open["changes"] else ""
 
 
 def review_items(config: dict) -> list:

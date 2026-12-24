@@ -298,8 +298,8 @@ It is **off** until you switch it on in the Configure tab, because it keeps copi
 New weaknesses are published every day. `security_bulletins` turns the ones that concern this PC into checks, in minutes and without new program code.
 
 1. Press **Check the bulletins now** on the card, or under **Show details** when it is green (or run `python -m bulletins`). Shield downloads the public lists and compares them with this PC.
-2. What concerns you becomes a **draft**: what is wrong, which version has the fix, and the link. Nothing is switched on yet.
-3. Press **Check and accept**: **Switch on**, or **Leave out** with a reason.
+2. What concerns you is on the card at once: what is wrong, which version has the fix, and the link. Weaknesses used in attacks come first. Shield compared the versions, so it does not ask first.
+3. Update what the card names. It clears by itself at the next scan. If one is wrong for this PC, press **Leave one out...** and type a reason.
 4. From then on every scan looks for it, until the fix is installed. Then the card is a PASS again.
 
 | Source | What is compared |
@@ -317,11 +317,11 @@ New weaknesses are published every day. `security_bulletins` turns the ones that
     python -m bulletins add --port 11434 --title "Should be closed"
     python -m bulletins add --setting "HKLM\SYSTEM\CurrentControlSet\Services\Example|Start" --good 4 --title "The bulletin says: switch this service off"
 
-It is a draft too, until you switch it on. `python -m bulletins list` shows all of them.
+It is on at once. `python -m bulletins list` shows all of them.
 
 - **A scan stays light:** it uses no network and no AI, and reads only the parts of this PC that a switched-on check needs. Only the button downloads: about 100 MB the first time, 300 MB with npm packages, later only what has changed.
 - **Nothing about this PC is sent.** Whole lists are downloaded and compared here. For a program whose name is on the CISA list, its CVE number is asked for.
-- **FAIL** when the weakness is used in attacks or the package is malicious, **WARN** for the others, for waiting drafts, when a source could not be read, and when the last look is older than `remind_days` (30; 0 switches the reminder off).
+- **FAIL** when the weakness is used in attacks or the package is malicious, **WARN** for the others, when a source could not be read, and when the last look is older than `remind_days` (30; 0 switches the reminder off).
 - **Not decided is said, not hidden:** an entry without a version that can be compared is listed under "look at this yourself".
 - Files: `%USERPROFILE%\EverydayAI\bulletins` (`rules.json`, `last_look.json`, `cache`). To start again, move that folder away.
 - Revert: set `"enabled": false` for `security_bulletins`.

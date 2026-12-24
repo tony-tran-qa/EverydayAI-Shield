@@ -56,7 +56,7 @@ def make_app(shield, monkeypatch, tmp_path, results, modules, answer=True):
 
     monkeypatch.setattr(shield, "messagebox", types.SimpleNamespace(askyesno=ask, showwarning=lambda *a, **k: None))
     engine = types.SimpleNamespace(registry=types.SimpleNamespace(_checks=modules), history=history, last_results=results,
-                                   overall_status="WARN", run_now=lambda: setattr(seen, "run_now", seen.run_now + 1))
+                                   overall_status="WARN", run_now=lambda changed=False: setattr(seen, "run_now", seen.run_now + 1))
     app = types.SimpleNamespace(ack_all_btn=Button(), engine=engine, _results=lambda: engine.last_results, config={}, root=object(),
                                 logger=logging.getLogger("test-ack-flow"),
                                 _render_cards=lambda r: setattr(seen, "rendered", seen.rendered + 1),

@@ -1,11 +1,12 @@
-"""One look at the bulletins: download the public lists, compare them with this PC, and write drafts of new checks. Started by hand, never by a scan.
+"""One look at the bulletins: download the public lists, compare them with this PC, and write a check for each weakness that applies. Started by hand, never by a scan.
 
-No AI is asked. What is found is a draft until the owner switches it on.
+No AI is asked. What is found is on at once: it was compared with the version that is installed here, so there is nothing to ask the owner.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 from . import feeds, rules, versions
 
 PRODUCTS = Path(__file__).with_name("products.toml")
+NEEDS = Path(__file__).resolve().parent.parent / "requirements.txt"          # the packages that Shield itself uses
 LAST = "last_look.json"
 MONTHS = 2                                     # Windows updates hold all earlier ones, so the newest months are enough
 OLD_YEARS = 5
@@ -23,6 +25,16 @@ CVE_PAGE = "https://www.cve.org/CVERecord?id="
 
 def _names(ids, most=3) -> str:
     return ", ".join(ids[:most]) + (f" and {len(ids) - most} more" if len(ids) > most else "")
+
+
+def needed(path=NEEDS) -> set:
+    """The names of the packages that Shield needs, as Python writes them."""
+    from .inventory import python_name
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {python_name(m[0]) for line in lines if (m := re.match(r"[A-Za-z0-9][\w.-]*", line))}
 
 
 def together(entries) -> list:
@@ -51,6 +63,7 @@ class Look:
         self.old: dict = {}                    # {program: [numbers]}: the same for old entries, told in one line
         self.missed: list = []                 # what was not looked at
         self.seen: list = []                   # what was compared, for the owner
+        self.needed = needed()
         self.attacked: set = set()             # numbers of weaknesses used in attacks
 
     # ---- small helpers
@@ -77,7 +90,7 @@ class Look:
     def add(self, **fields):
         fields["ids"] = tuple(dict.fromkeys(fields.get("ids", ())))[:200]
         try:
-            self.drafts.append(rules.make(found=self.now.isoformat(timespec="minutes"), **fields))
+            self.drafts.append(rules.make(found=self.now.isoformat(timespec="minutes"), state="on", **fields))
         except rules.RuleError as exc:
             self.missed.append(f"{fields.get('name')}: no check could be made ({exc})")
 
@@ -136,19 +149,33 @@ class Look:
                     vague.add((p.name, k["cve"], k["title"]))
         return out, vague
 
+    def _inside(self):
+        """{installed program: [(entry, the part)]}: the entry names a part that this program carries in itself, for example Brotli in Node.js."""
+        out: dict = {}
+        for i in self.products["inside"]:
+            for p in self.here.programs:
+                if rules.same_name(i["program"], p.name):
+                    out.setdefault(p, []).extend((k, part) for k in self.known for part in i["parts"] if set(rules.words(part)) <= set(rules.words(k["product"])))
+        return out
+
     def programs(self):
         found, vague = self._candidates()
+        within = self._inside()
         for name, cve, title in sorted(vague):
             self.doubt(name, cve, f"{name}: {title}. The entry names no product")
-        for program, entries in found.items():
+        for program in [*found, *(p for p in within if p not in found)]:
             ranges, hits = [], []
-            for k in entries[:RECORDS_PER_PROGRAM]:
+            for k, part in [(k, "") for k in found.get(program, [])[:RECORDS_PER_PROGRAM]] + within.get(program, [])[:RECORDS_PER_PROGRAM]:
                 try:
                     record = feeds.cve_record(self.get(feeds.cve_url(k["cve"]), f"{k['cve']}.json", "record"))
                 except feeds.FeedError as exc:
                     self.doubt(program.name, k["cve"], f"{program.name} {program.version}: {k['title']}. The record is {exc}")
                     continue
-                mine = [a for a in record if set(rules.words(a["product"])) & set(rules.words(program.name))] or record
+                mine = [a for a in record if set(rules.words(a["product"])) & set(rules.words(program.name))] or ([] if part else record)      # versions of a part are not versions of the program
+                if not mine:
+                    if int(k["cve"].split("-")[1]) >= self.now.year - 1:
+                        self.doubt(program.name, k["cve"], f"{program.name} {program.version} contains {part}: {k['title']}. Look whether this version has the fix")
+                    continue
                 usable = [r for a in mine for r in a["ranges"] if any(r.values()) and all(versions.key(v) for v in r.values() if v)]
                 exact = [v for a in mine for v in a["versions"]]
                 if not usable and not exact:
@@ -185,9 +212,9 @@ class Look:
             goal, here = versions.highest(r["below"] for r in hit), ", ".join(have[name])
             self.add(id=f"osv:{ecosystem}:{name}", kind=kind, name=name, source="OSV", urgent=bool(evil or used), ids=ids, versions=tuple(exact), ranges=tuple(hit),
                      title=(f"{name} {here} is reported as malicious: {_names([e['id'] for e in evil])}" if evil else
-                            f"{name} {here} has {len(numbers)} known weakness(es): {_names(numbers)}"),
-                     close=(f"Remove {name} now, and change the passwords and keys this PC holds." if evil else
-                            f"Update {name}" + (f" to {goal} or newer." if goal else ": no fixed version is named yet. Remove it if you do not need it.")),
+                            f"{name} {here} has {len(numbers)} known weakness(es)" + (f", {len(used)} of them used in attacks: {_names(used)}" if used else f": {_names(numbers)}")),
+                     close=(f"Remove {name} now, and change the passwords and keys this PC holds." if evil else f"Update {name} to {goal} or newer." if goal else
+                            f"Nothing to do yet for {name}: there is no version with the fix. " + ("Do not remove it, Shield needs it." if kind == "python" and name in self.needed else "Remove it if you do not need it.")),
                      links=tuple(f"https://osv.dev/vulnerability/{e['id']}" for e in (evil or mine)[:3]))
         return f"{len(have)} packages compared"
 
@@ -216,7 +243,8 @@ def look(here, folder=None, say=print, **more) -> dict:
     new = rules.merge(old, done.drafts + [r for r in old if r.state == "draft" and r.id not in now and lost.get(r.source)])
     store.save(new)
     result = {"when": done.now.isoformat(timespec="seconds"), "seen": done.seen, "missed": done.missed, "unsure": done.unsure[:200],
-              "drafts": sum(r.state == "draft" for r in new), "on": sum(r.state == "on" for r in new)}
+              "drafts": sum(r.state == "draft" for r in new), "on": sum(r.state == "on" for r in new),
+              "found": len(live := [r for r in new if r.state == "on" and r.id in now]), "urgent": sum(r.urgent for r in live)}
     tmp = folder / (LAST + ".tmp")
     tmp.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, folder / LAST)

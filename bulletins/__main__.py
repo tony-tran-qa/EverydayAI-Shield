@@ -1,4 +1,4 @@
-"""python -m bulletins                 look at the bulletins and write drafts of new checks (downloads public lists)
+"""python -m bulletins                 look at the bulletins and write a check for each weakness that applies here (downloads public lists)
 python -m bulletins list            the checks there are
 python -m bulletins add ...         a check of your own, from a news item or a forum:
         python -m bulletins add --program "7-Zip" --below 26.01 --title "Opening an archive can run code" --link https://...
@@ -43,7 +43,7 @@ def own(args) -> rules.Rule:
     close = args.close or {"program": f"Update {name}" + (f" to {args.below} or newer." if args.below else "."), "python": f"Update or remove {name}.", "npm": f"Update or remove {name}.",
                            "file": "Find out where the file came from. Do not open it.", "port": f"Find the program that listens on port {name} and close it.",
                            "setting": f"Set {name.replace('|', ', value ')} to {' or '.join(args.good or ())}."}[kind]
-    return rules.make(id=f"own:{mark}", kind=kind, name=name, title=args.title, close=close, ranges=ranges, versions=tuple(args.version or ()), good=tuple(args.good or ()), missing=args.missing, urgent=args.urgent,
+    return rules.make(id=f"own:{mark}", kind=kind, name=name, title=args.title, close=close, ranges=ranges, versions=tuple(args.version or ()), good=tuple(args.good or ()), missing=args.missing, urgent=args.urgent, state="on",
                       links=tuple(args.link or ()), source=rules.OWN, found=datetime.now().astimezone().isoformat(timespec="minutes"))
 
 
@@ -75,7 +75,7 @@ def main(argv=None) -> int:
                 print("This check is there already.")
                 return 1
             store.save([*have, rule])
-            print(f"{DONE}a draft was written. Switch it on in Shield: Dashboard, Security Bulletins, Check and accept.")
+            print(f"{DONE}the check is on. The next scan looks for it.")
         elif args.do == "list":
             for r in store.load():
                 print(f"{r.state:8} {'FAIL' if r.urgent else 'WARN'}  {r.source:9} {r.title}")
@@ -84,7 +84,8 @@ def main(argv=None) -> int:
             for title, lines in (("Compared", got["seen"]), ("NOT LOOKED AT", got["missed"]), ("Look at these yourself", got["unsure"])):
                 for line in lines:
                     print(f"{title}: {line}")
-            print(f"{DONE}{got['drafts']} new check(s) wait for you, {got['on']} are on.")
+            print(DONE + (f"{got['found']} published weakness(es) concern this PC" + (f", {got['urgent']} of them used in attacks: update these first" if got["urgent"] else "") + ". The card says what to do."
+                          if got["found"] else "nothing published in these lists concerns this PC."))
     except rules.RuleError as exc:
         print(f"Not done: {exc}", file=sys.stderr)
         return 1

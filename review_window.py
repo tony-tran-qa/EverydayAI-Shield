@@ -8,7 +8,7 @@ from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_MONO, FONT_PAGE, FONT_RO
 from gui_widgets import RoundButton
 
 SIZE, SMALLEST = "820x600", (700, 480)
-WORDS = {"accept": "Accept", "refuse": "Refuse", "reason": "Reason:", "accept_needs_reason": True, "ask": "Is this yours? Then type a reason and accept it. If you do not know it, do not accept it: find out first where it came from."}
+WORDS = {"accept": "Accept", "refuse": "Refuse", "reason": "Reason (needed):", "accept_needs_reason": True, "ask": "Is this yours? Then type a reason and accept it. If you do not know it, do not accept it: find out first where it came from."}
 
 
 class ReviewWindow:
@@ -134,6 +134,8 @@ class ReviewWindow:
             new = write(item, self.reason.get())
         except review.ReviewError as exc:
             self._say(str(exc), STATE["warn"])
+            self.logger.info(f"Check and accept: {self.name}: {item.key[:80]}: not done: {exc}")
+            self.entry.focus_set()
             return
         self.done[item.key] = said
         self.count += 1

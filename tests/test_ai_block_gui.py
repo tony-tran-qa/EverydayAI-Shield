@@ -42,7 +42,7 @@ def tab(shield, root, monkeypatch):                                    # noqa: F
     def build(block, width=1000):
         config = {"checks": {ab.CHECK_ID: {"enabled": True, "severity": "HIGH", "description": "d " * 60, "block": block}}, "scan_interval_seconds": 180}
         box.app = base.build(shield, root, width=width, config=config)
-        box.app.engine = types.SimpleNamespace(run_now=lambda: box.scans.append(1))
+        box.app.engine = types.SimpleNamespace(run_now=lambda changed=False: box.scans.append(1))
         root.update()
         return box
     return build

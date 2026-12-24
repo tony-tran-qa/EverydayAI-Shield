@@ -295,7 +295,7 @@ def test_windows_that_lacks_updates():
     _got, found = look(here(), web)
     r = found[f"microsoft:{WIN}"]
     assert r.kind == "windows" and r.ranges[0]["below"] == "10.0.26200.300" and r.urgent and set(r.ids) == {"CVE-2026-0010", "CVE-2026-0011"} and "KB5002" in r.close
-    assert "2 weakness(es), 1 of them used in attacks: CVE-2026-0011" in r.title and r.state == "draft" and r.links == ("https://support.microsoft.com/help/5002",)
+    assert "2 weakness(es), 1 of them used in attacks: CVE-2026-0011" in r.title and r.state == "on" and r.links == ("https://support.microsoft.com/help/5002",)
     assert rules.applies(r, here()) and not rules.applies(r, here(windows="10.0.26200.300"))
 
 
@@ -315,8 +315,33 @@ def test_a_program_on_the_cisa_list():
     r = found["cisa:Tool 2.0 (x64)"]
     assert r.urgent and r.ids == ("CVE-2026-0001",) and r.ranges == ({"from": "", "below": "2.4", "upto": ""},) and "to 2.4 or newer" in r.close
     assert feeds.cve_url("CVE-2025-0003") not in web.asked and feeds.cve_url("CVE-2026-0004") not in web.asked                    # another maker's, and Microsoft's own
-    _got, found = look(here(programs=[("Tool 2.5 (x64)", "2.5", "Maker Inc.")]), web)
-    assert not found                                                                                                     # updated: the draft goes
+    assert (got["found"], got["urgent"], got["on"], got["drafts"]) == (1, 1, 1, 0)
+    newer = here(programs=[("Tool 2.5 (x64)", "2.5", "Maker Inc.")])
+    got, found = look(newer, web)
+    assert got["found"] == 0 and not rules.applies(found["cisa:Tool 2.0 (x64)"], newer)                                   # updated: quiet, and it would tell when the old one came back
+
+
+@pytest.mark.parametrize("version, hit", [("24.22.0", True), ("24.22.1", False), ("22.23.0", True), ("22.23.4", False)])
+def test_a_part_inside_a_program_is_that_program(version, hit):
+    both = {"containers": {"cna": {"affected": [{"vendor": "Google", "product": "Brotli", "versions": [{"status": "affected", "version": "0", "lessThan": "99"}]},
+                                                {"vendor": "nodejs", "product": "node", "versions": [{"status": "affected", "version": "24.0.0", "lessThan": "24.22.1"}, {"status": "affected", "version": "22.0.0", "lessThan": "22.23.4"}]}]}}}
+    web = Web(**{feeds.CISA: cisa_data(("CVE-2026-0001", "Google", "Brotli", "2026-01-02")), feeds.cve_url("CVE-2026-0001"): both})
+    got, found = look(here(programs=[("Node.js", version, "Node.js Foundation"), ("Other", "1", "X")]), web)
+    assert bool(found) is hit and got["unsure"] == [] and (not hit or found["cisa:Node.js"].urgent)
+
+
+def test_a_part_whose_record_does_not_name_the_program_is_told_not_guessed():
+    rows = [("CVE-2026-0001", "Google", "Brotli", "2026-01-02"), ("CVE-2014-0160", "OpenSSL", "OpenSSL", "2022-05-04"), ("CVE-2026-0003", "Maker", "Brotlinger", "2026-01-02")]
+    web = Web(**{feeds.CISA: cisa_data(*rows), **{feeds.cve_url(c): record("Brotli", "Google", version="0", lessThan="99") for c in ("CVE-2026-0001", "CVE-2014-0160")}})
+    got, found = look(here(programs=[("Node.js", "24.24.0", "Node.js Foundation")]), web)
+    assert not found and len(got["unsure"]) == 1 and "Node.js 24.24.0 contains Brotli" in got["unsure"][0] and "CVE-2026-0001" in got["unsure"][0]      # versions of the part say nothing; an old one is no news
+
+
+def test_a_package_that_shield_needs_is_not_to_be_removed(tmp_path):
+    assert {"pillow", "pystray", "pytest"} <= research.needed() and research.needed(tmp_path / "none") == set()
+    web = Web(**{feeds.OSV.format("PyPI"): lambda t: zipped(t, advisory("GHSA-5", "pillow", [{"introduced": "0"}]), advisory("GHSA-6", "other", [{"introduced": "0"}]))})
+    _got, found = look(here(python={"pillow": "13.0.0", "other": "1"}), web)
+    assert "Do not remove it, Shield needs it." in found["osv:PyPI:pillow"].close and "Remove it if you do not need it." in found["osv:PyPI:other"].close
 
 
 def test_what_cannot_be_decided_is_said_not_guessed():
@@ -374,10 +399,10 @@ def test_packages(tmp_path):
     web = Web(**{feeds.CISA: cisa_data(("CVE-2026-0001", "Someone", "Lib", "2026-01-01")), feeds.OSV.format("PyPI"): lambda t: zipped(t, *entries), feeds.OSV.format("npm"): lambda t: zipped(t, advisory("GHSA-7", "@a/b", [{"introduced": "0"}, {"fixed": "2.0.0"}]))})
     got, found = look(here(python={"lib": "1.0", "evil": "6.6", "nofix": "3", "fine": "1", "both": "1.0"}, npm={"@a/b": {"1.0.0", "2.0.0"}}), web)
     lib = found["osv:PyPI:lib"]
-    assert lib.urgent and lib.ids == ("GHSA-1", "CVE-2026-0001", "GHSA-2") and lib.close == "Update lib to 1.10 or newer." and "2 known weakness(es)" in lib.title
+    assert lib.urgent and lib.ids == ("GHSA-1", "CVE-2026-0001", "GHSA-2") and lib.close == "Update lib to 1.10 or newer." and lib.title.endswith("has 2 known weakness(es), 1 of them used in attacks: CVE-2026-0001")
     evil = found["osv:PyPI:evil"]
     assert evil.urgent and evil.versions == ("6.6",) and "malicious" in evil.title and evil.close.startswith("Remove evil now")
-    assert not found["osv:PyPI:nofix"].urgent and "no fixed version" in found["osv:PyPI:nofix"].close and rules.applies(found["osv:PyPI:nofix"], here(python={"nofix": "4"}))
+    assert not found["osv:PyPI:nofix"].urgent and "no version with the fix" in found["osv:PyPI:nofix"].close and found["osv:PyPI:nofix"].title.endswith("weakness(es): GHSA-5") and rules.applies(found["osv:PyPI:nofix"], here(python={"nofix": "4"}))
     assert found["osv:PyPI:both"].versions == () and found["osv:PyPI:both"].ranges                      # the range says it already
     assert found["osv:npm:@a/b"].kind == "npm" and set(found) == {"osv:PyPI:both", "osv:PyPI:lib", "osv:PyPI:evil", "osv:PyPI:nofix", "osv:npm:@a/b"} and "5 packages compared" in got["seen"][3]
 
@@ -431,7 +456,7 @@ def test_a_check_of_ones_own(capsys):
     assert cli.main(["add", "--python", "Bad_Lib", "--version", "1.2", "--title", "Malicious"]) == 0 and cli.main(["add", "--port", "4444", "--title", "x"]) == 0
     assert cli.main(["add", "--file", "%APPDATA%\\x\\*.js", "--title", "x", "--close", "Delete it."]) == 0 and cli.main(["add", "--npm", "a", "--upto", "3", "--from", "2", "--title", "x"]) == 0
     a, b, c, d, e = Store().load()
-    assert a.urgent and a.close == "Update 7-Zip to 26.01 or newer." and a.source == rules.OWN and a.state == "draft" and b.name == "bad-lib" and b.versions == ("1.2",) and c.kind == "port"
+    assert a.urgent and a.close == "Update 7-Zip to 26.01 or newer." and a.source == rules.OWN and a.state == "on" and b.name == "bad-lib" and b.versions == ("1.2",) and c.kind == "port"
     assert d.close == "Delete it." and e.ranges == ({"from": "2", "below": "", "upto": "3"},)
     assert cli.main(["add", "--program", "X", "--title", "no version"]) == 1 and "needs a version" in capsys.readouterr().err and len(Store().load()) == 5
     assert cli.main(["list"]) == 0 and "FAIL  you" in capsys.readouterr().out
@@ -439,9 +464,12 @@ def test_a_check_of_ones_own(capsys):
 
 def test_the_look_as_a_command(monkeypatch, capsys):
     monkeypatch.setattr(cli, "lockfiles", lambda: [])
-    monkeypatch.setattr(research, "look", lambda *a, **k: {"seen": ["s"], "missed": ["m"], "unsure": ["u"], "drafts": 2, "on": 1})
+    monkeypatch.setattr(research, "look", lambda *a, **k: {"seen": ["s"], "missed": ["m"], "unsure": ["u"], "drafts": 0, "on": 9, "found": 3, "urgent": 1})
     assert cli.main([]) == 0
-    assert capsys.readouterr().out.splitlines() == ["Compared: s", "NOT LOOKED AT: m", "Look at these yourself: u", "Done: 2 new check(s) wait for you, 1 are on."]
+    assert capsys.readouterr().out.splitlines() == ["Compared: s", "NOT LOOKED AT: m", "Look at these yourself: u", "Done: 3 published weakness(es) concern this PC, 1 of them used in attacks: update these first. The card says what to do."]
+    for found, words in ((2, "Done: 2 published weakness(es) concern this PC. The card says what to do."), (0, "Done: nothing published in these lists concerns this PC.")):
+        monkeypatch.setattr(research, "look", lambda *a, n=found, **k: {"seen": [], "missed": [], "unsure": [], "drafts": 0, "on": 9, "found": n, "urgent": 0})
+        assert cli.main([]) == 0 and capsys.readouterr().out.splitlines() == [words]
 
     def broken(*a, **k):
         raise RuleError("rules.json cannot be read")
@@ -535,6 +563,23 @@ def test_a_part_that_cannot_be_read_is_told_to_the_engine(monkeypatch, pc):
     saved(rule(state="on"), rule(id="y", state="on"))
     missed = process_utils.start_looking()
     assert ck.run({}).status == "PASS" and missed == ["the installed programs: not readable"] and len(tried) == 1            # the engine makes a WARN of it
+    saved(rule())
+    assert ck.run({}).status == "WARN" and len(ck.review_items({})) == 1                                                      # it could not be looked at, so the draft stays
+
+
+def test_the_button_is_there_only_when_there_is_something_to_decide(pc):
+    for found, label in (([], ""), ([{"state": "on"}], "Leave one out..."), ([{"state": "on", "name": "Other"}], ""), ([{}], "Check and accept..."), ([{}, {"id": "y", "state": "on"}], "Check and accept..."),
+                         ([{"name": "Other"}], ""), ([{"name": "Other", "source": rules.OWN}], "Check and accept...")):
+        saved(*[rule(**f) for f in found])
+        r = ck.run({})
+        assert ck.review_label() == label, found
+        assert bool(ck.review_items({})) is bool(label) and (r.status == "WARN") is bool(label)                  # an old draft for something that is gone or updated is not asked about
+
+
+def test_what_is_used_in_attacks_comes_first(pc):
+    saved(rule(id="a", state="on", title="plain"), rule(id="b", state="on", title="bad", urgent=True), rule(id="c", title="plain draft"), rule(id="d", title="bad draft", urgent=True))
+    r = ck.run({})
+    assert [d[:4] for d in r.details[:4]] == ["[!] ", "[~] ", "[!] ", "[~] "] and "bad (found" in r.details[0] and "bad draft" in r.details[2] and r.status == "FAIL"
 
 
 def test_switching_on_and_leaving_out(pc):

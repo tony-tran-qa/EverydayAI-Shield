@@ -1,6 +1,6 @@
 """A check that came from a bulletin, as data: what to look for on this PC and how to close it. No program code, so a new one is ready in minutes.
 
-A rule is a draft until the owner switches it on. The file is %USERPROFILE%\\EverydayAI\\bulletins\\rules.json.
+A weakness from an official list that was compared with this PC, and a check that the owner wrote, are on at once: there is nothing to ask. The owner can leave one out. The file is %USERPROFILE%\\EverydayAI\\bulletins\\rules.json.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class Store:
 
 def merge(old, drafts) -> list:
     """The rules after a look at the bulletins. A rule that is on stays on and follows the newest bulletin. One that was left out comes back only for a
-    weakness that was not known then. A draft that no longer applies goes."""
+    weakness that was not known then. `drafts` is what the look found, on or not; an old draft that is not among it goes."""
     have, new = {r.id: r for r in old}, {d.id: d for d in drafts}
     out = []
     for r in old:

@@ -123,6 +123,15 @@ def test_a_check_can_have_the_button_on_a_green_card_with_its_own_text(root, shi
         assert len([w for w in walk(body) if type(w).__name__ == "RoundButton"]) == shown, status
 
 
+def test_a_check_can_name_the_button_or_have_none(root, shield):                                                  # noqa: F811
+    for label, shown in (("Leave one out...", ["Leave one out..."]), ("", []), ("Check and accept...", ["Check and accept..."])):
+        module = types.SimpleNamespace(review_items=lambda c: [], review_label=lambda said=label: said)
+        app = types.SimpleNamespace(engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks={"c": module})), _first_scan=False)
+        body = tk.Frame(root)
+        shield.review_button(app, body, CheckResult("c", "WARN", "LOW", "m", []))
+        assert [w.cget("text") for w in walk(body) if type(w).__name__ == "RoundButton"] == shown
+
+
 def test_opening_shows_the_reason_when_there_is_nothing_yet_and_only_one_window(root, shield, monkeypatch):     # noqa: F811
     said, runs = [], []
     monkeypatch.setattr(shield.messagebox, "showinfo", lambda *a, **k: said.append(a[1]))
@@ -130,7 +139,7 @@ def test_opening_shows_the_reason_when_there_is_nothing_yet_and_only_one_window(
     def nothing(config):
         raise review.ReviewError("Press Scan Now first.")
     app = object.__new__(shield.EverydayAIShieldApp)                                 # the real class: a stand-in hid that a method had the window's name
-    app.root, app.config, app.logger, app.engine = root, {}, logging.getLogger("t"), types.SimpleNamespace(run_now=lambda: runs.append(1))
+    app.root, app.config, app.logger, app.engine = root, {}, logging.getLogger("t"), types.SimpleNamespace(run_now=lambda changed=False: runs.append(1))
     shield.EverydayAIShieldApp._open_review(app, "c", types.SimpleNamespace(review_items=nothing))
     assert said == ["Press Scan Now first."] and getattr(app, "_review_window", None) is None
     shield.EverydayAIShieldApp._open_review(app, "c", types.SimpleNamespace(review_items=lambda c: []))
@@ -199,7 +208,7 @@ def test_the_button_of_a_check_asks_first_works_once_and_shows_the_result(root, 
     go = threading.Event()
     module = types.SimpleNamespace(ACTION="Do it now", ACTION_QUESTION="Sure?", action=lambda config: (go.wait(10), (True, ["one", "two"]))[1])
     app = types.SimpleNamespace(root=root, config={}, logger=logging.getLogger("t"), _actions={}, _render_cards=lambda r: runs.append("draw"), _results=lambda: [],
-                                engine=types.SimpleNamespace(run_now=lambda: runs.append("scan"), registry=types.SimpleNamespace(_checks={"c": module})))
+                                engine=types.SimpleNamespace(run_now=lambda changed=False: runs.append("scan"), registry=types.SimpleNamespace(_checks={"c": module})))
     app._wait_for_action = lambda *a: shield.EverydayAIShieldApp._wait_for_action(app, *a)
     app._run_action = lambda *a: shield.EverydayAIShieldApp._run_action(app, *a)
 
