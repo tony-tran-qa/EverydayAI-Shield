@@ -708,7 +708,8 @@ def _():
 @check("Live Log tab: log lines appear, colour tags exist, Clear empties, Open Log File opens or says none")
 def _():
     app._select_tab("Live Log")
-    logger.warning("hello from the test"); assert "hello from the test" in app.log_box.content and set(app.log_box.tags) >= {"INFO", "WARNING", "ERROR", "CRITICAL", "DEBUG"}
+    logger.warning("hello from the test"); assert "hello from the test" not in app.log_box.content       # queued: the window fetches it
+    app._show_log_lines(); assert "hello from the test" in app.log_box.content and set(app.log_box.tags) >= {"INFO", "WARNING", "ERROR", "CRITICAL", "DEBUG"}
     assert app.log_box.opts["state"] == "disabled"
     click(rb(app.log_frame, "Clear")[0]); assert app.log_box.content == ""
     started.clear(); logs = shield.LOG_DIR; had = logs.exists()

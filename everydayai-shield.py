@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 import threading
 import json
+import logging
 import sys
 import os
 import importlib
@@ -38,6 +39,7 @@ import dashboard_view
 import about
 import build_info
 from evidence_tab import EvidenceTab
+from gui_log import QueueLogHandler
 from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
 from gui_theme import COLORS, ACK_ALL, SEVERITY, WINDOW, badge_colors, severity_color
@@ -73,6 +75,7 @@ TAB_NAMES = ["Dashboard", "Live Log", "AI Evidence", "Configure"]
 SCROLLBAR_STYLE = "Shield.Vertical.TScrollbar"
 HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
+LOG_POLL_MS = 200          # how often the Live Log tab fetches new lines
 FIRST_SCAN_DELAY_MS = 400  # time for the window to be drawn before the first scan starts
 GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
 NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Reload All Checks)
@@ -882,34 +885,23 @@ class EverydayAIShieldApp:
     # ─── Log Handler ──────────────────────────────────────────────────────────
 
     def _setup_log_handler(self):
-        import logging
+        """The handler only queues the lines (gui_log.py); the window fetches them in _poll_log. It must never call Tk itself: any thread may log."""
+        self._log_queue = QueueLogHandler()
+        self._log_queue.setFormatter(logging.Formatter("%(asctime)s | %(levelname)-8s | %(message)s", datefmt="%H:%M:%S"))
+        logging.getLogger("EverydayAI-Shield").addHandler(self._log_queue)
 
-        class GuiLogHandler(logging.Handler):
-            def __init__(self_, widget):
-                super().__init__()
-                self_.widget = widget
+    def _show_log_lines(self):
+        lines = self._log_queue.fetch()
+        if lines:
+            self.log_box.configure(state="normal")
+            for text, level in lines:
+                self.log_box.insert("end", text + "\n", level)
+            self.log_box.see("end")
+            self.log_box.configure(state="disabled")
 
-            def emit(self_, record):
-                msg = self_.format(record)
-                level = record.levelname
-
-                def _append():
-                    self_.widget.configure(state="normal")
-                    self_.widget.insert("end", msg + "\n", level)
-                    self_.widget.see("end")
-                    self_.widget.configure(state="disabled")
-
-                try:
-                    self.root.after(0, _append)
-                except Exception:
-                    pass
-
-        handler = GuiLogHandler(self.log_box)
-        handler.setFormatter(logging.Formatter(
-            "%(asctime)s | %(levelname)-8s | %(message)s",
-            datefmt="%H:%M:%S"
-        ))
-        logging.getLogger("EverydayAI-Shield").addHandler(handler)
+    def _poll_log(self):
+        self._show_log_lines()
+        self.root.after(LOG_POLL_MS, self._poll_log)
 
     # ─── Card Rendering ───────────────────────────────────────────────────────
 
@@ -1375,6 +1367,7 @@ class EverydayAIShieldApp:
         self.root.destroy()
 
     def run(self):
+        self._poll_log()
         self.root.mainloop()
 
 

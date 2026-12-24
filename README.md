@@ -616,6 +616,7 @@ EverydayAI-Shield/
 ├── approve_check.py         # Approve a check file you added or changed (asks you in the terminal)
 ├── finding.py               # A result's findings as data (kind, exact target, stable id)
 ├── approvals.py             # Local, hash-chained log of permissions the owner gave (python approvals.py lists it)
+├── gui_log.py               # Queue between the log and the Live Log tab (a log line never touches the window from another thread)
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
 ├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
 ├── recovery.py              # The recovery sheet: what to do when an AI login may be stolen (accounts and steps in recovery.toml)

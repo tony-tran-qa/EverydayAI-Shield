@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Fixed: the window could freeze** when two parts of the program wrote a log line at the same moment. Log lines now reach the Live Log tab through a queue (`gui_log.py`). A test starts the real window with real threads.
 - **Faster start**: the window with its tabs and buttons is drawn before the first scan starts, and cards appear while that scan runs, the quick checks first (`RUN_LAST = True` marks a slow check). An open card stays open when a scan redraws the list.
 - **AI Evidence tab**: a **Show:** filter (To check, Confirmed, Disputed, All), lines grouped by day with older days folded, and the buttons **I said this** and **I didn't say this** instead of Confirm and Dispute.
 - **Copy details** on every Dashboard card: puts the whole card on the clipboard as text.
