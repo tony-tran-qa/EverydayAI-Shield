@@ -4,6 +4,7 @@ wmic, which current Windows 11 builds no longer ship), scheduled-task and Run-ke
 All schtasks / reg / PowerShell calls are stubbed.
 """
 
+import types
 
 import pytest
 from tests.support import load_check
@@ -412,3 +413,34 @@ class TestRunWithAcceptedTool:
         monkeypatch.setattr(sp, "check_registry_run_keys", lambda: ([], []))
         monkeypatch.setattr(sp, "get_powershell_command_lines", lambda: [_line(URL_COMMAND)])
         assert sp.run(CONFIG).status == "FAIL"
+
+
+class TestStartupEntriesAndTasks:
+    @pytest.mark.parametrize("value, expected", [
+        ('"C:\\Users\\x\\Programs\\Ollama\\ollama app.exe" /min', True), ("C:\\x\\Ollama.exe serve", True), ("node C:\\x\\ollama.js", False), (f"powershell -enc {B64} ollama", False), ("C:\\x\\claude.exe --note ollama.exe", False)])
+    def test_only_ollama_itself_is_expected(self, monkeypatch, value, expected):
+        """Its name anywhere in the line was enough once, so a command could carry it as a password."""
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=f"    Tool    REG_SZ    {value}\n", stderr=""))
+        issues, details = sp.check_registry_run_keys()
+        assert bool(issues) is not expected and any("Ollama in startup" in d for d in details) is expected
+
+    def test_an_entry_is_told_once_for_each_key(self, monkeypatch):
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="    Tool    REG_SZ    npx claude node\n    (Default)\n", stderr=""))
+        issues, _details = sp.check_registry_run_keys()
+        assert len(issues) == 3 and len(set(issues)) == 3
+
+    def test_what_cannot_be_asked_is_never_a_pass(self, monkeypatch):
+        missed = []
+        monkeypatch.setattr(sp, "could_not_look", missed.append)
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
+        assert any("Registry check error" in d for d in sp.check_registry_run_keys()[1]) and any("Scheduled task check error" in d for d in sp.check_scheduled_tasks()[1]) and any("PowerShell check error" in d for d in sp.check_encoded_powershell()[1])
+        assert {"the scheduled tasks", "the running PowerShell commands", "the programs that start with Windows (registry)"} <= set(missed)
+
+    def test_the_list_of_tasks(self, monkeypatch):
+        text = "Task To Run:    lost.exe\nTaskName:   \\One\nNext Run Time: x\nTask To Run:   a.exe: b\nTask To Run:\nTaskName: \\Two\nTask To Run: b.exe\nTaskName: \\Two\nTask To Run: b.exe\n"
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=text, stderr=""))
+        assert sp._tasks() == [("\\One", "a.exe: b"), ("\\Two", "b.exe")]
+
+    def test_a_payload_keeps_its_number_whatever_starts_it(self):
+        one, same, other = f"powershell -enc {B64}", f"pwsh.exe -NoProfile -EncodedCommand {B64}", f"powershell -enc {WRAPPER}"
+        assert sp._payload_id(one) == sp._payload_id(same) != sp._payload_id(other) and len(sp._payload_id(one)) == 8

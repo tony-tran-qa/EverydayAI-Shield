@@ -231,3 +231,41 @@ def test_a_file_that_came_back_in_a_later_commit_and_then_vanished_is_not_known(
     commit(pc, push=True)
     (pc / "old.txt").unlink()
     assert pu.run({}).details[0] == "Demo: old.txt is gone"
+
+
+# ---- what the history says, with the answers of git handed in
+
+def _repo(commits, pushed="b" * 40, log="", ancestor=None, blobs=None):
+    """`commits`: {commit: {path: blob}}."""
+    def ask(_folder, command, *args):
+        if command == "rev-parse":
+            return {"HEAD^{commit}": "a" * 40, "@{upstream}^{commit}": pushed}[args[-1]]
+        if command == "ls-tree":
+            return "".join(f"100644 blob {sha}\t{path}\0" for path, sha in commits[args[-1]].items()) + "160000 commit " + "c" * 40 + "\tpart\0odd\0"
+        return {"cat-file": (blobs or {}).get(args[-1]), "log": log, "merge-base": ancestor}[command]
+    return explain.Repo(ask, None)
+
+
+HEAD, PUSHED = "a" * 40, "b" * 40
+
+
+def test_what_was_pushed_is_named_first_and_one_commit_is_looked_at_once():
+    sha = next(iter(explain.fingerprints(b"x\n", 40)))
+    repo = _repo({HEAD: {"f": sha}, PUSHED: {"f": sha}})
+    assert repo.holds("f", b"x\n") == explain.Known(PUSHED, True) and repo.holds("f", b"y\n") is repo.holds("part", b"") is repo.holds("odd", b"") is None
+    assert _repo({HEAD: {"f": sha}, PUSHED: {}}).holds("f", b"x\n") == explain.Known(HEAD, False)
+    assert len(_repo({HEAD: {"f": sha}}, pushed=HEAD)._trees) == 1 and _repo({HEAD: {"f": sha}}, pushed="").holds("f", b"x\n") == explain.Known(HEAD, False)
+
+
+@pytest.mark.parametrize("path, log, ancestor, known", [("gone", "d" * 40 + "\n", "", ("d" * 40, True)), ("gone", "d" * 40, None, ("d" * 40, False)), ("gone", "", "", None), ("f", "d" * 40, "", None)])
+def test_which_commit_took_a_file_out(path, log, ancestor, known):
+    got = _repo({HEAD: {"f": "1" * 40}, PUSHED: {"f": "1" * 40, "gone": "2" * 40}}, log=log, ancestor=ancestor).took_out(path)
+    assert got == (explain.Known(*known) if known else None)
+
+
+def test_the_commit_that_explains_the_most_settings_is_named():
+    blobs = {"1" * 40: '{"a": 2, "b": 1, "c": 1}', "2" * 40: '{"a": 2, "b": 2, "c": 1}'}
+    repo = _repo({HEAD: {"s.JSON": "2" * 40}, PUSHED: {"s.JSON": "1" * 40}}, blobs=blobs)
+    before, now = b'{"a": 1, "b": 1, "c": 1}', b'{"a": 2, "b": 2, "c": 2}'
+    assert repo.settings("s.JSON", before, now) == (explain.Known(HEAD, False), ["c"])
+    assert repo.settings("s.txt", before, now) is repo.settings("other.json", before, now) is repo.settings("s.JSON", before, b"{") is None

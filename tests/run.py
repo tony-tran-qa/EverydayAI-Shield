@@ -85,6 +85,10 @@ def run(wanted, count: int, say=print) -> int:
     if not names:
         say("no test file has this name")
         return 2
+    try:
+        from full_speed import ask                          # Windows 11 slows down programs without a visible window
+    except ImportError:
+        def ask(_handle): pass
     known, total, slow, bad, talk = times(), Counter(), {}, [], []
     groups = share(names, known, min(count, len(names)))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -94,6 +98,8 @@ def run(wanted, count: int, say=print) -> int:
             with open(text, "wb") as fh:
                 started.append((subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "--worker", str(out), *group], cwd=TESTS.parent, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
                                                  creationflags=0x08000000 if os.name == "nt" else 0), out, text, group))
+        for child, *_rest in started:
+            ask(getattr(child, "_handle", None) or 0)
         for child, out, text, group in started:
             try:
                 child.wait(max(1.0, LIMIT - (time.monotonic() - began)))

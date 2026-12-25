@@ -270,3 +270,31 @@ def test_the_report_skips_broken_lines_and_keeps_to_the_days_asked_for(tmp_path)
     for day, n in (("2026-12-21", 1), ("2026-12-22", 2)):
         (tmp_path / f"gate-{day}.jsonl").write_text('{"decision": "allow"}\n' * n + "[1]\nbroken\n")
     assert report.summary(tmp_path).startswith("3 tool") and report.summary(tmp_path, 1).startswith("2 tool")
+
+
+# ---- the dates of a registry
+
+DATES = {"time": {"created": "2020-01-01T00:00:00Z", "1.0.0": "2020-01-01T00:00:00Z", "2.0.0": "2026-12-22T18:00:00Z", "3.0.0-beta": "2026-12-23T00:00:00"}, "dist-tags": {"latest": "2.0.0", "next": "3.0.0-beta"}}
+
+
+@pytest.mark.parametrize("asked, real, day", [("1.0.0", "1.0.0", 1), (None, "2.0.0", 22), ("latest", "2.0.0", 22), ("next", "3.0.0-beta", 23), ("9.9.9", "2.0.0", 22)])
+def test_which_npm_version_is_meant(asked, real, day):
+    got, published, created = registry.npm_dates(DATES, asked)
+    assert got == real and published.day == day and published.tzinfo and created.year == 2020
+
+
+@pytest.mark.parametrize("data", [{}, {"time": [], "dist-tags": []}, {"time": {"1": "odd"}, "dist-tags": {"latest": "1"}}])
+def test_an_npm_answer_without_dates(data):
+    assert registry.npm_dates(data, None)[1:] == (None, None)
+
+
+def test_a_fixed_version_that_the_registry_does_not_have_is_missing(tmp_path):
+    look, fetch = lookup(tmp_path, DATES)
+    assert look.look(Package("npm", "tool", "9.9.9", True)) == {"problem": "missing"}
+    fresh = look.look(Package("npm", "tool", "2.0.0", True))
+    assert fresh["version"] == "2.0.0" and fresh["age_days"] == 1.0 and fresh["package_age_days"] > 2000
+    asked = len(fetch.urls)
+    look.look(Package("npm", "tool", "2.0.0", True))
+    assert len(fetch.urls) == asked                                              # a fixed version keeps its date
+    look.look(Package("npm", "tool", "latest", False)), look.look(Package("npm", "tool", "latest", False))
+    assert len(fetch.urls) == asked + 2                                          # what is newest is asked every time

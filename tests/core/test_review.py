@@ -306,3 +306,17 @@ def test_the_whole_way_with_a_switched_extension_and_rows_that_do_not_fit(tmp_pa
     sanity.KNOWN.write_text("{", encoding="utf-8")
     broken = sanity.run(config)
     assert broken.status == "WARN" and "events that you explained cannot be read" in " ".join(broken.details) and "S01" in " ".join(broken.details)
+
+
+def test_who_started_a_command_and_what_is_often_harmless(tmp_path):
+    day(tmp_path, stored(1, actor="me", tool_type="", parent="cmd.exe"), stored(2, actor="", tool_type=None, parent=""))
+    sigs = [NS(id="S16", rule_type="pattern", false_positives="a backup")]
+    one, two = review.command_items([group(1, "r1", count=1), group(2, "r2", count=3)], tmp_path, sigs)
+    assert dict(one.facts)["Started by"] == "me | cmd.exe" and dict(two.facts)["Started by"] == "not known"
+    assert dict(one.facts)["Often harmless"] == "a backup" and "logged" not in dict(one.facts)["When"] and dict(two.facts)["When"].endswith(", logged 3 times")
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None])
+def test_a_break_needs_a_reason(tmp_path, reason):
+    with pytest.raises(review.ReviewError, match="Type a reason first"):
+        review.accept_break(tmp_path, item(), reason)

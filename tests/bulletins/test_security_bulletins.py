@@ -814,3 +814,33 @@ def test_nothing_personal_is_in_the_shipped_files():
     text = (ROOT / "bulletins" / "products.toml").read_text(encoding="utf-8")
     assert "Microsoft Edge" in text and "Users" not in text
     assert "USERPROFILE" in (ROOT / "bulletins" / "rules.py").read_text(encoding="utf-8")
+
+
+# ---- what a rule must look like, value by value
+
+@pytest.mark.parametrize("change, says", [
+    ({"id": ""}, "missing or too long"), ({"name": ""}, "missing or too long"), ({"title": ""}, "missing or too long"), ({"close": ""}, "missing or too long"), ({"title": 5}, "missing or too long"),
+    ({"reason": "x" * (rules.TEXT_MAX + 1)}, "missing or too long"), ({"ids": [5]}, "missing or too long"), ({"kind": "odd"}, "kind or state"), ({"state": "odd"}, "kind or state"), ({"urgent": 1}, "kind or state"), ({"more": 1}, "a field that is not known"),
+    ({"ranges": ["1.0"]}, "cannot be compared"), ({"ranges": [{"from": "1", "to": "2"}]}, "cannot be compared"), ({"ranges": [{"from": 1}]}, "cannot be compared"), ({"ranges": [{"from": "", "below": "", "upto": ""}]}, "cannot be compared"),
+    ({"ranges": [{"below": "odd"}]}, "cannot be compared"), ({"ranges": []}, "needs a version"), ({"kind": "port", "name": "0"}, "1 to 65535"), ({"kind": "port", "name": "65536"}, "1 to 65535"), ({"kind": "port", "name": "x"}, "1 to 65535"),
+    ({"good": ["1"]}, "a setting is written"), ({"kind": "setting", "name": "HKLM\\a|b"}, "a setting is written"), ({"kind": "setting", "name": "HKLM", "good": ["1"]}, "a setting is written"), ({"missing": "odd"}, "a setting is written"),
+    ({"links": ["http://x"]}, "https"), ({"links": ["https://x", "ftp://x"]}, "https")])
+def test_a_rule_that_is_not_right_is_refused_with_the_reason(change, says):
+    with pytest.raises(RuleError, match=says):
+        rule(**change)
+
+
+@pytest.mark.parametrize("change", [{}, {"title": "x" * rules.TEXT_MAX}, {"ranges": [{"below": "2.0"}]}, {"ranges": [], "versions": ["1"]}, {"kind": "port", "name": "1", "ranges": []}, {"kind": "port", "name": "65535", "ranges": []},
+                                    {"kind": "setting", "name": "HKLM\\a\\b|c", "good": ["1", "2"], "ranges": []}, {"links": ["https://x"]}, {"urgent": True}])
+def test_a_rule_at_the_limits_is_taken(change):
+    assert rule(**change).name
+
+
+def test_what_the_feeds_leave_out():
+    data = month_data([("CVE-1", "10.0.1.5", "5001", True)])
+    data["Vulnerability"] += [{"CVE": "CVE-2", "Remediations": None, "Threats": None}, {"CVE": "CVE-3", "Remediations": [{"ProductID": None, "FixedBuild": "1"}]}]
+    assert [e["cve"] for e in feeds.microsoft(data, {WIN: 0})[WIN]] == ["CVE-1"]
+    for empty in ({"containers": {"cna": {}}}, {"containers": {"cna": {"affected": None}}}):
+        assert feeds.cve_record(empty) == []
+    several = {"containers": {"cna": {"affected": [{"vendor": None, "product": "P", "versions": [{"status": "unaffected", "version": "3"}, {"status": "affected", "version": "2"}, {"status": "affected", "version": None}]}]}}}
+    assert feeds.cve_record(several) == [{"vendor": "", "product": "P", "ranges": [], "versions": ["2"]}]

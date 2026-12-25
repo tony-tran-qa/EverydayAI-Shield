@@ -19,6 +19,7 @@ publisher is counted, and named with its publisher; one that only runs something
 import subprocess
 from process_utils import could_not_look, run_hidden
 import hashlib
+import ntpath
 import os
 import re
 from collections import Counter
@@ -243,8 +244,8 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
                     continue
                 for pat in ai_patterns:
                     if re.search(pat, line, re.IGNORECASE):
-                        # Ollama in Run is expected if user installed it to start on boot
-                        if "ollama" in line.lower():
+                        # Ollama itself is expected when it was installed; its name somewhere else in the line proves nothing
+                        if ntpath.basename(program_of(line)).lower() in ("ollama.exe", "ollama app.exe"):
                             details.append(f"Ollama in startup (expected): {line.strip()[:80]}")
                         else:
                             issues.append(f"AI-related startup entry in {key}: {line.strip()[:80]}")

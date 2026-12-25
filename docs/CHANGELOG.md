@@ -19,6 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Known answers** (`[[answer]]` in `bulletins/products.toml`): when the public record does not say whether a program has the fix, one block with the fixed versions settles it. Versions that a record writes as `>= 2.45.0, < 2.45.4` are now compared too.
 - **Fixed:** after a card's button had finished, the new scan waited until you clicked OK on the message.
 - **MCP packages**, fixed: a server that is started with `cmd /c npx ...`, `pnpm dlx`, `npm exec` or `uv tool run` is judged like one with `npx`, and a range such as `name@^1.2.3` or `name@1` is not taken for a fixed version any more (`npm_spec.py`). The parameters of a server are not shown on the card, because one can be a key.
+- **Programs that start with Windows**, fixed: an entry is expected as Ollama only when it starts Ollama itself, not when the name stands somewhere in the line.
 - **Claude Code settings**, fixed: when a settings file cannot be read, the card says "Not fully checked" instead of PASS.
 - **Nmap health**, fixed: a script that finds several weaknesses at one port gives one line for each, with its own name and number. Before, only the first was named, and one that this PC does not have could give its name to another.
 - **Ollama activity**, fixed: nothing is said about versions behind when the installed version is not known, and a new major version is named.

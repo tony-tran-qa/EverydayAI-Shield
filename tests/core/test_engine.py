@@ -240,3 +240,41 @@ def test_the_same_change_in_the_history_is_one_line(caplog, minimal_config):
     with caplog.at_level(logging.INFO, "history-lines"):
         scan._scan()
     assert [r.message for r in caplog.records if "history" in r.message] == ["Findings history: a: WARN recorded, 3 times", "Findings history: b: WARN cleared"]
+
+
+def _engine(config, run_all):
+    return ScanEngine(type("R", (), {"run_all": staticmethod(run_all), "config": config})(), config, logging.getLogger("scan-lines"))
+
+
+def test_the_line_about_a_scan_counts_each_kind(caplog, minimal_config):
+    results = [CheckResult(str(n), status, "LOW", "m") for n, status in enumerate(["FAIL", "WARN", "WARN", "WARN-RISK", "WARN-RISK", "WARN-RISK", "PASS", "ERROR"])]
+    with caplog.at_level(logging.INFO, "scan-lines"):
+        _engine(minimal_config, lambda **k: results)._scan()
+    line = next(r.message for r in caplog.records if r.message.startswith("Scan complete"))
+    assert line.startswith("Scan complete: 8 checks | 1 FAIL | 3 WARN-RISK | 2 WARN")
+
+
+@pytest.mark.parametrize("changed, scans", [(False, 1), (True, 2)])
+def test_a_scan_that_runs_while_you_change_something_is_followed_by_another(minimal_config, changed, scans):
+    import threading
+    began, go_on, done = threading.Event(), threading.Event(), []
+
+    def run_all(**_k):
+        done.append(1)
+        began.set()
+        go_on.wait(5)
+        return []
+    scan = _engine(minimal_config, run_all)
+    first = threading.Thread(target=scan._scan)
+    first.start()
+    assert began.wait(5)
+    if changed:
+        scan._again = True
+    scan._scan()                                                        # the request while the first one runs
+    go_on.set()
+    first.join(5)
+    for _ in range(100):
+        if len(done) >= scans:
+            break
+        threading.Event().wait(0.02)
+    assert len(done) == scans
