@@ -18,6 +18,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Parts inside a program:** a weakness in Brotli, OpenSSL and others is now also looked for in Node.js, which carries them in itself (`bulletins/products.toml`).
 - **Known answers** (`[[answer]]` in `bulletins/products.toml`): when the public record does not say whether a program has the fix, one block with the fixed versions settles it. Versions that a record writes as `>= 2.45.0, < 2.45.4` are now compared too.
 - **Fixed:** after a card's button had finished, the new scan waited until you clicked OK on the message.
+- **Undo names only what no commit explains** (`undo/explain.py`): a changed file that is exactly what you committed or pushed is counted with its commit and not listed any more.
 - **A trusted browser extension is recognised by its number**, not only by its name: another one with the same name is judged like any other.
 - **Shield can look at the bulletins by itself** (`look_every_days`, off by default): once a day, in the background. What it finds is on the card at the next scan.
 - **Windows accounts** (`checks/check_windows_accounts.py`): a new administrator is a FAIL, a new account or a new Remote Desktop user a WARN, until you accept it with a reason. Read-only, without administrator rights.

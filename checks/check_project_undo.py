@@ -10,7 +10,8 @@ as they are now the new starting point, for example just before an AI agent star
 Nothing is put back by itself. A file is put back only while it still is what you were shown, and what it held is kept first. A new file is moved to the
 undo folder, never deleted. A name that can hold keys or passwords, and a file over 5 MB, is only listed. What git ignores is left out.
 
-PASS  - it looked; the card says how many files are different from the starting point.
+PASS  - it looked. The card counts the changes that your git history does not explain: a file that is byte for byte what you pushed, or what your last commit
+        holds, is known (undo/explain.py). Those come last in the window and can be put back as well.
 ERROR - a folder could not be looked at or its copies could not be written.
 SKIP  - no folder to look at.
 
@@ -24,7 +25,7 @@ from pathlib import Path
 import review
 from engine import CheckResult
 from project_files import SKIP, ask_git, git_program, project_folders, split
-from undo import compare
+from undo import compare, explain
 from undo.store import Store, UndoError
 
 CHECK_ID = "project_undo"
@@ -62,6 +63,12 @@ def _ignored_in(git: str):
     return ask
 
 
+def _explained(store, folder, found) -> dict:
+    """{path: which commit holds exactly this}"""
+    git = git_program()
+    return explain.explain(folder, found, store.get, lambda repo, *args: ask_git(git, repo, *args)) if git and found else {}
+
+
 def look(config: dict, store: Store) -> tuple:
     """-> ([(folder, snapshot now, [changes])], [notes], [what went wrong])"""
     folders, notes, skip = _folders(config)
@@ -79,7 +86,12 @@ def look(config: dict, store: Store) -> tuple:
 def run(config: dict) -> CheckResult:
     cfg, store = _cfg(config), Store()
     seen, notes, wrong = look(config, store)
-    lines = [f"{folder.name}: {c.path} is {compare.WORDS[c.kind]}" + (f" (moved: {c.moved})" if c.moved else "") for folder, _now, found in seen for c in found]
+    known = {folder: _explained(store, folder, found) for folder, _now, found in seen}
+    total = sum(len(found) for _f, _n, found in seen)
+    lines = [f"{folder.name}: {c.path} is {compare.WORDS[c.kind]}" + (f" (moved: {c.moved})" if c.moved else "") for folder, _now, found in seen for c in found if c.path not in known[folder]]
+    for folder, by in known.items():
+        for one in dict.fromkeys(by.values()):
+            notes.append(f"{folder.name}: {sum(v == one for v in by.values())} changed file(s) are exactly {one}")
     try:
         gone = store.tidy(int(cfg["keep_days"]), int(cfg["keep_mb"]))
         notes += [f"{gone} old snapshot(s) removed"] if gone else []
@@ -96,7 +108,15 @@ def run(config: dict) -> CheckResult:
                            remediation="Look at the lines above. A folder that is too big: list its subfolders in project_safety instead.")
     if not seen:
         return CheckResult(CHECK_ID, "SKIP", cfg["severity"], "No project folder to look at", notes)
-    return CheckResult(CHECK_ID, "PASS", cfg["severity"], f"{len(lines)} file(s) are different from your starting point" if lines else "Nothing changed since your starting point", shown + notes)
+    return CheckResult(CHECK_ID, "PASS", cfg["severity"], _message(total, len(lines)), shown + notes)
+
+
+def _message(total: int, open_: int) -> str:
+    if not total:
+        return "Nothing changed since your starting point"
+    if not open_:
+        return f"Every change is in your git history ({total} file(s) since your starting point)"
+    return f"{open_} changed file(s) that no commit explains" + (f"; {total - open_} more are in your git history" if total > open_ else "")
 
 
 # ---- the buttons on the card
@@ -115,10 +135,10 @@ def action(config: dict) -> tuple:
 _shown: dict = {}                                                          # what the window showed: exactly that is accepted or put back
 
 
-def _item(store, folder, history, c) -> review.Item:
+def _item(store, folder, history, c, known=None) -> review.Item:
     before, after = compare.seen_between(history, c)
     when = (f"between {before:%Y-%m-%d %H:%M} and {after:%H:%M}" if before and before.date() == after.date() else f"between {before:%Y-%m-%d %H:%M} and {after:%Y-%m-%d %H:%M}") if before and after else "not known"
-    facts = (("Folder", str(folder)), ("File", c.path), ("Changed", when))
+    facts = (("Folder", str(folder)), ("File", c.path), ("Changed", when), ("Known", f"Yes, exactly {known}" if known else "No commit holds this"))
     does = {"changed": "The file gets the content it had at your starting point. What it holds now is kept.", "gone": "The file is made again as it was at your starting point.",
             "new": "The file is moved to the undo folder. It is not deleted."}[c.kind]
     no = compare.why_not(c)
@@ -132,13 +152,14 @@ def review_items(config: dict) -> list:
         raise review.ReviewError("There is nothing to compare with yet. Press Scan Now first.")
     seen, _notes, wrong = look(config, store)
     _shown.clear()
-    items = []
+    items, rows, histories = [], [], {}
     for folder, _now, found in seen:
-        history = compare.History(store, folder)
-        for c in found[:PAGES - len(items)]:
-            item = _item(store, folder, history, c)
-            _shown[item.key] = (folder, c)
-            items.append(item)
+        by, histories[folder] = _explained(store, folder, found), compare.History(store, folder)
+        rows += [(folder, c, by.get(c.path)) for c in found]
+    for folder, c, known in sorted(rows, key=lambda r: r[2] is not None)[:PAGES]:       # what nobody wrote down comes first
+        item = _item(store, folder, histories[folder], c, known)
+        _shown[item.key] = (folder, c)
+        items.append(item)
     if wrong and not items:
         raise review.ReviewError(wrong[0])
     return items

@@ -286,6 +286,7 @@ It is **off** until you switch it on in the Configure tab, because it keeps copi
 2. Afterwards press **Look at the changes**. One page per file: the lines before (`-`) and now (`+`), and between which two scans it changed.
 3. **It is fine**, or **Put it back**.
 
+- **Known changes are not listed one by one:** a file that is now, byte for byte, what you pushed or what your last commit holds is explained by your git history. The card counts those with the commit, and names only the rest. The window shows the rest first. This says what the content is, not who typed it.
 - **Folders:** the same as for `project_safety` (its `folders` and `skip_folders`).
 - **Every scan** compares sizes and times and reads only files that are new or changed.
 - **Nothing is put back by itself.** A file is put back only while it still is what the page showed; if you worked on it since, it is left alone. What it held is kept first, so putting back can be undone too. A new file is moved to the undo folder, never deleted.

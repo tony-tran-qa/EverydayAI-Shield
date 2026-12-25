@@ -152,8 +152,8 @@ green = "It is committed, and nothing has vanished."
 yellow = "Many files are gone, or work was not committed or pushed for days. Get the files back, commit or push. If it is meant to be so, press Acknowledge."
 
 [project_undo]
-shows = "What changed in your project folders since your starting point. This card stays green when something changed: it only counts."
-green = "The card says how many files are different."
+shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."
+green = "The card names the changed files that no commit holds. A file that is exactly what you committed or pushed is known and only counted."
 button = "Look at the changes: one file after the other, and you can put it back. Start from now (here, in the details): takes the folders as they are now as the new starting point."
 
 [python_packages]

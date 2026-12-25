@@ -468,7 +468,7 @@ def test_the_check_says_what_changed(config, folder):
     (folder / "sub" / "b.txt").rename(folder / "c.txt")
     (folder / ".env").write_text("K=1")
     r = pu.run(config)
-    assert r.status == "PASS" and r.message == "4 file(s) are different from your starting point"
+    assert r.status == "PASS" and r.message == "4 changed file(s) that no commit explains"
     assert r.details[:4] == ["Demo: .env is new", "Demo: a.txt is changed", "Demo: c.txt is new (moved: sub/b.txt)", "Demo: sub/b.txt is gone (moved: c.txt)"]
     assert any("1 only listed" in d for d in r.details)
     ok, lines = pu.action(config)
