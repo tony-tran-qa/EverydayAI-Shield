@@ -19,8 +19,9 @@ def book_of(log) -> Book:
 
 
 def digests(rows) -> dict:
-    """{number: SHA-256 of the line as it was written down}, for every numbered approval. The first line with a number is the approval."""
-    return {r["id"]: digest(json.dumps(r, sort_keys=True, ensure_ascii=False).encode("utf-8")) for r in reversed(rows)
+    """{number: SHA-256 of the line as it was written down}, for every numbered approval. The first line with a number is the approval.
+    The link to the line before it is left out: when another line is changed, this one is still what was signed."""
+    return {r["id"]: digest(json.dumps({k: v for k, v in r.items() if k != "chain"}, sort_keys=True, ensure_ascii=False).encode("utf-8")) for r in reversed(rows)
             if r.get("lasts") == "limited" and r.get("decision") != "revoked" and r.get("id")}
 
 

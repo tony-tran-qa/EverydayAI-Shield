@@ -66,11 +66,26 @@ def test_a_line_that_was_changed_or_taken_out_shows_although_the_log_looks_right
     pc.sign("A-0001", "A-0003")
     pc.rewrite(lambda rows: [{**r, "scope": "everything"} if r.get("id") == "A-0001" and r["lasts"] == "limited" else r for r in rows])
     states, gone = pc.states()
-    assert states["A-0001"] == "changed" and gone == []
+    assert states == {"A-0001": "changed", "A-0003": "signed"} and gone == []              # only the one that was changed
     r = ck.run({})
     assert r.status == "FAIL" and "[!] A-0001 was changed after you signed it" in r.details and "not as you signed them" in r.message and "AI Evidence" in r.remediation
     pc.rewrite(lambda rows: [r for r in rows if r.get("id") != "A-0003"])
     assert pc.states()[1] == ["A-0003"] and "[!] A-0003 is gone from the approvals log" in ck.run({}).details
+
+
+def test_the_line_itself_must_be_there_an_answer_or_an_end_is_not_enough(pc):
+    pc.book.new_key()
+    pc.sign()
+    pc.log.take_back("A-0002", "stop")
+    pc.rewrite(lambda rows: [r for r in rows if not (r["lasts"] == "limited" and r["decision"] == "approved" and r["id"] in ("A-0001", "A-0002"))])
+    assert pc.states() == ({"A-0003": "signed"}, ["A-0001", "A-0002"])                    # an answer to A-0001 and the end of A-0002 are left
+
+
+def test_a_second_line_with_the_same_number_does_not_take_its_place(pc):
+    pc.book.new_key()
+    pc.sign()
+    pc.log._add(lambda rows, now: {**{k: v for k, v in rows[0].items() if k != "chain"}, "scope": "everything"})
+    assert pc.states()[0]["A-0001"] == "signed" and view.entries(pc.log.rows(), NOW)[-1].scope == "demo"
 
 
 def test_the_card_counts_the_signed_ones(pc):
@@ -120,6 +135,10 @@ def test_a_book_that_is_not_in_order_signs_nothing(pc):
     good = lines.read_text(encoding="utf-8")
     lines.write_text(good.replace("my words", "MY words"), encoding="utf-8")
     assert pc.states() == ({}, [])
+    lines.write_text(good, encoding="utf-8")
+    pc.book.sign("other", "one more", "a" * 64)
+    lines.write_text(lines.read_text(encoding="utf-8").replace("one more", "two more"), encoding="utf-8")
+    assert pc.states() == ({}, [])                                                        # the first line is still right, but the book is not
     lines.write_text(good, encoding="utf-8")
     (pc.book.folder / bk.KEYS).write_text("{", encoding="utf-8")
     assert pc.states() == ({}, [])
