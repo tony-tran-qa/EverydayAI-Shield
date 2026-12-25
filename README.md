@@ -503,6 +503,10 @@ Many tools start PowerShell with `-EncodedCommand`. The check decodes each paylo
 ```
 
 An entry matches only when **both** the task name starts with `name_prefix` **and** the command contains `command_contains`, so a lookalike task name with a different command is still flagged. If an entry no longer matches any task (the task was deleted or renamed), the check shows a `WARN` ("allowed scheduled-task entries no longer match any task") asking you to remove it. Restart the Shield after editing `config.json`.
+
+**Better: sign it.** An entry in the settings knows a task only by its name and folder, so a script in that folder can be changed without a word. **Sign my tasks...** on the card shows each task with the scripts behind it (also a `.ps1` that is started by a `.vbs`) and signs their content with [your own signature](docs/OWN_SIGNATURE.md): one PIN for all. Signed tasks take one line on the card. When a script changes, or what the task starts, or as whom, the card turns yellow and names it. A task that is not in the settings can be signed as well. What is not covered: data files, modules that a script loads by name, and names that a script puts together while it runs.
+
+Programs that start with Windows are counted by publisher when Windows confirms their signature. One without a valid signature, and one that only runs something else (`powershell.exe`, `rundll32.exe` and the like), is listed by itself.
 ---
 ## Quick Start
 
@@ -741,6 +745,8 @@ EverydayAI-Shield/
 ├── house_rules.toml         # What an AI agent must never do
 ├── pc_settings.toml         # The Windows settings that pc_settings compares
 ├── undo/                    # Copies of project files: what changed since the starting point, and putting a file back
+├── task_facts.py            # What a scheduled task starts: its command, as whom, and the scripts behind it
+├── publishers.py            # Who signed a program, as Windows checks it
 ├── process_facts.py         # What Windows itself knows about a process: program, command line, folder, start
 ├── project_files.py         # Your project folders, and git asked in a way that only reads
 ├── mcp_tools/               # MCP tools: finding the servers, asking one for its list, and what you accepted

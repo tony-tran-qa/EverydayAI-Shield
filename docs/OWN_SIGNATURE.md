@@ -51,6 +51,7 @@ It fits where all four are true:
 | **A check file you add** (`approve_check.py`) | yes | the SHA-256 of the file | It runs with your rights at every scan |
 | **Accepted** extensions, ports, accounts, MCP servers and tools | yes | the list after a change | An entry that you did not make shows |
 | **Settings that switch protection off** | yes | the changed settings | The same |
+| **Your own scheduled tasks** | **done** | the task and the content of every script behind it | A script that is changed later shows. A name and a folder in the settings do not tell that |
 | **Your own products** explaining what they do | **done** | which product may explain which websites | See [Sign-And-Recognize](SIGN_AND_RECOGNIZE.md) |
 | **Sending data to an AI service** by a routine | yes | which program, what, where to, until when | A standing permission that cannot be written by the program that uses it |
 | **A release** | yes | the hash of the commit | git can also sign commits and tags itself |

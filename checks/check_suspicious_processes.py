@@ -10,14 +10,30 @@ Looks for:
 - PowerShell with encoded commands (common obfuscation); the payload is decoded and judged. A command from a tool you accepted
   (trusted_encoded_parents) whose only red flag is a web address is a WARN-RISK with the full decoded text, not a FAIL
 - curl/wget running outside expected dirs
+
+A scheduled task of yours can be signed (the button Sign my tasks...): with your PIN, for its command and for the content of every script behind it. It then takes one line for all of them, and
+a WARN names the script when one is changed later. An allowed task in the settings is known only by its name and folder. A program that starts with Windows and has a valid signature of its
+publisher is counted, and named with its publisher; one that only runs something else (a script host) stays in the list.
 """
 
 import subprocess
 from process_utils import could_not_look, run_hidden
 import hashlib
+import os
 import re
+from collections import Counter
 from pathlib import Path
+
+import publishers
+import task_facts
+from ai_evidence import said
 from engine import CheckResult
+from own_signature.book import Book, BookError
+
+CHECK_ID = "suspicious_processes"
+ACTION = "Sign my tasks..."
+KIND = "tasks"                                                    # in the book of signatures
+_asked: dict = {}                                                 # what the questions were about: exactly that is signed
 
 
 SAFE_SCHTASK_OWNERS = {
@@ -47,46 +63,76 @@ def _entry_matches(entry, task_name: str, task_cmd: str) -> bool:
 STALE_PREFIX = "Stale allowlist entry"
 
 
+# Starts a detail line about a task that is not as you signed it. run() turns it into a WARN.
+CHANGED_PREFIX = "[~] Not as you signed it"
+
+RISKY_TASKS = [re.compile(p, re.IGNORECASE) for p in (
+    r"powershell.*-enc",       # encoded PS command
+    r"powershell.*-w.*hidden", # hidden window
+    r"cmd.*\/c.*curl",
+    r"node.*http",
+    r"python.*socket",
+    r"wscript",
+    r"mshta",
+)]
+
+
+def _book() -> Book:
+    return Book()
+
+
+def _signed_tasks() -> dict:
+    """{name: SHA-256} of all that you signed about tasks. {} when nothing is, or when the book is not in order: then no signature counts."""
+    try:
+        return _book().things_for(KIND)
+    except BookError:
+        return {}
+
+
+def _tasks() -> list:
+    """[(name, command)] of every scheduled task, each pair once."""
+    result = run_hidden(
+        ["schtasks", "/query", "/fo", "LIST", "/v"],
+        capture_output=True, text=True, timeout=15
+    )
+    name, seen = "", []
+    for line in result.stdout.splitlines():
+        if line.startswith("TaskName:"):
+            name = line.split(":", 1)[-1].strip()
+        elif "Task To Run:" in line:
+            command = line.split(":", 1)[-1].strip()
+            if command and name:
+                seen.append((name, command))
+    return list(dict.fromkeys(seen))
+
+
+def _is_risky(command: str) -> bool:
+    return any(p.search(command) for p in RISKY_TASKS)
+
+
 def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
     issues, details = [], []
     try:
-        result = run_hidden(
-            ["schtasks", "/query", "/fo", "LIST", "/v"],
-            capture_output=True, text=True, timeout=15
-        )
-        # Parse tasks — look for ones running node/python/powershell with suspicious args
-        task_name = ""
-        task_cmd = ""
-        seen_tasks = []  # every (name, command) pair, used to spot stale allowlist entries
-        for line in result.stdout.splitlines():
-            if line.startswith("TaskName:"):
-                task_name = line.split(":", 1)[-1].strip()
-                task_cmd = ""
-            elif "Task To Run:" in line:
-                task_cmd = line.split(":", 1)[-1].strip()
-                if task_cmd and task_name:
-                    seen_tasks.append((task_name, task_cmd))
-                    # Flag tasks running AI-adjacent binaries with suspicious patterns
-                    risky_patterns = [
-                        r"powershell.*-enc",      # encoded PS command
-                        r"powershell.*-w.*hidden", # hidden window
-                        r"cmd.*\/c.*curl",
-                        r"node.*http",
-                        r"python.*socket",
-                        r"wscript",
-                        r"mshta",
-                    ]
-                    for pat in risky_patterns:
-                        if re.search(pat, task_cmd, re.IGNORECASE):
-                            # Check if it's from a known-safe owner
-                            owner_safe = any(s in task_name.lower() for s in SAFE_SCHTASK_OWNERS)
-                            if is_allowed_task(task_name, task_cmd, allowed_tasks):
-                                details.append(f"Allowed scheduled task (config): {task_name}")
-                            elif not owner_safe:
-                                issues.append(f"Suspicious scheduled task: '{task_name}' runs: {task_cmd[:80]}")
-                            break
+        seen_tasks, signed = _tasks(), _signed_tasks()
         if not seen_tasks:
             could_not_look("the scheduled tasks (Windows gave no list that could be read)")
+        same, other = [], {}                                      # signed, and still so; signed, but not so any more: what is different
+        for name in dict.fromkeys(n for n, _c in seen_tasks if n in signed):
+            task = task_facts.look(name)
+            other[name] = [task.problem] if task.problem else task_facts.changed(task, signed)
+            if not other[name]:
+                same.append(name)
+                del other[name]
+        for name, command in seen_tasks:
+            if name in same or not _is_risky(command):
+                continue
+            if is_allowed_task(name, command, allowed_tasks):
+                details.extend([] if name in other else [f"Allowed scheduled task (config): {name}"])
+            elif not any(s in name.lower() for s in SAFE_SCHTASK_OWNERS):          # not from a known-safe owner
+                issues.append(f"Suspicious scheduled task: '{name}' runs: {command[:80]}" + (f" (not as you signed it: {', '.join(other.pop(name))})" if name in other else ""))
+        details += [f"{CHANGED_PREFIX}: {name}: {', '.join(what)}" for name, what in other.items()]
+        if same:
+            details.append(f"{len(same)} scheduled task(s) are exactly as you signed them, with every script behind them: {', '.join(same)}")
         # An allowlist entry that matches no existing task is left over (task deleted or renamed):
         # report it so it gets removed. Skipped when the query returned nothing at all.
         if seen_tasks:
@@ -102,6 +148,79 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
     return issues, details
 
 
+# ---- the button: sign tasks of your own
+
+def _to_sign(config: dict) -> list:
+    """[(Task, why it is asked)]: tasks that are allowed or reported now, and those that are not as you signed them. One that Windows says nothing about is left out."""
+    allowed, signed, out = (config.get("checks", {}).get(CHECK_ID) or {}).get("allowed_tasks", []), _signed_tasks(), {}
+    for name, command in _tasks():
+        known = is_allowed_task(name, command, allowed)
+        reported = _is_risky(command) and not known and not any(s in name.lower() for s in SAFE_SCHTASK_OWNERS)
+        if not (name in signed or known or reported):
+            continue
+        task = task_facts.look(name)
+        if not task.problem and (what := task_facts.changed(task, signed)):
+            out[name] = (task, f"You signed it before. Changed since then: {', '.join(what)}." if name in signed else
+                         "Your settings allow it, by its name and folder only." if known else "Shield reports it as suspicious now. Sign it only when you made it yourself.")
+    return list(out.values())
+
+
+def action_choices(config: dict) -> list:
+    """[(task, question)]: one yes for each, one PIN for all."""
+    _asked.clear()
+    try:
+        found = _to_sign(config)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    _asked.update({task.name: task for task, _why in found})
+    return [(task.name, f"Is this scheduled task yours, and are its scripts as they should be?\n\n{task.name}\nIt starts: {'; '.join(task.runs)[:300]}\n\n{why}\n\n"
+             + ("Scripts behind it:\n" + "\n".join(f"{path}  ({'changed ' + when if when else 'not there'})" for path, when in task.files[:12]) + ("\n..." if len(task.files) > 12 else "") if task.files else "No script is behind it.")
+             + "\n\nYes: it is quiet from then on, until the task or one of these files changes. After your answers Windows asks for your PIN, finger or face, once for all.") for task, why in found]
+
+
+def action(config: dict, chosen) -> tuple:
+    tasks = [_asked[name] for name in chosen if name in _asked]
+    if not tasks:
+        return False, ["Nothing was signed."]
+    for task in tasks:
+        if task_facts.look(task.name).things != task.things:
+            return False, [f"Nothing was signed: {task.name} is not as you were shown any more. Look at it again."]
+    names = ", ".join(t.name for t in tasks)
+    try:
+        signed, _seconds = _book().sign(KIND, f"These scheduled tasks are mine, with the scripts behind them as they are now: {names}", things={k: v for t in tasks for k, v in t.things.items()})
+    except BookError as exc:
+        return False, [f"{exc}." + (" Make it on the card Own Signature first." if "no key yet" in str(exc) else "")]
+    return True, [f"{signed.number}: {len(tasks)} task(s) signed."]
+
+
+# ---- programs that start with Windows
+
+# Signed by Microsoft or another publisher, but what counts is what they are told to run.
+HOSTS = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "msiexec.exe", "conhost.exe", "wsl.exe", "bash.exe",
+         "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "java.exe", "javaw.exe", "explorer.exe", "forfiles.exe", "schtasks.exe", "wmic.exe", "installutil.exe", "msbuild.exe"}
+_VALUE = re.compile(r"^\s*(.+?)\s{2,}REG_\w+\s+(\S.*)$")
+
+
+def program_of(line: str) -> str:
+    """The program file in a line of `reg query`, or '' when it cannot be told or only runs something else."""
+    m = _VALUE.match(line)
+    value = os.path.expandvars(m[2]).strip() if m else ""
+    found = re.match(r'"([^"]+)"|(.+?\.exe)(?=\s|$)', value, re.IGNORECASE)
+    path = (found[1] or found[2]) if found else ""
+    return path if path.lower().endswith(".exe") and re.split(r"[\\/]", path.lower())[-1] not in HOSTS else ""
+
+
+def _by_publisher(lines: list) -> list[str]:
+    """The entries whose program has a valid signature as one line, the others one by one."""
+    programs = {line: program_of(line) for line in lines}
+    known = publishers.signed_by([p for p in programs.values() if p])
+    count = Counter(known[p] for p in programs.values() if p in known)
+    out = [f"Run key entry: {line.strip()[:80]}" for line, p in programs.items() if p not in known]
+    if count:
+        out.append(f"{sum(count.values())} program(s) that start with Windows have a valid signature of their publisher: " + ", ".join(f"{who} ({n})" for who, n in count.most_common()))
+    return out
+
+
 def check_registry_run_keys() -> tuple[list[str], list[str]]:
     issues, details = [], []
     run_keys = [
@@ -113,6 +232,7 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
         r"node\b", r"python\b", r"ollama", r"claude",
         r"npx", r"uvx", r"powershell.*-enc"
     ]
+    plain = []
     for key in run_keys:
         try:
             result = run_hidden(
@@ -131,11 +251,11 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
                             issues.append(f"AI-related startup entry in {key}: {line.strip()[:80]}")
                         break
                 else:
-                    details.append(f"Run key entry: {line.strip()[:80]}")
+                    plain.append(line)
         except Exception as e:
             details.append(f"Registry check error ({key}): {e}")
             could_not_look("the programs that start with Windows (registry)")
-    return issues, details
+    return issues, details + _by_publisher(plain)
 
 
 # -EncodedCommand with any PowerShell abbreviation (-e, -ec, -enc ...) followed by a long
@@ -230,7 +350,7 @@ def get_powershell_command_lines() -> list[str]:
 
 
 def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
-    issues, details = [], []
+    issues, details, quiet = [], [], Counter()
     try:
         for line in find_encoded_commands(get_powershell_command_lines()):
             source = ""
@@ -245,15 +365,16 @@ def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
             elif suspicious:
                 issues.append(f"Suspicious encoded PowerShell command running{started}, id {_payload_id(line)}, decoded: {preview}")
             else:
-                details.append(f"Encoded PowerShell with benign-looking payload (tool wrapper?): {preview}")
+                who = said.who(decoded)
+                quiet[f"Encoded PowerShell with benign-looking payload, from {who} by its own word" if who else f"Encoded PowerShell with benign-looking payload (tool wrapper?): {preview}"] += 1
     except Exception as e:
         details.append(f"PowerShell check error: {e}")
         could_not_look("the running PowerShell commands")
-    return issues, details
+    return issues, details + [text + (f" ({n} times)" if n > 1 else "") for text, n in quiet.items()]
 
 
 def run(config: dict) -> CheckResult:
-    check_id = "suspicious_processes"
+    check_id = CHECK_ID
     severity = config.get("checks", {}).get(check_id, {}).get("severity", "HIGH")
     all_issues = []
     all_details = []
@@ -290,6 +411,15 @@ def run(config: dict) -> CheckResult:
                 "The tool is one you accepted (config: checks.suspicious_processes.trusted_encoded_parents), and nothing in the command is a download "
                 "cradle or an in-memory execution. Read the decoded text above; it is shown in full. If you did not ask for it, treat it as FAIL."
             )
+        )
+
+    changed = [d for d in all_details if d.startswith(CHANGED_PREFIX)]
+    if changed:
+        return CheckResult(
+            check_id=check_id, status="WARN", severity=severity,
+            message=f"{len(changed)} scheduled task(s) are not as you signed them",
+            details=all_details,
+            remediation=f"Did you change the script yourself? Then press {ACTION} and sign it again. If not, find out what changed it before the task runs again."
         )
 
     stale = [d for d in all_details if d.startswith(STALE_PREFIX)]

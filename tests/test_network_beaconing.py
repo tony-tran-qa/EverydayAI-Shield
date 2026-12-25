@@ -59,6 +59,13 @@ class TestRunFindings:
     def test_no_connections_passes(self, monkeypatch):
         assert run_with(monkeypatch, []).status == "PASS"
 
+    def test_several_connections_to_one_place_are_one_line(self, monkeypatch):
+        r = run_with(monkeypatch, [conn("1.1.1.1"), conn("1.1.1.1"), conn("4.4.4.4")], {"1.1.1.1": "api.anthropic.com"})
+        assert r.status == "WARN" and "1 connection(s) to look at" in r.message and "Active AI process connections: 3" in r.details
+        assert sum("api.anthropic.com" in d and d.endswith("(2 connections)") for d in r.details) == 1 and sum("4.4.4.4" in d and "connections)" not in d for d in r.details) >= 1
+        r = run_with(monkeypatch, [conn("4.4.4.4"), conn("4.4.4.4")])
+        assert "1 connection(s) to look at" in r.message
+
     def test_known_safe_host_passes(self, monkeypatch):
         r = run_with(monkeypatch, [conn("1.1.1.1")], {"1.1.1.1": "api.anthropic.com"})
         assert r.status == "PASS"

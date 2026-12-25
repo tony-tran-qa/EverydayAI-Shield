@@ -18,6 +18,13 @@ _spec = importlib.util.spec_from_file_location(
 sp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sp)
 
+
+@pytest.fixture(autouse=True)
+def nothing_signed(monkeypatch):
+    """The book of signatures of the PC that runs the tests is never read."""
+    monkeypatch.setattr(sp, "_signed_tasks", lambda: {})
+
+
 CONFIG = {"checks": {"suspicious_processes": {"enabled": True, "severity": "HIGH"}}}
 B64 = "SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"
 

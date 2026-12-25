@@ -16,6 +16,7 @@ confirms that the connection belongs to it, the connection is known and the card
 
 import json
 import subprocess
+from collections import Counter
 import process_facts
 from process_utils import own_processes, run_hidden
 import re
@@ -235,8 +236,9 @@ def run(config: dict) -> CheckResult:
     facts = {c["pid"]: process_facts.facts(c["pid"]) for c in ai_conns if c["pid"] in signed_by}          # at once: a short run may be over soon
     asked = asked_names() if config.get("checks", {}).get(check_id, {}).get("use_dns_cache", True) else {}
 
-    for conn in ai_conns:
-        remote = conn["remote_ip"]
+    lines = Counter((c["process"], c["pid"], c["remote_ip"], c["remote_port"]) for c in ai_conns)
+    for conn in {(c["process"], c["pid"], c["remote_ip"], c["remote_port"]): c for c in ai_conns}.values():        # several to one place are one line
+        remote, same = conn["remote_ip"], lines[conn["process"], conn["pid"], conn["remote_ip"], conn["remote_port"]]
         proc = conn["process"]
         port = conn["remote_port"]
 
@@ -245,7 +247,7 @@ def run(config: dict) -> CheckResult:
         conn["remote_host"] = hostname
 
         conn_str = f"{proc} (PID {conn['pid']}) -> {hostname} [{remote}]:{port}"
-        details.append(f"  {conn_str}")
+        details.append(f"  {conn_str}" + (f" ({same} connections)" if same > 1 else ""))
 
         # Check against suspicious domain list
         for sus_domain in suspicious_domains:
