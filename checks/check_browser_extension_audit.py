@@ -54,17 +54,27 @@ WORDS = {"ask": "Do you use this extension, and is it all right that it has thes
 _open: list = []                                 # what the last scan reported and can be accepted, for the button on the card
 
 
-def load_accepted(path=None) -> dict:
-    """{extension id: {"name", "rights", "reason", "date"}}. {} when there is none. ReviewError when the list is damaged: it is not replaced by an empty one."""
+def _load() -> dict:
+    """{"accepted": {extension id: {"name", "rights", "reason", "date"}}, "trusted": {name on the whitelist: [ids]}}. ReviewError when the list is damaged: it is not replaced by an empty one."""
     try:
-        found = json.loads(Path(path or ACCEPTED).read_text(encoding="utf-8"))["accepted"]
-        if not isinstance(found, dict) or not all(isinstance(v, dict) and isinstance(v.get("rights"), list) for v in found.values()):
+        data = json.loads(ACCEPTED.read_text(encoding="utf-8"))
+        accepted, trusted = data["accepted"], data.get("trusted", {})
+        if not isinstance(accepted, dict) or not all(isinstance(v, dict) and isinstance(v.get("rights"), list) for v in accepted.values()):
             raise ValueError
-        return found
+        if not isinstance(trusted, dict) or not all(isinstance(v, list) for v in trusted.values()):
+            raise ValueError
+        return {"accepted": accepted, "trusted": trusted}
     except FileNotFoundError:
-        return {}
+        return {"accepted": {}, "trusted": {}}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise review.ReviewError("The list of extensions that you accepted cannot be read.") from exc
+
+
+def _save(data) -> None:
+    ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ACCEPTED.with_name(ACCEPTED.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, ACCEPTED)
 
 
 def normalize_name(name: str) -> str:
@@ -188,10 +198,12 @@ def run(config: dict) -> CheckResult:
     warnings = []
     _open.clear()
     try:
-        accepted = load_accepted()
+        data = _load()
     except review.ReviewError as exc:
-        accepted = {}
+        data = {"accepted": {}, "trusted": None}                 # no list to compare with, and none is made
         details.append(f"{exc} So nothing counts as accepted")
+
+    accepted, trusted, first = data["accepted"], data["trusted"], {}
 
     ext_dirs = get_chrome_extension_dirs()
     if not ext_dirs:
@@ -215,10 +227,16 @@ def run(config: dict) -> CheckResult:
             name = info["name"]
             perms = info["permissions"] + info.get("host_permissions", [])
 
-            # Skip whitelisted extensions
-            if normalize_name(name) in whitelist:
-                details.append(f"  [whitelisted] {name}")
-                continue
+            # Skip whitelisted extensions. A name can be copied, the number cannot: the numbers that have it at the first look are the trusted ones
+            plain = normalize_name(name)
+            if plain in whitelist:
+                numbers = (trusted or {}).get(plain)
+                if numbers is None:
+                    first.setdefault(plain, set()).add(info["id"])
+                if (numbers is None and trusted is not None) or info["id"] in (numbers or []):
+                    details.append(f"  [whitelisted] {name}")
+                    continue
+                details.append(f"  {name} ({info['id']}) has the name of an extension you trust, but it is another one")
 
             # Tier 1: high-risk permissions -- flag individually
             high_found = []
@@ -274,6 +292,11 @@ def run(config: dict) -> CheckResult:
                     f"{where} has elevated permission(s): {', '.join(elevated_found)}"
                 )
 
+    if first and trusted is not None:
+        try:
+            _save({"accepted": accepted, "trusted": {**trusted, **{k: sorted(v) for k, v in first.items()}}})
+        except OSError:
+            could_not_look("the numbers of the trusted extensions could not be written down")
     details.insert(0, f"Total extensions scanned: {total_extensions}")
 
     if issues:
@@ -331,16 +354,14 @@ def review_accept(config: dict, item, reason: str) -> bool:
     if not reason:
         raise review.ReviewError("Type a reason first: a few words are enough.")
     number, *rights = item.key.split("|")
-    accepted = load_accepted()
+    data = _load()
+    accepted = data["accepted"]
     old = accepted.get(number, {}).get("rights", [])
     if set(rights) <= set(old):
         return False
     accepted[number] = {"name": item.title, "rights": sorted({*old, *rights}), "reason": reason[:300], "date": datetime.now().date().isoformat()}
     try:
-        ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ACCEPTED.with_name(ACCEPTED.name + ".tmp")
-        tmp.write_text(json.dumps({"accepted": accepted}, indent=1, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, ACCEPTED)
+        _save(data)
     except OSError as exc:
         raise review.ReviewError(f"The list of accepted extensions could not be written ({type(exc).__name__}).") from exc
     return True

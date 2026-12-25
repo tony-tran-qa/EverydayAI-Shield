@@ -262,7 +262,7 @@ class TestAccept:
         be.review_accept(cfg(), be.review_items(cfg())[0], "x")
         (vdir / "manifest.json").write_text(json.dumps({"name": "Ad Stop", "permissions": ["cookies"]}))
         be.review_accept(cfg(), be.review_items(cfg())[0], "x")
-        assert be.load_accepted()["a" * 32]["rights"] == ["cookies", "history"]
+        assert be._load()["accepted"]["a" * 32]["rights"] == ["cookies", "history"]
 
     def test_another_extension_with_the_same_name_is_not_accepted(self, chrome):
         chrome("Ad Stop", ["<all_urls>"], ext_id="a" * 32)
@@ -288,7 +288,7 @@ class TestAccept:
     def test_a_damaged_list_accepts_nothing_and_is_not_overwritten(self, chrome):
         chrome("Ad Stop", ["<all_urls>"], ext_id="a" * 32)
         be.ACCEPTED.parent.mkdir()
-        for text in ("{", "[]", json.dumps({"accepted": {"a" * 32: {"rights": "all"}}}), json.dumps({"accepted": []})):
+        for text in ("{", "[]", json.dumps({"accepted": {"a" * 32: {"rights": "all"}}}), json.dumps({"accepted": []}), json.dumps({"accepted": {}, "trusted": []}), json.dumps({"accepted": {}, "trusted": {"x": "y"}})):
             be.ACCEPTED.write_text(text, encoding="utf-8")
             r = be.run(cfg())
             assert r.status == "WARN" and any("cannot be read" in d for d in r.details)
@@ -302,3 +302,41 @@ class TestAccept:
         monkeypatch.setattr(be.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError()))
         with pytest.raises(review.ReviewError, match="PermissionError"):
             be.review_accept(cfg(), item, "x")
+
+
+class TestTrustedName:
+    def test_another_extension_with_a_trusted_name_is_judged_as_any_other(self, chrome):
+        chrome("Claude", ["debugger"], ext_id="a" * 32)
+        r = be.run(cfg(["claude"]))
+        assert r.status == "PASS" and "  [whitelisted] Claude" in r.details and be._load()["trusted"] == {"claude": ["a" * 32]}
+        before = be.ACCEPTED.stat().st_mtime_ns
+        be.run(cfg(["claude"]))
+        assert be.ACCEPTED.stat().st_mtime_ns == before                                   # written once
+        chrome("Claude", ["debugger"], ext_id="b" * 32)
+        r = be.run(cfg(["claude"]))
+        assert r.status == "FAIL" and any("another one" in d and "b" * 32 in d for d in r.details) and "  [whitelisted] Claude" in r.details
+        assert be.review_accept(cfg(["claude"]), be.review_items(cfg(["claude"]))[0], "from the other store") and be.run(cfg(["claude"])).status == "PASS"
+        assert be._load()["trusted"] == {"claude": ["a" * 32]}
+
+    def test_all_that_are_there_at_the_first_look_are_trusted_and_a_name_that_is_added_later_as_well(self, chrome):
+        chrome("Claude", ["debugger"], ext_id="a" * 32)
+        chrome("Claude", ["debugger"], ext_id="b" * 32)
+        chrome("Tool", ["proxy"], ext_id="c" * 32)
+        be.run(cfg(["claude"]))
+        be.review_accept(cfg(["claude"]), be.review_items(cfg(["claude"]))[0], "mine")
+        assert be.run(cfg(["Claude", "tool"])).status == "PASS" and be._load()["trusted"] == {"claude": ["a" * 32, "b" * 32], "tool": ["c" * 32]}
+        assert list(be._load()["accepted"]) == ["c" * 32]
+
+    def test_with_a_damaged_list_a_name_is_not_trusted_and_nothing_is_written(self, chrome):
+        chrome("Claude", ["debugger"], ext_id="a" * 32)
+        be.ACCEPTED.parent.mkdir()
+        be.ACCEPTED.write_text("{", encoding="utf-8")
+        assert be.run(cfg(["claude"])).status == "FAIL" and be.ACCEPTED.read_text(encoding="utf-8") == "{"
+
+    def test_when_the_numbers_cannot_be_written_that_is_no_all_clear(self, chrome, monkeypatch):
+        import process_utils
+        chrome("Claude", ["debugger"])
+        seen = process_utils.start_looking()
+        monkeypatch.setattr(be.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError()))
+        be.run(cfg(["claude"]))
+        assert seen == ["the numbers of the trusted extensions could not be written down"]
