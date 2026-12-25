@@ -482,3 +482,78 @@ def test_settings_reach_the_result(pc):
     assert pc.run().severity == "HIGH"
     pc.cfg["severity"] = "LOW"
     assert pc.run().severity == "LOW"
+
+
+# ---- several projects in one folder, with a stand-in for git
+
+@pytest.fixture
+def many(pc, monkeypatch):
+    """`many.heads`: {project: commit}, `many.trees`: {commit: its files}, `many.fails`: the projects git gives no answer for."""
+    pc.heads, pc.trees, pc.fails, pc.commits = {}, {}, set(), []
+    monkeypatch.setattr(ps, "git_program", lambda: "git")
+    monkeypatch.setattr(ps, "tree", lambda _g, _r, commit: set(pc.trees.get(commit, ())))
+
+    def ask(_git, repo):
+        if repo.name in pc.fails:
+            raise OSError("git gave no answer")
+        return {"head": pc.heads.get(repo.name, "h"), "open": [], "commits": pc.commits, "remote": True}
+    monkeypatch.setattr(ps, "look_repo", ask)
+
+    def project(name, files=0):
+        (pc.folder / name / ".git").mkdir(parents=True)
+        fill(pc.folder / name, files)
+    pc.project = project
+    return pc
+
+
+def test_what_another_commit_of_an_inner_project_took_away_has_not_vanished(many):
+    many.project("one", 40)
+    many.project("two", 40)
+    many.heads, many.trees = {"one": "a", "two": "a"}, {"a": [f"f{n}.txt" for n in range(40)], "b": []}
+    many.run()
+    shutil.rmtree(many.folder / "one")
+    many.project("one", 1)
+    many.heads["one"] = "b"
+    assert many.run().status == "PASS"
+    for n in range(30):
+        (many.folder / "two" / f"f{n}.txt").unlink()
+    r = many.run()
+    assert len(bad(r)) == 1 and "30 files vanished within an hour, most of them from two: two/f0.txt" in bad(r)[0] and "git can bring back 30; 0 are not" in bad(r)[0]
+
+
+def test_an_inner_project_that_went_as_a_whole_and_one_that_lost_its_history(many):
+    for name in ("one", "two", "three"):
+        many.project(name, 2)
+    many.run()
+    shutil.rmtree(many.folder / "one")
+    shutil.rmtree(many.folder / "two" / ".git")
+    assert bad(many.run()) == ["project Demo/two: the git history (.git folder) is gone"] and "one" not in json.loads(many.state.read_text())["folders"][str(many.folder)]["heads"]
+    many.ack()
+    assert many.run().status == "PASS"
+
+
+def test_only_the_first_projects_are_asked_about_and_that_is_said(many, monkeypatch):
+    monkeypatch.setattr(ps, "MAX_REPOS", 2)
+    for name in ("one", "two"):
+        many.project(name, 1)
+    assert not [d for d in many.run().details if "git was asked" in d]
+    many.project("three", 1)
+    many.fails = {"one"}
+    r = many.run()
+    assert "project Demo: git was asked about the first 2 of 3 projects in it" in r.details and "not checked: the git state of project Demo/one (git gave no answer)" in r.details
+
+
+@pytest.mark.parametrize("age, warns", [(3 * DAY - 1, False), (3 * DAY, True)])
+def test_a_commit_counts_from_the_day_that_is_set(many, age, warns):
+    many.project("one", 1)
+    many.cfg["work_days"] = 3
+    many.commits = [("c" * 40, int(NOW) - age)]
+    r = many.run()
+    assert (r.status == "WARN") is warns and "project Demo/one: everything is committed, 1 commit(s) not pushed" in r.details
+    assert not warns or bad(r) == ["project Demo/one: 1 commit(s) are not pushed, the oldest for 3 days: ccccccc"]
+
+
+def test_no_folder_at_all_is_no_pass(pc, monkeypatch):
+    monkeypatch.setattr(ps, "folders", lambda _cfg: ([], ["not checked: a network folder"]))
+    r = pc.run()
+    assert (r.status, r.details) == ("SKIP", ["not checked: a network folder"])

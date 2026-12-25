@@ -476,6 +476,67 @@ def test_a_part_of_the_pc_that_cannot_be_read_is_named_and_the_rest_goes_on():
     assert got["missed"] == ["Microsoft's monthly releases: PermissionError"] and len(got["seen"]) == 4
 
 
+def test_three_numbers_are_named_and_the_others_counted():
+    assert [research._names(["a", "b", "c", "d"][:n]) for n in (0, 1, 3, 4)] == ["", "a", "a, b, c", "a, b, c and 1 more"]
+    e = lambda *ids: {"ids": list(ids)}                                                                       # noqa: E731
+    assert research.together([e("GHSA-1", "PYSEC-1"), e("PYSEC-1", "CVE-2026-1"), e("GHSA-1")]) == ["CVE-2026-1"]        # joined twice, and still one
+
+
+def test_the_oldest_of_two_installed_versions_counts():
+    web = Web(**{"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Jan": month_data([("CVE-2026-0020", "144.0.2", "x", False)], "Microsoft Edge (Chromium-based)")})
+    edge = lambda *vs: here(programs=[("Microsoft Edge", v, "Microsoft Corporation") for v in vs])            # noqa: E731
+    assert "microsoft:Microsoft Edge" in look(edge("145.0", "143.0.1"), web)[1] and "microsoft:Microsoft Edge" in look(edge("odd", "143.0.1"), web)[1]
+    got, _found = look(edge("145.0"), web)
+    assert "2026-Jan compared with Microsoft Edge (Chromium-based)" in got["seen"][1] and "Microsoft: no entry with a version for " + WIN + " in 2026-Jan" in got["missed"]
+
+
+def test_windows_without_a_known_number_of_the_update():
+    web = Web(**{"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Jan": month_data([("CVE-2026-0010", "10.0.26200.200", "Release Notes", False)])})
+    r = look(here(), web)[1][f"microsoft:{WIN}"]
+    assert r.close == "Install the newest updates in Windows Settings, Windows Update, and restart." and r.title.endswith("lacks fixes for 1 weakness(es)")
+
+
+@pytest.mark.parametrize("year, told", [("2024", 0), ("2025", 1), ("2026", 1)])
+def test_an_entry_that_names_no_product_is_told_when_it_is_from_last_year_or_newer(year, told):
+    got, _found = look(here(programs=[("Tool", "2.0", "Maker")]), Web(**{feeds.CISA: cisa_data((f"CVE-{year}-0003", "Maker", "Multiple Products", f"{year}-12-30"), ("CVE-2026-0009", "", "Multiple Products", "2026-01-02"))}))
+    assert len(got["unsure"]) == told and "installed programs compared with the CISA list, 0 have a name on it" in got["seen"][2]
+
+
+@pytest.mark.parametrize("year, told", [("2024", 0), ("2025", 1)])
+def test_a_part_without_the_fix_of_its_program_is_told_when_it_is_from_last_year_or_newer(year, told):
+    web = Web(**{feeds.CISA: cisa_data((f"CVE-{year}-0001", "Google", "Brotli", "2026-01-02")), feeds.cve_url(f"CVE-{year}-0001"): record("Brotli", "Google", version="0", lessThan="99")})
+    assert len(look(here(programs=[("Node.js", "24.24.0", "Node.js Foundation")]), web)[0]["unsure"]) == told
+
+
+def test_a_record_with_an_exact_version_or_with_one_that_cannot_be_read():
+    rows = [("CVE-2026-0001", "Maker", "Tool", "2026-01-02"), ("CVE-2026-0002", "Maker", "Tool", "2026-01-01")]
+    web = Web(**{feeds.CISA: cisa_data(*rows), feeds.cve_url("CVE-2026-0001"): record(version="2.0"), feeds.cve_url("CVE-2026-0002"): record(version="0", lessThan="2.4")})
+    r = look(here(programs=[("Tool", "2.0", "Maker")]), web)[1]["cisa:Tool"]
+    assert r.ids == ("CVE-2026-0001", "CVE-2026-0002") and r.ranges == ({"from": "2.0", "below": "", "upto": "2.0"}, {"from": "", "below": "2.4", "upto": ""}) and r.title == "Tool 2.0 has 2 weakness(es) used in attacks: CVE-2026-0001, CVE-2026-0002"
+    web.pages[feeds.cve_url("CVE-2026-0002")] = record(version="3.0")
+    r = look(here(programs=[("Tool", "2.0", "Maker")]), web)[1]["cisa:Tool"]
+    assert r.ids == ("CVE-2026-0001",) and r.close == "Update Tool to the newest version, or remove it."
+
+
+def test_versions_outside_the_ranges_and_entries_that_cannot_be_read():
+    entries = [advisory("GHSA-1", "lib", [{"introduced": "0"}, {"fixed": "2"}, {"introduced": "5"}, {"fixed": "6"}], exact=["7.7"]), *(advisory(f"MAL-{n}", "evil", [{"introduced": "0"}]) for n in range(1, 5)), advisory("GHSA-9", "evil", [{"introduced": "0"}])]
+    web = Web(**{feeds.OSV.format("npm"): lambda t: zipped(t, *entries, extra=[("GHSA-4.json", '{"package": {"name": "lib"} broken')])})
+    got, found = look(here(npm={"lib": {"1.0", "7.7", "4.0"}, "evil": {"1"}}), web)
+    lib, evil = found["osv:npm:lib"], found["osv:npm:evil"]
+    assert lib.versions == ("7.7",) and lib.ranges == ({"from": "", "below": "2", "upto": ""},) and lib.close == "Update lib to 2 or newer." and lib.links == ("https://osv.dev/vulnerability/GHSA-1",)
+    assert evil.urgent and [x.rsplit("/", 1)[1][:4] for x in evil.links] == ["MAL-"] * 3 and evil.title.endswith("and 1 more") and "npm packages: 1 entries could not be read" in got["missed"]
+
+
+@pytest.mark.parametrize("away, stays", [(feeds.MICROSOFT, "microsoft:w"), (feeds.CISA, "cisa:t"), (feeds.OSV.format("npm"), "osv:npm:lib")])
+def test_only_what_a_source_that_was_away_said_before_stays(away, stays):
+    """What was not switched on yet and is not said any more goes away, unless nobody could ask."""
+    Store().save([rule(id="microsoft:w", source="Microsoft", state="draft"), rule(id="cisa:t", source="CISA", state="draft"), rule(id="osv:npm:lib", source="OSV", kind="npm", name="lib", state="draft")])
+    web = Web(**{feeds.OSV.format("npm"): lambda t: zipped(t)})
+    web.pages[away] = feeds.FeedError("no connection")
+    got, found = look(here(npm={"lib": {"9"}}), web)
+    assert set(found) == {stays} and len(got["missed"]) == 1 and got["complete"] == ""
+
+
 def test_damaged_rules_stop_the_look_before_anything_is_downloaded(home):
     home.mkdir(parents=True)
     (home / "rules.json").write_text("{", encoding="utf-8")

@@ -1094,3 +1094,42 @@ def test_a_second_engine_in_the_same_pipeline_does_not_share_memory_or_budget_wi
     ev = web_event("a.exe")
     scan(a, [ev])
     assert a._done and not b._done
+
+
+# ---------------------------------------------------------------- engines: the last small things
+
+def test_the_newest_defender_is_taken_by_number_and_not_by_letters():
+    exists = lambda p: "Platform" in p                                                     # noqa: E731
+    found = lambda *names: eng.locate_mpcmdrun({"ProgramData": "/pd"}, lambda _p: list(names), exists).replace("\\", "/").split("/")[-2]      # noqa: E731
+    assert found("4.18.9.0-0", "4.18.24090.11-0", "4.18.24090.9-1") == "4.18.24090.11-0" and found("4.18.1-1", "4.18.1-10", "odd") == "4.18.1-10"
+    assert eng.locate_mpcmdrun({}, lambda _p: ["x"], lambda _p: True) is None
+
+
+@pytest.mark.parametrize("out, err, text", [("a", "b", "ab"), (None, "b", "b"), ("a", None, "a"), (None, None, "")])
+def test_what_a_scanner_says_on_both_ways_is_read(out, err, text):
+    import types
+    seen = {}
+    assert eng.subprocess_runner(lambda argv, **k: seen.update(k) or types.SimpleNamespace(returncode=2, stdout=out, stderr=err))(["x"], 7) == (2, text)
+    assert seen == {"capture_output": True, "text": True, "errors": "replace", "timeout": 7}
+
+
+@pytest.mark.parametrize("code, out, mode", [(0, " Normal \nmore", "Normal"), (0, "", ""), (0, None, ""), (0, " \n", ""), (1, "Normal", "")])
+def test_the_mode_of_defender(code, out, mode):
+    import types
+    assert eng.powershell_mode_probe(lambda argv, **k: types.SimpleNamespace(returncode=code, stdout=out))() == mode
+
+
+def test_a_threat_without_a_name_is_still_a_threat_and_nothing_is_made_up():
+    both = eng.parse_scan_output(2, "found 1 threat\nfound no threats")
+    assert eng.parse_scan_output(2, "found 1 threat") == ("threat", "") and both == ("unknown", "") and eng.parse_scan_output(0, None) == ("clean", "")
+    assert [e._threat_detail(n) for e in (clam(FakeRun([])), yara(FakeRun([]))) for n in ("", "X")] == ["", "ClamAV names it: X.", "", "Matching YARA rules: X."]
+    assert eng._BudgetedEngine._threat_detail(None, "") == "" and eng._BudgetedEngine._threat_detail(None, "X") == "The scanner names it: X."
+
+
+def test_what_does_not_fit_in_one_look_is_kept_for_the_next():
+    e = clam(FakeRun([(0, "")] * 3), max_scans=1)
+    files = [web_event("a.exe"), web_event("b.exe")]
+    e.begin(files)
+    assert [e.inspect(f) for f in files] == [[], []] and e.postponed == [files[1]]
+    e.begin(files)
+    assert e.postponed == [] and [e.inspect(f) for f in files] == [[], []] and e.postponed == []           # a is remembered, so b has its turn
