@@ -604,6 +604,106 @@ def test_no_fix_yet_does_not_hide_another_weakness_and_follows_the_reminder_sett
     assert ck.run({}).status == "WARN"
 
 
+@pytest.fixture
+def quiet(monkeypatch):
+    """What the look by itself would start."""
+    ran = []
+    monkeypatch.setattr(ck, "popen_hidden", None)                                            # nothing real from here
+    real = ck.look_by_itself
+    monkeypatch.setattr(ck, "look_by_itself", lambda cfg, last: real(cfg, last, start=lambda args, **kw: ran.append((args, kw))))
+    return ran
+
+
+def daily(days=1, **more):
+    return {"checks": {ck.CHECK_ID: {"look_every_days": days, **more}}}
+
+
+def test_shield_looks_by_itself_only_when_the_owner_wants_that(pc, quiet):
+    saved(days=40)
+    for off in ({}, daily(0), daily(-1), daily(True), daily("1"), daily(None)):
+        ck.run(off)
+    assert quiet == [] and not (Store().path.parent / "auto_look.started").exists()
+    r = ck.run(daily())
+    args, how = quiet[0]
+    assert args[1:] == ["-B", "-m", "bulletins", "auto"] and how["cwd"] == str(ROOT) and how["stdout"] == subprocess.DEVNULL
+    assert "Shield looks by itself every 1 day(s); a look has just started in the background" in r.details
+    r = ck.run(daily())
+    assert len(quiet) == 1 and "Shield looks by itself every 1 day(s)" in r.details                    # not again at each scan
+
+
+def test_when_a_look_by_itself_is_due(pc, quiet):
+    saved(days=1)
+    ck.run(daily(2))
+    assert quiet == []
+    ck.run(daily(1))
+    assert len(quiet) == 1
+    mark, now = Store().path.parent / "auto_look.started", datetime.now().timestamp()
+    for age, count in ((ck.TRY_AGAIN - 60, 1), (ck.TRY_AGAIN + 60, 2)):
+        ck.os.utime(mark, (now - age, now - age))
+        ck.run(daily(1))
+        assert len(quiet) == count
+    saved(days=0)
+    ck.os.utime(mark, (now - 99999, now - 99999))
+    ck.run(daily(1))
+    assert len(quiet) == 2                                                                             # done today
+    saved(days=0, missed=["CISA: no connection"])
+    ck.run(daily(1))
+    assert len(quiet) == 3                                                                             # a source is missing: again, but not at once
+    ck.os.utime(mark, (now + 99999, now + 99999))                                                      # the clock was set back: a mark from the future does not stop it for ever
+    ck.run(daily(1))
+    assert len(quiet) == 4
+
+
+def test_the_first_look_can_start_by_itself(pc, quiet):
+    r = ck.run(daily())
+    assert r.status == "SKIP" and len(quiet) == 1 and "started by itself" in r.details[0]
+
+
+def test_a_look_that_cannot_start_is_no_all_clear(pc, monkeypatch):
+    import process_utils
+    saved(days=5)
+    seen = process_utils.start_looking()
+
+    def broken(*a, **k):
+        raise PermissionError
+    then = datetime(2026, 1, 2).timestamp()
+    assert ck.look_by_itself({**ck.DEFAULTS, "look_every_days": 1}, research.last_look(), start=lambda *a, **k: None, now=lambda: then) is True
+    assert (Store().path.parent / "auto_look.started").stat().st_mtime == then
+    assert ck.look_by_itself({**ck.DEFAULTS, "look_every_days": 1}, research.last_look(), start=broken) is False and seen == ["the look at the bulletins could not be started"]
+
+
+@pytest.mark.parametrize("complete, status", [(0, "PASS"), (6, "PASS"), (7, "WARN"), (None, "WARN")])
+def test_a_source_that_was_away_is_a_note_for_a_week_when_shield_tries_again_by_itself(pc, quiet, complete, status):
+    saved(missed=["CISA: no connection"])
+    path = Store().path.parent / "last_look.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if complete is not None:
+        data["complete"] = (datetime.now().astimezone() - timedelta(days=complete)).isoformat(timespec="seconds")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    r = ck.run(daily())
+    assert r.status == status and any("Not looked at last time: CISA: no connection" in d for d in r.details) and any("tries again by itself" in d for d in r.details) is (status == "PASS")
+    assert ck.run({}).status == "WARN"                                                                  # nobody tries again: the owner is told
+
+
+def test_offline_changes_nothing_when_nobody_pressed_the_button(home, monkeypatch, capsys):
+    got, _ = look(here(), Web())
+    assert got["complete"] == got["when"]
+    text = (home / "last_look.json").read_text(encoding="utf-8")
+
+    def away(url, target, limit, **k):
+        raise feeds.FeedError("no connection (URLError)")
+    got = research.look(here(python={"a": "1"}), say=lambda t: None, fetch=away, now=NOW, by_itself=True)
+    assert got["offline"] and (home / "last_look.json").read_text(encoding="utf-8") == text
+    got = research.look(here(python={"a": "1"}), say=lambda t: None, fetch=away, now=NOW + timedelta(days=1))   # with the button, it is said
+    assert got["missed"] and got["complete"] == json.loads(text)["when"] and got["when"] != got["complete"]
+    got = research.look(here(), say=lambda t: None, fetch=Web(), now=NOW + timedelta(days=2), by_itself=True)       # online again
+    assert "offline" not in got and research.last_look()["complete"] == got["when"] == (NOW + timedelta(days=2)).isoformat(timespec="seconds")
+    asked = []
+    monkeypatch.setattr(cli, "lockfiles", lambda: [])
+    monkeypatch.setattr(cli.research, "look", lambda here, **k: asked.append(k["by_itself"]) or {"offline": True})
+    assert cli.main(["auto"]) == 0 and "nothing was changed" in capsys.readouterr().out and cli.main([]) == 0 and asked == [True, False]
+
+
 def test_the_card_says_who_stands_in_the_way_of_an_update_and_gives_the_command(pc):
     dists = [types.SimpleNamespace(metadata={"Name": n}, version=v, requires=r) for n, v, r in (("cryptography", "46.0.5", None), ("msal", "1.34.0", ["cryptography<49"]))]
     pc.now = here(python={"cryptography": "46.0.5", "msal": "1.34.0"}, programs=[("Tool", "1.0", "")])

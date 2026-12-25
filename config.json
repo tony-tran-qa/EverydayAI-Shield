@@ -254,7 +254,8 @@
       "enabled": true,
       "severity": "HIGH",
       "description": "Does a newly published weakness concern this PC? Runs the checks that came from bulletins (Microsoft, CISA, OSV) or from you, and that you switched on. A scan uses no network; the lists are downloaded only when you press the button.",
-      "remind_days": 30
+      "remind_days": 30,
+      "look_every_days": 0
     },
     "house_rules": {
       "enabled": true,

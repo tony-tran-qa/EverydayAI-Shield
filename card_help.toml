@@ -173,7 +173,7 @@ shows = "Does a newly published weakness concern a program on this PC?"
 green = "None of the ones that are watched concerns this PC, or there is no fix yet for a package that Shield needs (the details name it). Nothing to do."
 yellow = "A program or package needs an update, or it is time to look again. Do what the line says, then press Scan Now: it clears by itself. Leave one out only when it is wrong for this PC."
 red = "A program on this PC has a weakness that is used in attacks now. Update it first of all."
-button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness. On a green card the button is here, in the details."
+button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness; or let Shield look by itself (look_every_days in the settings). On a green card the button is here, in the details."
 
 [suspicious_processes]
 shows = "Programs and automatic starts that look like harmful software that came through an AI tool."

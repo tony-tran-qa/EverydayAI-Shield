@@ -321,6 +321,7 @@ New weaknesses are published every day. `security_bulletins` turns the ones that
 It is on at once. `python -m bulletins list` shows all of them.
 
 - **A scan stays light:** it uses no network and no AI, and reads only the parts of this PC that a switched-on check needs. Only the button downloads: about 100 MB the first time, 300 MB with npm packages, later only what has changed.
+- **By itself, when you want that:** set `"look_every_days": 1` for `security_bulletins`, and Shield looks once a day in the background, at low priority (up to about 100 MB, less when a list has not changed). It is off until you switch it on. When the PC is offline nothing changes and it tries again after six hours; a source that does not answer is a note, and a WARN after a week.
 - **Nothing about this PC is sent.** Whole lists are downloaded and compared here. For a program whose name is on the CISA list, its CVE number is asked for.
 - **FAIL** when the weakness is used in attacks or the package is malicious, **WARN** for the others, when a source could not be read, and when the last look is older than `remind_days` (30; 0 switches the reminder off).
 - **Python packages come with the whole command.** The card names the installed packages that do not accept the new version yet (they are updated in the same step), what to try after a big step, and the command that brings the old versions back. Shield only shows the commands, you run them.

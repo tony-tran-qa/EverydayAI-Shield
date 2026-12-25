@@ -51,6 +51,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m bulletins", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="do")
     sub.add_parser("list")
+    sub.add_parser("auto", help="the same look, started by Shield itself (look_every_days)")
     a = sub.add_parser("add")
     what = a.add_mutually_exclusive_group(required=True)
     for kind in ("program", "python", "npm", "file", "setting"):
@@ -80,7 +81,10 @@ def main(argv=None) -> int:
             for r in store.load():
                 print(f"{r.state:8} {'FAIL' if r.urgent else 'WARN'}  {r.source:9} {r.title}")
         else:
-            got = research.look(inventory.Inventory(lockfiles()), say=lambda t: print(t, flush=True))
+            got = research.look(inventory.Inventory(lockfiles()), say=lambda t: print(t, flush=True), by_itself=args.do == "auto")
+            if got.get("offline"):
+                print(f"{DONE}no source could be reached, so nothing was changed.")
+                return 0
             for title, lines in (("Compared", got["seen"]), ("NOT LOOKED AT", got["missed"]), ("Look at these yourself", got["unsure"])):
                 for line in lines:
                     print(f"{title}: {line}")

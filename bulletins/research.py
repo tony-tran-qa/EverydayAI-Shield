@@ -55,9 +55,10 @@ class Look:
     """Collects what one look found and what it could not see."""
 
     def __init__(self, here, folder, say=print, fetch=feeds.fetch, now=None, products=PRODUCTS):
-        self.here, self.cache, self.say, self._fetch = here, Path(folder) / "cache", say, fetch
+        self.here, self.cache, self.say, self._download = here, Path(folder) / "cache", say, fetch
         self.now = now or datetime.now().astimezone()
         self.products = tomllib.loads(Path(products).read_text(encoding="utf-8"))
+        self.reached = False                   # did any source answer
         self.drafts: list = []
         self.unsure: list = []                 # "this may concern you", with a link
         self.old: dict = {}                    # {program: [numbers]}: the same for old entries, told in one line
@@ -71,6 +72,11 @@ class Look:
 
     def get(self, url, name, limit):
         return feeds.read_json(self._fetch(url, self.cache / name, LIMITS[limit]))
+
+    def _fetch(self, url, target, limit):
+        file = self._download(url, target, limit)
+        self.reached = True
+        return file
 
     def part(self, title, work):
         """One source. A failure is written down and the others go on."""
@@ -257,19 +263,23 @@ class Look:
         return self
 
 
-def look(here, folder=None, say=print, **more) -> dict:
-    """Look, merge the drafts into the rules, and write down what was seen. Raises RuleError when the rules cannot be read or written."""
+def look(here, folder=None, say=print, by_itself=False, **more) -> dict:
+    """Look, merge the drafts into the rules, and write down what was seen. Raises RuleError when the rules cannot be read or written.
+    `by_itself`: nobody pressed the button. When no source could be reached then, the PC was offline: nothing is written, and the last look stays."""
     folder = Path(folder) if folder else rules.default_folder()
     store = rules.Store(folder)
     old = store.load()                         # first: a damaged file is reported before anything is downloaded
     done = Look(here, folder, say, **more).run()
+    if by_itself and not done.reached:
+        return {**last_look(folder), "offline": True}
+    before = last_look(folder)
     # a source that could not be read says nothing about its old drafts, so they stay
     failed = " ".join(done.missed)
     lost = {"Microsoft": "Microsoft's monthly" in failed, "CISA": "CISA list" in failed or "installed programs" in failed, "OSV": "(OSV)" in failed}
     now = {d.id for d in done.drafts}
     new = rules.merge(old, done.drafts + [r for r in old if r.state == "draft" and r.id not in now and lost.get(r.source)])
     store.save(new)
-    result = {"when": done.now.isoformat(timespec="seconds"), "seen": done.seen, "missed": done.missed, "unsure": done.unsure[:200],
+    result = {"when": done.now.isoformat(timespec="seconds"), "complete": before.get("complete", "") if done.missed else done.now.isoformat(timespec="seconds"), "seen": done.seen, "missed": done.missed, "unsure": done.unsure[:200],
               "drafts": sum(r.state == "draft" for r in new), "on": sum(r.state == "on" for r in new),
               "found": len(live := [r for r in new if r.state == "on" and r.id in now]), "urgent": sum(r.urgent for r in live)}
     tmp = folder / (LAST + ".tmp")
