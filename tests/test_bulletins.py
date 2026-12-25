@@ -13,7 +13,7 @@ import pytest
 
 import review
 from bulletins import __main__ as cli
-from bulletins import feeds, inventory, research, rules, versions
+from bulletins import feeds, inventory, research, rules, upgrade, versions
 from bulletins.inventory import Program
 from bulletins.rules import RuleError, Store, make
 
@@ -604,6 +604,19 @@ def test_no_fix_yet_does_not_hide_another_weakness_and_follows_the_reminder_sett
     assert ck.run({}).status == "WARN"
 
 
+def test_the_card_says_who_stands_in_the_way_of_an_update_and_gives_the_command(pc):
+    dists = [types.SimpleNamespace(metadata={"Name": n}, version=v, requires=r) for n, v, r in (("cryptography", "46.0.5", None), ("msal", "1.34.0", ["cryptography<49"]))]
+    pc.now = here(python={"cryptography": "46.0.5", "msal": "1.34.0"}, programs=[("Tool", "1.0", "")])
+    pc.now.python_uses = upgrade.uses(dists)
+    crypto = rule(id="c", kind="python", name="cryptography", state="on", close="Update cryptography.", ranges=[{"from": "", "below": "50.0.0", "upto": ""}], links=["https://osv.dev/x"])
+    saved(rule(state="on"), crypto)
+    r = ck.run({})
+    assert r.status == "WARN" and any("msal 1.34.0 accepts only cryptography <49" in d for d in r.details) and "[~] t (found: Tool 1.0). Update." in r.details
+    tool, first, command, back = r.remediation.split("\n")
+    assert tool == "Update." and first.startswith("Update cryptography. msal 1.34.0") and first.endswith(" https://osv.dev/x")
+    assert command.endswith('"cryptography>=50.0.0" msal') and back.endswith("cryptography==46.0.5 msal==1.34.0")
+
+
 def test_no_fix_yet_and_no_look_so_far_asks_for_the_first_look(pc):
     pc.now = here(python={"pillow": "13.0.0"})
     Store().save([rule(**NO_FIX)])
@@ -622,7 +635,7 @@ def test_the_reminder_can_be_switched_off_and_a_damaged_file_is_an_error(pc):
 
 def test_a_scan_reads_only_what_it_needs_and_no_network(pc, monkeypatch):
     class Careful:
-        python = {"lib": "1"}
+        python, python_uses = {"lib": "1"}, {}
 
         def __getattr__(self, name):
             raise AssertionError(f"read {name}")
@@ -631,7 +644,7 @@ def test_a_scan_reads_only_what_it_needs_and_no_network(pc, monkeypatch):
     saved(rule(state="on", kind="python", name="lib"))
     assert ck.run({}).status == "WARN"
     source = (ROOT / "checks" / "check_security_bulletins.py").read_text(encoding="utf-8")
-    assert "feeds" not in source.replace("from bulletins import inventory, research, rules", "")
+    assert "feeds" not in source.replace("from bulletins import inventory, research, rules, upgrade", "")
 
 
 def test_a_part_that_cannot_be_read_is_told_to_the_engine(monkeypatch, pc):

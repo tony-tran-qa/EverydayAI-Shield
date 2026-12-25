@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 import review
-from bulletins import inventory, research, rules
+from bulletins import inventory, research, rules, upgrade
 from engine import CheckResult
 from process_utils import could_not_look, run_hidden
 
@@ -81,7 +81,8 @@ def run(config: dict) -> CheckResult:
     if not every and not last:
         return CheckResult(CHECK_ID, "SKIP", severity, "The bulletins have not been looked at yet", [f'Press "{ACTION}" on this card'])
     on, drafts = [r for r in every if r.state == "on"], [r for r in every if r.state == "draft"]
-    hits, closed = _look(on, _inventory(config)) if on else ([], set())
+    here = _inventory(config) if on else None
+    hits, closed = _look(on, here) if on else ([], set())
     for kind in sorted(closed):
         could_not_look(f"{PARTS.get(kind, kind)}: not readable")
     if drafts:                                                    # one whose program was updated or removed is not asked about any more
@@ -93,7 +94,8 @@ def run(config: dict) -> CheckResult:
     hits = [h for h in hits if h not in waiting]
     names = ", ".join(r.name for r, _w in waiting)
     _open.update(hits=len(hits), drafts=len(drafts))
-    lines = [f"[{'!' if r.urgent else '~'}] {r.title} (found: {what}). {r.close}" for r, what in hits]
+    more, commands = upgrade.advice([r for r, _w in hits], here)
+    lines = [f"[{'!' if r.urgent else '~'}] {r.title} (found: {what}). {r.close} {more.get(r.id, '')}".rstrip() for r, what in hits]
     lines += [f"[{'!' if r.urgent else '~'}] New check waits for you: {r.title}" for r in sorted(drafts, key=lambda r: not r.urgent)]
     days = _days_ago(last["when"]) if last else None
     if cfg["remind_days"] and waiting and days is not None and days >= min(cfg["remind_days"], WAIT_DAYS):
@@ -107,7 +109,7 @@ def run(config: dict) -> CheckResult:
     urgent = sum(r.urgent for r, _w in hits)
     if hits:
         return CheckResult(CHECK_ID, "FAIL" if urgent else "WARN", severity, f"{len(hits)} published weakness(es) concern this PC" + (f", {urgent} used in attacks or malicious" if urgent else ""),
-                           lines + notes, remediation="\n".join(dict.fromkeys(f"{r.close} {' '.join(r.links[:1])}".strip() for r, _w in hits)))
+                           lines + notes, remediation="\n".join([*dict.fromkeys(" ".join(x for x in (r.close, more.get(r.id), *r.links[:1]) if x) for r, _w in hits), *commands]))
     if lines:
         return CheckResult(CHECK_ID, "WARN", severity, f"{len(drafts)} new check(s) from bulletins wait for you" if drafts else "The bulletins need another look", lines + notes,
                            remediation='Press "Check and accept" to look at the drafts.' if drafts else f'Press "{ACTION}".')

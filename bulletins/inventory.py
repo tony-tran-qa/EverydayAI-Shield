@@ -93,6 +93,12 @@ class Inventory:
         return {python_name(d.metadata["Name"]): d.version for d in metadata.distributions() if d.metadata["Name"]}
 
     @cached_property
+    def python_uses(self) -> dict:
+        """{package: [(who needs it, its version, what it accepts)]}"""
+        from .upgrade import uses
+        return uses()
+
+    @cached_property
     def npm(self) -> dict:
         """{name: {versions}}: packages installed for all projects, and those in the lock files of the MCP projects."""
         out: dict = {}
