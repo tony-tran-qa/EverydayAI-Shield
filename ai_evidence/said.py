@@ -10,10 +10,16 @@ from __future__ import annotations
 import re
 
 WHO_MAX = 40
-_LINE = re.compile(r"#[ \t]*who:[ \t]*([^|\r\n]*[^|\s])[ \t]*\|[ \t]*why:[ \t]*\S")
+_LINE = re.compile(r"#[ \t]*who:[ \t]*([^|\r\n]*[^|\s])[ \t]*\|[ \t]*why:[ \t]*(\S[^\r\n]*)")
 
 
 def who(command: str) -> str:
     """The name in the line, or '' when the command does not say who and why. The reason itself is never kept: it can hold private data."""
     found = _LINE.search(command)
     return found[1][:WHO_MAX].strip() if found else ""
+
+
+def why(command: str) -> str:
+    """The reason in the line, for the owner's own eyes and at this moment only (a question in Shield). It is not for a log or a report."""
+    found = _LINE.search(command)
+    return found[2][:300].strip() if found else ""

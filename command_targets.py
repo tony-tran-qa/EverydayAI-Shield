@@ -16,6 +16,8 @@ import re
 KEPT = {".git", "_backup", "history", "approvals", "signatures"}        # inside a folder of yours, these are never taken as covered
 ENV = ("TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
 _DELETE = re.compile(r"(?i)(?<![\w.$-])(?:remove-item|rm|ri|rd|rmdir|del|erase)(?=\s)")
+_COPY = re.compile(r"(?i)(?<![\w.$-])robocopy(?:\.exe)?(?=\s)")
+_AWAY = re.compile(r"\s(?:\d|\*)?>>?\s*(?:&1|\$null)(?=\s|$)")                        # what it says goes somewhere else
 _STOP = re.compile(r"(?i)(?<![\w.$-])(?:stop-process|taskkill(?:\.exe)?)(?=\s|$)")
 _SET = re.compile(r"(?m)\$(?:(?:script|global|local|private):)?(\w+)\s*(\+|-|\*|/|\?\?)?=(?![=])\s*")
 _EACH = re.compile(r"(?i)\bforeach\s*\(\s*\$(\w+)\s+in\s+")
@@ -223,6 +225,10 @@ def without_deletes(command: str, folders, env=None) -> str:
         end, shell.at = _end(command, m.end()), m.start()
         if not shell.masked[m.start()] and all(inside(t, folders) for t in _targets(shell, m, end) or [None]):
             gone.append((m.start(), end))
+    for m in _COPY.finditer(command):
+        end, shell.at = _end(command, m.end()), m.start()
+        if not shell.masked[m.start()] and all(inside(t, folders) for t in _emptied(shell, m, end) or [None]):
+            gone.append((m.start(), end))
     for m in _HERE.finditer(command):
         gone += [(m.start(1) + a, m.start(1) + b) for a, b in _python_deletes(m[1], folders, shell.env)]
     return _cut(command, gone)
@@ -253,6 +259,15 @@ def _targets(shell: _Shell, m, end: int):
     if not out or any(re.match(r"\$_(?!\w)|\$psitem\b", w, re.I) for w in out):
         return [_listed(shell, m.start(), here)] if all(re.fullmatch(r"(?i)\$(?:_|psitem)(?:\.(?:fullname|pspath))?", w) for w in out) else []
     return [_full(shell.value(w), here) for w in out]
+
+
+def _emptied(shell: _Shell, m, end: int) -> list:
+    """robocopy <from> <to> [files] [/options]: where it can delete. That is <to>, and with /MOV and /MOVE also <from>. [] or a None in it when that cannot be told."""
+    words = [shell.value(w) for w in _words(_AWAY.sub(" ", shell.text[m.end():end]))]
+    if None in words[2:] or len(words) < 2 or any((w or "").startswith("/") for w in words[:2]) or any(w.lower().startswith("/job") for w in words[2:]):       # a job file holds options that do not stand here
+        return []
+    here = shell.folder(m.start())
+    return [_full(w, here) for w in (words[:2] if any(w.lower() in ("/mov", "/move") for w in words[2:]) else words[1:2])]
 
 
 def _listed(shell: _Shell, at: int, here):

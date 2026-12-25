@@ -1,0 +1,89 @@
+# What a tool of an MCP server does, written as a command. So one set of rules (ai_evidence/needs.toml, rules.toml, what you signed for a chat) fits every tool.
+#
+# tools: the names of the tools. when: values that the call must have. says: the command, in pieces; {path} is the value in quotes, and a piece whose value is missing is left out.
+# typed: values that are typed into a window or put in the clipboard. They are judged as a command, because a window can run them. They can be private, so the log keeps only how long they were.
+# The first entry that fits counts. A tool that is not named here is a shell when it has a value "command", "script", "cmd" or "code".
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "delete", recursive = true }
+says = ["remove-item {path}", "-recurse"]
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "delete" }
+says = ["remove-item {path}"]
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "write" }
+says = ["set-content {path}"]
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "move" }
+says = ["move-item {path}", "{destination}"]
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "copy" }
+says = ["copy-item {path}", "{destination}"]
+
+[[tool]]
+tools = ["FileSystem"]
+when = { mode = "read" }
+says = ["get-content {path}"]
+
+[[tool]]
+tools = ["Process"]
+when = { mode = "kill" }
+says = ["stop-process", "-id {pid}", "-name {name}"]
+
+[[tool]]
+tools = ["Registry"]
+when = { mode = "set" }
+says = ["set-itemproperty {path}", "-name {name}"]
+
+[[tool]]
+tools = ["Registry"]
+when = { mode = "delete" }
+says = ["remove-itemproperty {path}", "-name {name}"]
+
+[[tool]]
+tools = ["App"]
+when = { mode = "launch" }
+says = ["start-process {name}"]
+
+[[tool]]
+tools = ["Scrape"]
+says = ["invoke-webrequest {url}"]
+
+[[tool]]
+tools = ["Type"]
+typed = ["text"]
+
+[[tool]]
+tools = ["MultiEdit"]
+typed = ["locs", "labels"]
+
+[[tool]]
+tools = ["Clipboard"]
+when = { mode = "set" }
+typed = ["text"]
+
+# The file server of the MCP project
+[[tool]]
+tools = ["write_file", "edit_file"]
+says = ["set-content {path}"]
+
+[[tool]]
+tools = ["move_file"]
+says = ["move-item {source}", "{destination}"]
+
+[[tool]]
+tools = ["read_file", "read_text_file", "read_media_file"]
+says = ["get-content {path}"]
+
+[[tool]]
+tools = ["read_multiple_files"]
+says = ["get-content {paths}"]

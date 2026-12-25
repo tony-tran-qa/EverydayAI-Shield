@@ -817,10 +817,13 @@ def _():
         app.open_sign_window(); assert app._sign_window is w                                                                       # one window at a time
         assert w.sign_btn.cget("text") == "Sign the 1 ticked..." and box(w, "a").cget("text") == sign_window.ON and box(w, "b").cget("text") == sign_window.OFF
         assert w.no_btn.cget("state") == "normal" and w.back_btn.cget("state") == "disabled"
+        assert w.tick_btn.cget("text") == "Tick this line"; click(w.tick_btn); assert (w.tick_btn.cget("text"), w.sign_btn.cget("text"), box(w, "c").cget("text")) == ("Untick this line", "Sign the 2 ticked...", sign_window.ON) and text(w).startswith("c: line")      # the line that is read, without looking for its box
+        click(w.tick_btn); assert w.sign_btn.cget("text") == "Sign the 1 ticked..." and w.tick_btn.cget("text") == "Tick this line"
         box(w, "b").bindings["<Button-1>"](ev()); assert text(w).startswith("b: line") and w.sign_btn.cget("text") == "Sign the 2 ticked..." and w.no_btn.cget("state") == "disabled"
         box(w, "a").master.bindings["<space>"](ev()); assert w.sign_btn.cget("text") == "Sign the 1 ticked..."
         box(w, "c").master.bindings["<Return>"](ev()); click(w.no_btn); assert waits["two"] == [] and "c: gone" in w.said.cget("text") and w.sign_btn.cget("text") == "Sign the 1 ticked..."      # what was ticked stays so
-        box(w, "old").master.bindings["<Button-1>"](ev()); assert text(w).startswith("old one") and w.back_btn.cget("state") == "normal"
+        box(w, "old").master.bindings["<Button-1>"](ev()); assert text(w).startswith("old one") and w.back_btn.cget("state") == "normal" and w.tick_btn.cget("state") == "disabled"
+        w.tick(); assert w.sign_btn.cget("text") == "Sign the 1 ticked..."                                                              # what counts already cannot be ticked
         click(w.back_btn); assert "old" in done and sign_window.IN_FORCE not in labels(w.rows)
         click(w.sign_btn); assert "no key yet" in w.said.cget("text") and waits["one"] == ["a", "b"]
         Book().new_key(); click(w.sign_btn); assert done[-1] == ("one", ["b"]) and "S-0001" in w.said.cget("text") and w.place.cget("text") == "1 waits for your signature" and pc.asked.count("sign") == 1

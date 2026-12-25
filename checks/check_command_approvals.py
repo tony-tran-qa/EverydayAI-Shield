@@ -35,6 +35,7 @@ from pathlib import Path
 import approvals
 import chat_permits
 import desktop_state
+import own_files
 import review
 import signed_approvals
 import state_file
@@ -199,6 +200,8 @@ def look(config: dict) -> tuple:
 def _write_use(found, left, start: datetime) -> None:
     """What each numbered approval was used for, so the AI Evidence tab can say it without reading the log: {number: [[when, the command's key, what does not fit or "", the owner knows about it]]}.
     Times, keys and kinds only. A use from before `start` stays as it was seen last, because the log is not read that far back."""
+    if not own_files.watching():                                          # a scan on the command line: the running window would report the file as changed by something else
+        return
     log, waits = _log(), {c.key for c in left}
     given = [] if log.problem() else log.rows()
     numbers = [r["id"] for r in given if r.get("id")]

@@ -25,7 +25,7 @@ It is not a check: it is not part of the scan, has no severity and sends no aler
 **Results.** *Shown*: every source was there and readable. *Partly shown*: something is missing, and the answer says what. *Not shown*: there is no usable record.
 No result says that anything complies with a law or standard.
 
-**Approvals.** Only some actions need one: publishing, deleting a folder, installing, changing settings, services and tasks, sending data out, administrator rights, and reading
+**Approvals.** Only some actions need one: publishing, deleting a folder, installing, changing settings, services and tasks, sending data out, administrator rights, reading a file with keys, and reading
 the owner's activity log. The rules are in `needs.toml`. When the owner says yes in a chat, the AI tool writes it down and gets a number:
 
     python -m ai_evidence.give --words "Push without asking for 90 minutes" --covers push --scope "MyProject, branch main" --hours 1.5

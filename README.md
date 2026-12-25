@@ -24,7 +24,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ollama_exposure` | HIGH | Ollama API reachable beyond this PC: bound to 0.0.0.0, `[::]` (IPv6 wildcard) or a LAN IP, or `OLLAMA_HOST` set to a non-loopback host in process/user/machine env |
 | `mcp_injection_exposure` | HIGH | High-privilege MCP servers (shell, registry, file-write) left ON — see [MCP injection exposure](#mcp-injection-exposure-expected-status-off) |
 | `mcp_baseline_drift` | HIGH | Any MCP package not on the approved list (lookalike Playwright packages are named as such), plus drift: changed version, new or changed dependencies, install scripts, same-version hash changes, `@latest` / version ranges — see [MCP baseline drift](#mcp-baseline-drift-pinned-versions-only) |
-| `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, admin-elevated sessions |
+| `claude_code_permissions` | HIGH | `bypassPermissions` mode, unrestricted or wildcard shell allow rules, project-level hooks / `apiKeyHelper` / auto-approved MCP servers, `ANTHROPIC_BASE_URL` redirection, outdated Claude Code, Claude running as Administrator |
 | `security_bulletins` | HIGH | A published weakness concerns this PC: checks that came from Microsoft, CISA or OSV bulletins, or from you, and that you switched on. See [Security bulletins](#security-bulletins-does-a-new-weakness-concern-this-pc) |
 | `house_rules` | MEDIUM | Did an AI agent do something you told it never to do? Your standing rules as patterns over commits and logged commands. See [House rules](#house-rules-did-the-ai-keep-to-them) |
 | `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
@@ -36,6 +36,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
 | `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
+| `tool_gate` | HIGH | The gate in front of an MCP server (for example the Windows tools) can be gone around, or, while it only watches, a call ran that needed your yes. SKIP while there is none. See [gate/README.md](gate/README.md) |
 | `ai_login_files` | HIGH | Another account on this PC can read or change the files where AI tools (Claude, Codex, Gemini CLI, Cursor and others) keep their sign-in, or such a file is in a synced folder or on a network drive. Never opens the files. See [AI login files](#ai-login-files-who-else-can-open-them) |
 | `agent_instructions` | HIGH | A file that tells AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands) holds hidden text, a line that asks for something harmful, or changed for all your projects. See [Agent instruction files](#agent-instruction-files-what-are-your-ai-agents-told) |
 | `project_safety` | HIGH | Many files vanished from a project folder within an hour, its git history is gone, or work was not committed or pushed for days. See [Project safety](#project-safety-what-if-an-ai-deletes-your-work) |
@@ -630,16 +631,16 @@ To avoid it:
 
 ## Running as Administrator vs a normal user
 
-Run the dashboard and the scan from a **normal (non-admin) PowerShell**. All 13 checks run without admin. `claude_code_permissions` deliberately **FAILs** when the session is elevated ("Current session is running as Administrator"), because Claude Code running as admin can modify system files. The scan cannot tell that you elevated on purpose, so launching the dashboard from an admin shell shows FAIL on that card.
+Run the dashboard and the scan from a **normal (non-admin) PowerShell**. No check needs administrator rights. `claude_code_permissions` looks at **Claude's own processes**: it FAILs when Claude itself runs as Administrator, because it can change system files then. When only Shield runs as Administrator, the card stays as it is and says so in a line.
 
 | What | Run as | Notes |
 |------|--------|-------|
-| Dashboard / scan | Normal PowerShell | All 13 checks run; the Claude Code card can PASS |
+| Dashboard / scan | Normal PowerShell | All checks run |
 | Regular tests | Normal PowerShell | The one admin-only test is skipped with an informative message |
 | Admin-only test | Admin (`run_tests_admin.bat` in the tests folder) | Run only to verify that test |
 | Windows service install | Admin | One-time step (`python everydayai-shield_service.py install`) |
 
-Severity in `claude_code_permissions`: running as Administrator is an issue (FAIL). A wildcard shell/interpreter allow rule is a warning (WARN).
+Severity in `claude_code_permissions`: Claude running as Administrator is an issue (FAIL); that Windows does not say is a warning. A wildcard shell/interpreter allow rule is a warning (WARN).
 
 ---
 
@@ -843,6 +844,7 @@ EverydayAI-Shield/
 │   ├── check_windows_accounts.py         # A new account, administrator or Remote Desktop user
 │   ├── check_own_signature.py            # Is everything you signed still what you signed?
 │   ├── check_own_files.py                # Did something else write in the files where Shield keeps what you decided?
+│   ├── check_tool_gate.py                # The gate in front of an MCP server: in place, gone around, and what it saw
 │   ├── check_command_approvals.py        # Commands of AI tools that needed your approval and have none
 │   ├── check_product_notes.py            # Which products of yours sign what they do
 │   ├── check_project_undo.py             # What changed since your starting point, and putting a file back

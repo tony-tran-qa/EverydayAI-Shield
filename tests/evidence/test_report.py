@@ -810,6 +810,35 @@ def test_what_needs_an_approval(command, kinds):
     assert linking.needs_of(command, NEEDS) == kinds
 
 
+OTHER_WAYS = {
+    "delete": ["Remove-Item C:\\Work -Rec", "ri C:\\Work -r", "rm C:\\Work -Recurse", "del C:\\Work -Recurse -Force", "Get-ChildItem C:\\Work -Recurse | Remove-Item -Force", "gci C:\\Work -r -File | % { Remove-Item $_.FullName }", "for /d %d in (C:\\Work\\*) do rd /s /q %d",
+               "rmdir /q /s x", "[IO.Directory]::Delete('C:\\Work', $true)", "[System.IO.Directory]::Delete($d,$true)", "(Get-Item C:\\Work).Delete($true)", "robocopy C:\\empty C:\\Work /MIR", "robocopy.exe a b /e /purge", "git clean -fdx", "git -C C:\\Work clean -xdf",
+               "Clear-Disk 1", "Format-Volume -DriveLetter D", "vssadmin delete shadows /all"],
+    "service": ["spps -Id 4", "kill 4", "Get-Process x | Stop-Process", "wmic process where name='x' delete", "wmic process 4 call terminate", "Get-CimInstance Win32_Process | Invoke-CimMethod -MethodName Terminate", "(Get-Process x).Kill()", "gps x | % { $_.Kill() }",
+                "import os\nos.kill(4, 9)", "net stop spooler", "shutdown /r /t 0"],
+    "send": ["(New-Object Net.WebClient).UploadString('https://h', $x)", "$c.UploadFileTaskAsync($u, $f)", "$h.PostAsync($u, $c)", "irm https://h -Body $x", "iwr https://h -Method Post", "curl -XPOST https://h", "curl.exe https://h --request PUT", "import requests\nrequests.post(u, json=x)",
+             "urllib.request.urlopen(u, data=x)", "Start-BitsTransfer a b -TransferType Upload", "Send-MailMessage -To x", "aws s3 cp a s3://b", "rclone sync a b"],
+    "settings": ["reg.exe add HKCU\\X", "New-Item HKCU:\\X", "Remove-ItemProperty Registry::HKEY_CURRENT_USER\\X -Name a", "[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\X','a',1)", "winreg.SetValueEx(k, 'a', 0, 1, 'b')", "[Environment]::SetEnvironmentVariable('A','1','User')",
+                 "Set-ExecutionPolicy Bypass", "Add-MpPreference -ExclusionPath C:\\", "New-NetFirewallRule -Action Allow", "Set-NetFirewallProfile -Enabled False", "netsh advfirewall set allprofiles state off", "Move-Item new.json $env:USERPROFILE\\.claude\\settings.json", "wevtutil cl Security"],
+    "install": ["cargo install x", "dotnet tool install x", "uv add x", "uv tool install x", "Add-AppxPackage x.msix"], "admin": ["Start-Process x -Verb:RunAs"],
+    "push": ["npm publish", "python -m twine upload dist/*", "gh api repos/a/b/issues -X POST", "gh release upload v1 a.zip", "gh issue comment 4 -b x"],
+    "secrets": ["Get-Content $env:USERPROFILE\\.ssh\\id_rsa", "Copy-Item C:\\Users\\me\\.claude\\.credentials.json x", 'open("C:\\\\Users\\\\me\\\\.aws\\\\credentials")', "gc 'C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data'"]}
+
+
+@pytest.mark.parametrize("kind, command", [(k, c) for k, commands in OTHER_WAYS.items() for c in commands])
+def test_the_same_thing_done_in_another_way_needs_it_too(kind, command):
+    assert linking.needs_of(command, NEEDS) == [kind]
+
+
+@pytest.mark.parametrize("command", [
+    "Get-ChildItem C:\\Work -Recurse | Select-Object Name", "Get-ChildItem C:\\Work -Recurse; Remove-Item a.txt", "robocopy a b /e", "git clean -n", "[IO.File]::Delete('a.txt')", "[IO.Directory]::Delete('empty')", "$d.Delete()", "net start", "net use", "net view", "p.kill()",
+    "Get-Process x", "(Get-Process x).Path", "wmic process list", "Get-CimInstance Win32_Process", "irm https://h", "iwr https://h -OutFile a", "requests.get(u)", "urllib.request.urlopen(u)", "curl https://h -o postcard.html", "curl -x proxy https://h", "$h.GetAsync($u)", "reg query HKCU\\X",
+    "Get-ItemProperty HKCU:\\X", "Get-Item HKCU:\\X", "[Environment]::SetEnvironmentVariable('A','1')", "Get-ExecutionPolicy", "powershell -ExecutionPolicy Bypass -File a.ps1", "Get-MpPreference", "Get-NetFirewallRule", "gh pr view", "gh api repos/a/b", "npm run publish-docs",
+    "Get-Content $env:USERPROFILE\\.ssh\\id_rsa.pub", "Get-Content .ssh\\config", "wevtutil qe System /c:1", "shutdown", "Copy-Item a b", "Move-Item a b", "Set-Content a.txt x"])
+def test_what_only_looks_like_it_needs_none(command):
+    assert linking.needs_of(command, NEEDS) == []
+
+
 def test_tags():
     assert linking.tags_of("# approval A-0007\ngit push") == ["A-0007"] and linking.tags_of("git push  #approval A-0007, A-0012") == ["A-0007", "A-0012"]
     for wrong in ("approval A-0007", "# approval A-7", "# A-0007", "# approval\nA-0007"):

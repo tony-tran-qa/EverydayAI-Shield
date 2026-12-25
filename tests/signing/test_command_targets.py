@@ -43,6 +43,26 @@ def test_anything_else_stays_in(command):
     assert not goes(command)
 
 
+def mirrors(command):
+    return not ct._COPY.search(ct.without_deletes(command, FOLDERS, ENV))
+
+
+@pytest.mark.parametrize("command", [
+    r"robocopy C:\Src C:\Work\Demo\copy /MIR", r"robocopy.exe 'C:\S r c' 'C:\Work\Demo\a b' *.py *.md /purge /XD .git node_modules /R:1 | Out-Null", D + '& robocopy $src "$d\\copy" /MIR /NFL > $null', D + "robocopy $src $d\\x /e /mir 2>&1 | Select -Last 3",
+    r"robocopy C:\Work\Demo\a $env:TEMP\b /MOVE", r"cd C:\Work\Demo; robocopy a b /MIR", r"robocopy C:\Src C:\Work\Demo\copy /MIR *> $null"])
+def test_a_mirror_into_the_folders(command):
+    """/MIR deletes in the folder that it copies to, whatever is not in the first one."""
+    assert mirrors(command)
+
+
+@pytest.mark.parametrize("command", [
+    r"robocopy C:\Work\Demo\a C:\Other /MIR", r"robocopy C:\Src C:\Work\Demo /MIR", r"robocopy C:\Src\a C:\Work\Demo\a /MOVE", r"robocopy C:\Src\a C:\Work\Demo\a *.py /mov", r"robocopy C:\Src C:\Work\Demo\.git /MIR", r"robocopy a b /MIR", "robocopy C:\\Src $x /MIR",
+    r"robocopy C:\Src C:\Work\Demo\a /MIR $more", r"robocopy C:\Src C:\Work\Demo\a @more", r"robocopy C:\Src C:\Work\Demo\a /JOB:mine", r"robocopy /JOB:mine", r"robocopy C:\Src /MIR C:\Work\Demo\a", r"robocopy C:\Src", r"robocopy C:\Work\Demo\a /MIR",
+    r"robocopy C:\Src C:\Work\Demo\a /MIR > C:\Other.txt", r"Write-Output 'robocopy C:\Src C:\Work\Demo\a /MIR'", r"robocopy C:\Src C:\Work\Demo\a /MIR; robocopy C:\Src C:\Other /MIR", r"robocopy /MIR C:\Work\Demo\a"])
+def test_any_other_mirror_stays_in(command):
+    assert not mirrors(command)
+
+
 def py(*lines):
     return "$c=@'\nimport os, shutil, tempfile\nfrom pathlib import Path\n" + "\n".join(lines) + "\n'@\n"
 
@@ -90,7 +110,7 @@ def test_any_other_stop_stays_in(command):
 def test_no_text_makes_it_fail():
     import random
     random.seed(5)
-    parts = ["Remove-Item ", "Stop-Process ", "$d", "=", "'", '"', "`", "{", "}", "(", ")", "@'\n", "\n'@", "#", "|", ";", "\n", " -Recurse", "C:\\Work\\Demo\\x", "$env:TEMP", "$_", "cd ", "é", "shutil.rmtree(", ","]
+    parts = ["Remove-Item ", "Stop-Process ", "$d", "=", "'", '"', "`", "{", "}", "(", ")", "@'\n", "\n'@", "#", "|", ";", "\n", " -Recurse", "C:\\Work\\Demo\\x", "$env:TEMP", "$_", "cd ", "é", "shutil.rmtree(", ",", "robocopy ", " /MIR"]
     for _ in range(3000):
         text = "".join(random.choice(parts) for _ in range(random.randint(1, 14)))
         assert isinstance(ct.without_stops(ct.without_deletes(text, FOLDERS, ENV), ["demo-app"]), str)

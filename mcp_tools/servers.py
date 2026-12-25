@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 SWITCHED_OFF = "it is switched off"
@@ -108,9 +108,6 @@ def _extensions(folder: Path, env) -> list:
         try:
             manifest = _read(file)
             name = str(manifest.get("display_name") or manifest.get("name") or ident)
-            if off.is_file() and _read(off).get("isEnabled") is False:       # only this one value is used; the file can hold keys
-                out.append(Server(f"Claude extension: {name}", name, problem=SWITCHED_OFF))
-                continue
             cfg = dict((manifest.get("server") or {}).get("mcp_config") or {})
             cfg.update(((cfg.pop("platform_overrides", None) or {}).get("win32") or {}))
             names = {"__dirname": file.parent, "HOME": home, "DESKTOP": home / "Desktop", "DOCUMENTS": home / "Documents", "DOWNLOADS": home / "Downloads", "/": os.sep, "pathSeparator": os.sep}
@@ -119,7 +116,9 @@ def _extensions(folder: Path, env) -> list:
                     names[f"user_config.{option}"] = spec["default"]
                 elif isinstance(spec, dict) and not spec.get("required"):      # it may be left empty, and a list of tools does not depend on it
                     names[f"user_config.{option}"] = [] if spec.get("multiple") else ""
-            out.append(make("Claude extension", name, cfg, {}, names, str(file.parent)))
+            server = make("Claude extension", name, cfg, {}, names, str(file.parent))
+            switched_off = off.is_file() and _read(off).get("isEnabled") is False     # only this one value is used; the file can hold keys
+            out.append(replace(server, problem=SWITCHED_OFF) if switched_off else server)
         except (OSError, ValueError, AttributeError, TypeError):
             out.append(Server(f"Claude extension: {ident}", ident, problem="its settings are not readable"))
     return out

@@ -12,7 +12,7 @@ NAME = "Sign with one PIN"
 SIZE, SMALLEST = "900x680", (760, 540)
 ON, OFF, KEPT = "\u2611", "\u2610", "\u2713"
 NOTE = ("Ticked: what only confirms something that is so already. Not ticked: what allows something new, or what does not add up; read it first. "
-        "Click a line to read all of it, and its box to tick it.")
+        "Click a line to read all of it. Only ticked lines are signed.")
 LOOKING, WAITING = "Looking what waits...", "Waiting for Windows..."
 IN_FORCE = "Signed, and it counts now"
 
@@ -49,12 +49,14 @@ class SignWindow:
         win.transient(root)
         self.place = self._label(win, LOOKING, FONT_PAGE, "text_primary")
         self.place.pack(side="top", fill="x", padx=PAD, pady=(12, 0))
-        self._wrapped(win, side="top", pady=(4, 6)).configure(text=NOTE)
+        self.note = self._wrapped(win, side="top", pady=(4, 6))
         # the lower part is packed first, so a small window cuts the list and never the buttons
         bar = tk.Frame(win, bg=COLORS["bg_content"])
         bar.pack(side="bottom", fill="x", padx=PAD, pady=(6, 12))
         self.sign_btn = self._button(bar, "Sign", self.sign, "primary")
         self.sign_btn.pack(side="left")
+        self.tick_btn = self._button(bar, "Tick this line", self.tick)
+        self.tick_btn.pack(side="left", padx=(8, 0))
         self.no_btn = self._button(bar, "No", self.refuse)
         self.no_btn.pack(side="left", padx=(8, 0))
         self.back_btn = self._button(bar, "Take back", self.take_back)
@@ -112,6 +114,7 @@ class SignWindow:
         for w in self.rows.winfo_children():
             w.destroy()
         self.place.configure(text=self.busy or (f"{len(self.waits)} wait{'s' if len(self.waits) == 1 else ''} for your signature" if self.waits else "Nothing waits for your signature"))
+        self.note.configure(text=NOTE if self.waits else "")
         group = None
         for line in self.waits:
             if line.group != group:
@@ -145,9 +148,8 @@ class SignWindow:
             self._draw()
 
         def tick(_e=None):
-            if waits and not self.busy:
-                self.ticked ^= {(line.source, line.key)}
-            show()
+            self.selected = line
+            self.tick()
         for w in (row, title):
             w.bind("<Button-1>", show)
         box.bind("<Button-1>", tick)
@@ -163,6 +165,7 @@ class SignWindow:
     def _buttons(self):
         chosen, one, free = len(self.ticked), self.selected, not self.busy
         self.sign_btn.configure(text=f"Sign the {chosen} ticked..." if chosen else "Nothing is ticked", state="normal" if chosen and free else "disabled")
+        self.tick_btn.configure(text="Untick this line" if one and (one.source, one.key) in self.ticked else "Tick this line", state="normal" if free and one in self.waits else "disabled")
         self.no_btn.configure(state="normal" if free and one in self.waits and one.can_refuse else "disabled")
         self.back_btn.configure(state="normal" if free and one in self.counts else "disabled")
 
@@ -170,6 +173,12 @@ class SignWindow:
         self.said.configure(text=text, fg=STATE[state])
 
     # ---- the buttons
+
+    def tick(self):
+        """The line that is read now. Its button says what is so: a line that is read is not signed unless it is ticked."""
+        if self.selected in self.waits and not self.busy:
+            self.ticked ^= {(self.selected.source, self.selected.key)}
+        self._draw()
 
     def _work(self, busy, work, done):
         self.busy = busy

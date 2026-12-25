@@ -40,7 +40,7 @@ def test_the_registry_is_read_in_both_hives(monkeypatch):
 
 def test_the_permissions_check_looks_at_managed_settings(monkeypatch, tmp_path):
     mod = load_check("claude_code_permissions")
-    for name, value in (("USER_SETTINGS_PATHS", []), ("find_project_settings", lambda p: []), ("installed_version", lambda: None), ("latest_version", lambda: None), ("is_admin", lambda: False)):
+    for name, value in (("USER_SETTINGS_PATHS", []), ("find_project_settings", lambda p: []), ("installed_version", lambda: None), ("latest_version", lambda: None), ("is_admin", lambda: False), ("running_claude", lambda: [])):
         monkeypatch.setattr(mod, name, value)
     monkeypatch.setattr(mod.shutil, "which", lambda n: "claude")
     monkeypatch.setattr(mod.Path, "home", lambda: tmp_path)

@@ -104,3 +104,15 @@ def test_the_real_windows(tmp_path):
         child.kill()
         child.wait()
     assert pf.facts(child.pid) is None and pf.facts(0) is None
+
+
+@pytest.mark.real_windows
+@WINDOWS
+def test_whether_a_program_has_administrator_rights():
+    import ctypes
+    assert pf.elevated(os.getpid()) is bool(ctypes.windll.shell32.IsUserAnAdmin()) and pf.elevated(0) is None
+
+
+def test_elsewhere_nobody_can_say(monkeypatch):
+    monkeypatch.setattr(pf.os, "name", "posix")
+    assert pf.elevated(1) is None

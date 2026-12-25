@@ -20,6 +20,11 @@
       "severity": "HIGH",
       "description": "Audits Claude Code CLI file access scope and config"
     },
+    "tool_gate": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "The gate in front of the tools of an MCP server: is it in place, can the server be used without it, and what did it see? SKIP while there is none. Read-only."
+    },
     "suspicious_processes": {
       "enabled": true,
       "severity": "HIGH",

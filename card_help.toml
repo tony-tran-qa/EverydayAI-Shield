@@ -208,6 +208,11 @@ yellow = "A task or a script behind it is not as you signed it: if you changed i
 red = "A hidden command, a planned task or an automatic start looks harmful. Find out what made it before you remove it, and scan the PC with your antivirus."
 button = "Sign my tasks: shows each scheduled task that your settings allow or that is reported, with the scripts behind it. After your PIN they are quiet until one of them changes. On a green card the button is here, in the details."
 
+[tool_gate]
+shows = "The gate in front of the tools of an MCP server, for example the Windows tools: is it in place, and what did it see?"
+green = "The server can only be reached through its gate, and nothing ran that needed your yes. Nothing to do."
+yellow = "A server can also be used without its gate: switch it off in the AI tool. Or the gate only watches, and a call ran that needed your yes. Read the line; if you know about it, it goes after a day."
+
 [windows_accounts]
 shows = "Did somebody add an account, an administrator, or a way to sign in from another PC?"
 green = "Nobody new. The details list who is there. Read that list once."

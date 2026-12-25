@@ -279,6 +279,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(cc, "installed_version", lambda: (2, 1, 332))
     monkeypatch.setattr(cc, "latest_version", lambda: (2, 1, 332))
     monkeypatch.setattr(cc, "is_admin", lambda: False)
+    monkeypatch.setattr(cc, "running_claude", lambda: [])
     monkeypatch.setattr(cc.Path, "home", classmethod(lambda cls: tmp_path / "home"))
     user = tmp_path / "user_settings.json"
     monkeypatch.setattr(cc.claude_settings, "managed", lambda: [])
@@ -325,9 +326,30 @@ class TestRun:
         monkeypatch.setattr(cc, "installed_version", lambda: (2, 0, 10))
         assert cc.run(CONFIG).status == "FAIL"
 
-    def test_admin_fails(self, env, monkeypatch):
+    @pytest.mark.parametrize("rights, status, says", [({"4": True, "5": False}, "FAIL", "Claude is running as Administrator (process 4)"), ({"4": None, "5": False}, "WARN", "does not say whether Claude runs as Administrator (process 4)"), ({"5": False}, "PASS", "")])
+    def test_claude_as_administrator(self, env, monkeypatch, rights, status, says):
+        monkeypatch.setattr(cc, "running_claude", lambda: list(rights))
+        monkeypatch.setattr(cc.process_facts, "elevated", rights.get)
+        r = cc.run(CONFIG)
+        assert r.status == status and any(says in d for d in r.details) and not any("Shield itself" in d for d in r.details)
+
+    def test_shield_as_administrator_says_nothing_about_claude(self, env, monkeypatch):
+        """Asked by the owner on 12-25: the card was red because Shield ran as Administrator."""
         monkeypatch.setattr(cc, "is_admin", lambda: True)
-        assert cc.run(CONFIG).status == "FAIL"
+        r = cc.run(CONFIG)
+        assert r.status == "PASS" and any(d.startswith("Shield itself runs as Administrator") for d in r.details)
+
+    def test_when_the_programs_cannot_be_listed_it_is_no_pass(self, env, monkeypatch):
+        missed = []
+        monkeypatch.setattr(cc, "could_not_look", missed.append)
+        monkeypatch.setattr(cc, "running_claude", lambda: (_ for _ in ()).throw(OSError()))
+        cc.run(CONFIG)
+        assert missed == ["whether Claude runs as administrator"]
+
+    def test_only_claude_is_looked_at(self, monkeypatch):
+        import types
+        monkeypatch.setattr(cc, "run_hidden", lambda *a, **k: types.SimpleNamespace(stdout='"claude.exe","12","Console","1","5 K"\n"Claude.exe","13","Console","1","5 K"\n"x.exe","14"\nINFORMATION: none\n"claude.exe","x"\n'))
+        assert cc.running_claude() == ["12", "13"]
 
     @pytest.mark.parametrize("held", [b"{not json", b"\xff\xfe\x00"])
     def test_settings_that_cannot_be_read_are_never_a_pass(self, env, monkeypatch, held):

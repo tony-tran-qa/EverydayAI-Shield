@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **A gate in front of the Windows tools** (`gate/in_front.py`, card `tool_gate`; off until you switch it on, see [gate/README.md](../gate/README.md)): it looks at each call of an MCP server before it runs. It watches by default. With `--hold` a call that needs your yes waits until you signed it in Shield, and then runs without another question in the chat.
+- **More ways of doing the same are known** (`ai_evidence/needs.toml`): deleting, stopping, sending and changing settings in other words need your yes as well, and so does reading a file with keys. A mirror copy (`robocopy /MIR`) deletes in its target; what you signed for a chat covers that when the target is inside its folders.
+
 - **Setting up on a PC that never saw Shield** (`setup.bat`, `first_setup/`, [INSTALL.md](INSTALL.md)): it looks first, says what is in the way and what to do about it, and only then installs, into a Python folder of Shield's own. `setup.bat check` only looks. Every step is timed and logged outside of Shield's folder, the first scan too, and one report without names can be sent when help is needed. Nothing is sent by itself.
 - **An error before the window is there** is no longer silent (`start_errors.py`): a box says it, and `logs\start_error.log` has the whole text.
 
@@ -124,6 +127,10 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Add Check tab removed**: it only showed sample code. Custom checks work as before (see "Adding Custom Checks" in the README); **Reload All Checks** is now on the Configure tab.
 
 ### Fixed
+
+- **Own files** no longer turns red when a scan is run on the command line beside the window: such a scan leaves the window's helper file alone.
+- **Sign with one PIN**: a button ticks the line that you are reading. Before, a question of a chat could be read and stay unsigned, because only its box was not ticked.
+- **Claude Code permissions** judged whether Shield runs as Administrator. It looks at Claude itself now.
 
 - **Windows in another language:** the open ports, the connections of AI programs and the scheduled tasks were looked for by English words, so there was nothing to find. They are read by their form now (`connections.py`).
 - **Shared settings** held folders of one PC. They are neutral now; your own go into `config.local.json`. Without Nmap its card is "optional" and no warning, and no first port scan starts by itself.

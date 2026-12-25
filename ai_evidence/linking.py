@@ -122,6 +122,7 @@ class Action:
     strength: str = ""                   # already set when a program saw the owner's answer
     untagged: str = "no approval number"
     exact: frozenset = frozenset()       # exact(...) of each text that was logged for it
+    by: tuple = ()                       # the approvals that it rests on
 
 
 @dataclass
@@ -175,12 +176,13 @@ def _why_not(row, action, used) -> str:
     return ""
 
 
-def resolve(actions, rows, signed=None):
-    """Fill in state and strength of every action, from the rows of an intact approvals log. `signed`: {number: "signed" or "changed"} (signed_approvals.states)."""
+def resolve(actions, rows, signed=None, before=None):
+    """Fill in state and strength of every action, from the rows of an intact approvals log. `signed`: {number: "signed" or "changed"} (signed_approvals.states).
+    `before`: {number: how often it was used before these actions}."""
     signed = signed or {}
     given = {r["id"]: r for r in reversed(rows) if r.get("lasts") == "limited" and r.get("id")}       # the first row with a number is the approval
     ended = {r["id"]: _time(r.get("ts")) for r in reversed(rows) if r.get("lasts") == "limited" and r.get("decision") == "revoked"}
-    checked, used = approvals.reviews(rows), Counter()
+    checked, used = approvals.reviews(rows), Counter(before or {})
     for action in sorted(actions, key=lambda a: a.when):
         if action.strength:
             continue
@@ -207,6 +209,7 @@ def resolve(actions, rows, signed=None):
             action.state = problems[0] if problems else "does not cover this" if action.tags else action.untagged
             continue
         first = {tags[0] for tags in covered.values()}
+        action.by = tuple(sorted(first))
         used.update(first)
         found = ("signed" if signed.get(t) == "signed" else "confirmed" if checked.get(t) == "confirmed" else "seen" if good[t].get("strength") == "seen" else "reported" for t in first)
         ranks = [STRENGTHS.index(s) if s in STRENGTHS else len(STRENGTHS) - 1 for s in found]

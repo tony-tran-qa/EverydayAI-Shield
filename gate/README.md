@@ -54,9 +54,34 @@ Undo: remove the blocks. Shield's `agent_gate_hooks` check then warns once; pres
 hint and can be wrong. Add your own patterns in `%USERPROFILE%\EverydayAI\gate\kinds.local.toml`, for example `privacy = ['my private folder']`. The AI Evidence Report counts requests by label and follows
 security and privacy in its trend. See what it saw: `python -m gate.report 7`.
 
+## In front of the Windows tools (`in_front.py`)
+
+The part above sees Claude Code. Claude Desktop uses its tools through **MCP servers**, and has no such hook. So a second gate stands between the two: the AI tool starts `in_front.py`, and `in_front.py` starts the server and hands every message on.
+
+**It watches by default** too: every call becomes one line in the log, and runs as before. With `--hold` it also acts:
+
+1. A call that needs no yes runs at once. So does one inside what you signed for that chat (Command Approvals).
+2. A call that needs your yes waits. Shield opens its window and shows exactly what would run. After your PIN it runs, without another question in the chat. **No** needs no PIN.
+3. Without an answer in 50 seconds the AI tool is told to send exactly the same call again after your yes. Your question waits for an hour.
+4. What G04, G05 and G06 name never runs.
+
+Only what **you signed** opens it. An approval that an AI tool wrote down itself does not. When the gate itself fails, a call that it could not judge does not run.
+
+What a tool does is said as a command first (`tools.toml`), so the same rules fit all of them: a delete by the file tool is a delete, a changed registry value is a setting, and text that is typed into a window is judged as well.
+
+**Try it, change nothing:** `python gate\in_front.py --find "Windows-MCP" --show-settings` prints the block for the AI tool's settings, and starts nothing.
+
+**Switching it on (Claude Desktop).** This changes the settings of another program, so do it yourself:
+
+1. Put the printed block in `%APPDATA%\Claude\claude_desktop_config.json` (keep a copy of the file).
+2. Switch the extension itself off in Claude Desktop, Settings, Extensions. The gate still finds and starts it. Shield's `tool_gate` card warns while both can be used.
+3. Quit Claude Desktop (icon next to the clock) and start it again.
+
+Begin without `--hold` for a few days and look at the card. Undo: take the block out and switch the extension on again.
+
 ## Footprint
 
-Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.6 KB per call (estimate), kept 365 days, hash-chained. Secrets are masked and the command is cut at 400 characters. Each line also holds the working folder, the call number, a hash of the exact action and the kinds of approval it needs. Answers: `answers-YYYY-MM-DD.jsonl`, about 0.4 KB per event (estimate), 365 days, hash-chained, with no command, file name or result in it. Package dates: `package-dates.json`, at most 2,000 entries.
+Log: `%USERPROFILE%\EverydayAI\gate\gate-YYYY-MM-DD.jsonl`, about 0.6 KB per call (estimate), kept 365 days, hash-chained. Secrets are masked and the command is cut at 400 characters. Each line also holds the working folder, the call number, a hash of the exact action and the kinds of approval it needs. Answers: `answers-YYYY-MM-DD.jsonl`, about 0.4 KB per event (estimate), 365 days, hash-chained, with no command, file name or result in it. Calls of MCP tools: `tools-YYYY-MM-DD.jsonl`, about 0.5 KB per call (estimate), 365 days, hash-chained; of typed text only the length. Package dates: `package-dates.json`, at most 2,000 entries.
 
 **Tamper check.** Each line in both logs carries a value made from the line before it, and `chain-heads.json` remembers where each file ends. A line that was edited, removed or added by hand, a cut-off end and a deleted day file show up: the `agent_gate_hooks` check warns (last 14 days), and the AI Evidence Report says it and then does not use the answers. Lines from before the chain started are not counted as a problem.
 

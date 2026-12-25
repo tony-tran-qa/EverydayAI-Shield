@@ -18,23 +18,27 @@ Risks:
 - env.ANTHROPIC_BASE_URL pointing away from Anthropic (API key redirection)
 - additionalDirectories covering a drive root or the home folder
 - Claude Code older than a known-vulnerable release
-- running as Administrator, dangerous commands in CLAUDE.md
+- Claude itself running as Administrator (not Shield), dangerous commands in CLAUDE.md
 
 References: Claude Code settings/permissions docs; GitHub advisories for
 @anthropic-ai/claude-code (CVE-2026-21852 project-config API key exfiltration,
 CVE-2025-59536 hooks / MCP consent, CVE-2026-55607 fixed in 2.1.163).
 """
 
+import csv
+import io
 import json
 import os
 import re
 import shutil
+import subprocess
 from process_utils import could_not_look, run_hidden
 import ctypes
 import time
 from pathlib import Path
 from urllib.parse import urlparse
 import claude_settings
+import process_facts
 from engine import CheckResult
 
 
@@ -80,6 +84,25 @@ def is_admin() -> bool:
         return ctypes.windll.shell32.IsUserAnAdmin() != 0
     except Exception:
         return False
+
+
+def running_claude() -> list:
+    """The numbers of the claude.exe processes: Claude Code and the desktop app."""
+    out = run_hidden(["tasklist", "/NH", "/FO", "CSV", "/FI", "IMAGENAME eq claude.exe"], capture_output=True, text=True, timeout=15).stdout or ""
+    return [row[1] for row in csv.reader(io.StringIO(out)) if len(row) > 1 and row[0].lower() == "claude.exe" and row[1].isdigit()]
+
+
+def administrator_findings() -> tuple:
+    """-> (issues, warnings, notes). What counts is Claude itself. Shield with administrator rights gives Claude none."""
+    try:
+        rights = {pid: process_facts.elevated(pid) for pid in running_claude()}
+    except (OSError, subprocess.SubprocessError):
+        could_not_look("whether Claude runs as administrator")
+        rights = {}
+    high, unknown = [p for p, r in rights.items() if r], [p for p, r in rights.items() if r is None]
+    return ([f"Claude is running as Administrator (process {', '.join(high)}): it can change system files. Close it and start it from a normal window"] if high else [],
+            [f"Windows does not say whether Claude runs as Administrator (process {', '.join(unknown)}). It does not say so for a program with more rights than Shield, or of another user"] if unknown else [],
+            ["Shield itself runs as Administrator. It does not need that; start it from a normal window. Claude has administrator rights only when it is started from an administrator window"] if is_admin() else [])
 
 
 # -- Version helpers -----------------------------------------------------------
@@ -355,9 +378,11 @@ def run(config: dict) -> CheckResult:
     if not scanned:
         details.append("No Claude Code settings files found - using defaults")
 
-    # 4. Elevated session
-    if is_admin():
-        issues.append("Current session is running as Administrator - Claude Code can modify system files")
+    # 4. Claude with administrator rights
+    i, w, notes = administrator_findings()
+    issues += i
+    warnings += w
+    details += notes
 
     # 5. CLAUDE.md with dangerous commands
     for root in [Path.home(), Path.home() / "Documents", Path.home() / "Projects"]:

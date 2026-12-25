@@ -61,6 +61,7 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setattr(ck, "KNOWN", tmp_path / "history" / "known.json")
     monkeypatch.setattr(ck, "SINCE", tmp_path / "history" / "since.json")
     monkeypatch.setattr(ck, "USE", tmp_path / "history" / "use.json")
+    monkeypatch.setattr(ck.own_files, "watching", lambda: 1)
     monkeypatch.setattr(ck, "_cache", {})
     monkeypatch.setattr(ck, "_late", {})
     box.awake = 5000.0
@@ -499,3 +500,14 @@ def test_lines_that_cannot_be_read_and_a_log_that_is_too_long_are_said(pc, monke
     monkeypatch.setattr(ck, "DayFileSource", lambda folder, max_files: type("S", (), {"problem": "", "capped": True, "quarantined": [], "records": lambda self: []})())
     pc.run()
     assert pc.missed == ["the oldest part of the last two days: the log is too long"]
+
+
+def test_a_scan_on_the_command_line_leaves_the_file_of_the_running_window_alone(pc, monkeypatch):
+    """It did write there on 12-25, and the card Own Files was red: changed, and not by Shield."""
+    pc.ran("git push # approval " + pc.yes(["push"]), 1)
+    monkeypatch.setattr(ck.own_files, "watching", lambda: 0)
+    pc.run()
+    assert not ck.USE.exists()
+    monkeypatch.setattr(ck.own_files, "watching", lambda: 1)
+    pc.run()
+    assert ck.USE.exists()

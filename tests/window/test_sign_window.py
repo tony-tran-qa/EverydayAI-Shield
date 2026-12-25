@@ -35,7 +35,7 @@ def window(root, shield, monkeypatch):                                          
 def test_nothing_is_cut_off_and_the_buttons_stay_in_sight(window, size):
     w = window(size)
     right, bottom = w.win.winfo_rootx() + w.win.winfo_width(), w.win.winfo_rooty() + w.win.winfo_height()
-    for b in (w.sign_btn, w.no_btn, w.back_btn, *(x for x in walk(w.win) if type(x).__name__ == "RoundButton")):
+    for b in (w.sign_btn, w.tick_btn, w.no_btn, w.back_btn, *(x for x in walk(w.win) if type(x).__name__ == "RoundButton")):
         assert b.winfo_width() >= b.winfo_reqwidth() - 1 and b.winfo_rootx() + b.winfo_width() <= right and b.winfo_rooty() + b.winfo_height() <= bottom, b.cget("text")
     assert w.canvas.winfo_height() >= 90 and w.text.winfo_height() >= 100                      # room for some lines and for the text
     for x in walk(w.rows):
@@ -59,4 +59,4 @@ def test_the_list_scrolls_with_the_wheel_and_keeps_its_place_after_a_tick(window
 
 def test_an_empty_list_says_so(window):
     w = window(sw.SIZE, waits=[])
-    assert w.place.cget("text") == "Nothing waits for your signature" and w.sign_btn.cget("state") == "disabled" and w.text.get("1.0", "end").strip() == ""
+    assert w.place.cget("text") == "Nothing waits for your signature" and w.sign_btn.cget("state") == "disabled" == w.tick_btn.cget("state") and w.note.cget("text") == "" and w.text.get("1.0", "end").strip() == ""
