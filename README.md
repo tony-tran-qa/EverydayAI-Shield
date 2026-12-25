@@ -30,6 +30,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
 | `windows_accounts` | HIGH | A new administrator, a new Windows account that is switched on, or a new person who may use Remote Desktop. The first scan writes down who is there; a new one is accepted on the card with a reason |
 | `own_signature` | HIGH | A line in the book of what you signed with your PIN, finger or face is not what you signed any more, or Windows does not hold your key. SKIP while you have none. See [Your own signature](docs/OWN_SIGNATURE.md) |
+| `product_notes` | MEDIUM | Sign-And-Recognize: a product of yours signs what it does, so another check does not have to guess. Reports a product that asks for it, and a permit that is not the one you signed. See [Sign-And-Recognize](docs/SIGN_AND_RECOGNIZE.md) |
 | `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
 | `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
@@ -39,7 +40,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `ai_service_block` | MEDIUM | An AI service you do not use and want cut off from the network (Ollama by default) is not blocked by Windows Firewall, or runs although you blocked it. You block and unblock in the Configure tab. See [Blocking AI services](#blocking-ai-services-you-do-not-use) |
 | `localhost_port_scan` | HIGH | ngrok tunnels, unexpected AI-spawned local services, 0.0.0.0 binding |
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
-| `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site); also compares with the site names this PC looked up |
+| `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site); also compares with the site names this PC looked up. A connection that a product of yours signed for is shown as known |
 | `suspicious_processes` | HIGH | Encoded PowerShell, persistence in scheduled tasks and registry Run keys |
 | `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions. One that you know is accepted on the card with the rights it has now |
 | `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
@@ -732,6 +733,7 @@ EverydayAI-Shield/
 ├── review.py                # Check and accept: which findings can be accepted, and writing the acceptance (no window code)
 ├── review_window.py         # The window for it: one finding per page, its text, a reason
 ├── last_state.py            # The results of the last scan, shown at the next start
+├── products/                # Sign-And-Recognize: the file a product copies, and the permits you signed (docs/SIGN_AND_RECOGNIZE.md)
 ├── own_signature/           # Your own signature with Windows Hello: the key, the book of what you signed, and the check (docs/OWN_SIGNATURE.md)
 ├── bulletins/               # Security bulletins: downloading, comparing, and the checks that come out of it
 ├── app_log.py               # Shield's own log: size, age, --debug
@@ -800,6 +802,7 @@ EverydayAI-Shield/
 │   ├── check_pc_settings.py              # Disk encryption, Secure Boot, UAC and other Windows settings
 │   ├── check_windows_accounts.py         # A new account, administrator or Remote Desktop user
 │   ├── check_own_signature.py            # Is everything you signed still what you signed?
+│   ├── check_product_notes.py            # Which products of yours sign what they do
 │   ├── check_project_undo.py             # What changed since your starting point, and putting a file back
 │   ├── check_project_safety.py           # Vanished files, a lost git history, and work that is only on this PC
 │   ├── check_localhost_port_scan.py      # Unexpected local services

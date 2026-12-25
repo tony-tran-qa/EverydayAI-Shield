@@ -278,6 +278,11 @@
       "severity": "HIGH",
       "description": "Checks what you signed with your own signature (Windows Hello): every line is still what you signed, and Windows still holds your key. The button makes the key. Everything stays on this PC."
     },
+    "product_notes": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Sign-And-Recognize: your own products can sign what they do, so another check does not have to guess. Looks after the permits that you signed: which product may explain which connections. Everything stays on this PC."
+    },
     "project_undo": {
       "enabled": false,
       "severity": "LOW",

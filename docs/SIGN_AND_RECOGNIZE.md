@@ -1,0 +1,44 @@
+# Sign-And-Recognize
+
+One product cannot always tell what another one is doing. Then it does not guess: the product that did it signs for it, and the other one recognises the signature.
+
+## The example it was made for
+
+Network Beaconing sees `python.exe` connected to a website that it does not know. It could be your own program, or something bad: from outside both look the same. With Sign-And-Recognize your program leaves a signed note, and the card says: `[ok] JobGuard signed for it: web.archive.org (old copies of a company's site)`.
+
+## How it works
+
+1. **The product asks.** It copies one file (`products/sign_and_recognize.py`, no dependencies) and says its name, the websites, and why.
+2. **You answer, once.** The card `product_notes` turns yellow. **Recognize a product...** shows what it asks for, and Windows asks for your PIN. That is [your own signature](OWN_SIGNATURE.md) under the permit: name, websites and the product's key. None of them can be changed without your PIN. When the product wants more later, it asks again.
+3. **The product signs each connection**, right before it makes it: time, process number, website, reason. No PIN, no waiting.
+4. **Shield recognises it** when all of this is true: the permit is as you signed it, the seal is right, the note is from the same process and less than an hour old, and the website is one that you allowed.
+
+```python
+from sign_and_recognize import Product
+me = Product("JobGuard", hosts=["web.archive.org"], why="looks up companies")
+me.did("web.archive.org", "old copies of a company's site")
+```
+
+`hosts=["*"]` asks for any website, for a product that visits sites which are not known beforehand. It still names each one.
+
+## What it proves, and what it does not
+
+- **Your part is strong:** which products are recognised, and for which websites, cannot be written by a program. It needs your PIN.
+- **The product's part is teamwork, not a lock.** It says which product did it, so you do not have to look it up. Name as few websites as possible in a permit, and use `*` only for a product that cannot know them beforehand.
+- **It opens nothing.** A permit gives no program access to anything. It only changes a yellow line to a known one.
+- **A suspicious site is always reported,** with or without a note.
+- **No note is no alarm by itself:** the connection is then judged as before.
+
+## Rules for a product
+
+- `did` never raises an error and never waits. On a PC without Shield it does nothing.
+- Give the name of the website, never the full address: an address can hold what you searched for.
+- One permit for one product. Do not share a key.
+
+## Where else it can be used
+
+The same note can answer "who did this?" for other checks: a new listening port, a changed file, a new scheduled task, a program that was started. It fits when a check sees something it cannot explain, the product knows that it did it, and the check stays strict without a note.
+
+## Data and size
+
+`%USERPROFILE%\EverydayAI\products\<name>`: `request.json`, `permit.json`, `key`, and one file of notes a day. Notes are kept for 7 days, at most 1 MB a day. Nothing leaves this PC. To stop recognising a product: delete its folder. To switch the card off: `"enabled": false` for `product_notes`.

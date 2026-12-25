@@ -9,6 +9,9 @@ Red flags:
 
 An address often has no useful name of its own, so the check also looks at the names this PC asked for (Windows' own DNS memory, read-only, nothing is
 sent). A listed site found only that way is a WARN: one address can serve many sites. Settings (checks -> network_beaconing): use_dns_cache (true).
+
+A product of yours can sign a note for each connection (Sign-And-Recognize, products/). When you allowed that product with your own signature, the connection
+is known and the card names the product. A site on the suspicious list is reported all the same.
 """
 
 import json
@@ -18,6 +21,8 @@ import re
 import ipaddress
 import socket
 from engine import CheckResult
+from own_signature.book import BookError
+from products import permits
 
 
 KNOWN_SAFE_DOMAINS = [
@@ -66,16 +71,22 @@ def _normalize_ip(value: str):
 
 def resolve_safe_ips() -> set:
     """Current IP addresses (v4 and v6, normalized) of the sentinel vendor hosts."""
-    found = set()
-    for host in SENTINEL_HOSTS:
-        try:
-            for info in socket.getaddrinfo(host, 443):
-                ip = _normalize_ip(info[4][0])
-                if ip:
-                    found.add(ip)
-        except Exception:
-            continue
-    return found
+    return {ip for host in SENTINEL_HOSTS for ip in addresses_of(host)}
+
+
+def addresses_of(host: str) -> set:
+    try:
+        return {ip for info in socket.getaddrinfo(host, 443) if (ip := _normalize_ip(info[4][0]))}
+    except (OSError, UnicodeError):
+        return set()
+
+
+def product_notes() -> list:
+    """What your own products signed in the last hour. [] when that cannot be told: then nothing is explained by it."""
+    try:
+        return permits.Permits().notes()[0]
+    except (OSError, BookError):
+        return []
 
 
 def reverse_lookup(ip: str) -> str:
@@ -218,7 +229,7 @@ def run(config: dict) -> CheckResult:
         )
 
     details.append(f"Active AI process connections: {len(ai_conns)}")
-    own = own_processes()
+    own, notes = own_processes(), product_notes()
     asked = asked_names() if config.get("checks", {}).get(check_id, {}).get("use_dns_cache", True) else {}
 
     for conn in ai_conns:
@@ -256,6 +267,9 @@ def run(config: dict) -> CheckResult:
             if _normalize_ip(remote) in safe_ips:
                 details.append(f"    [ok] {remote} is a current address of a known AI vendor host")
                 is_safe = True
+        if not is_safe and (note := permits.explains(notes, conn["pid"], {hostname, *asked.get(_normalize_ip(remote), ())}, _normalize_ip(remote), addresses_of)):
+            details.append(f"    [ok] {note.product} signed for it: {note.host}" + (f" ({' '.join(note.why.split())})" if note.why.strip() else ""))
+            is_safe = True
         if not is_safe and hostname != remote:
             # Unknown domain -- warn
             warnings.append(f"AI process {proc} connecting to unrecognized host: {hostname}")

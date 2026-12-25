@@ -120,7 +120,7 @@ button = "Ask the servers: starts each server that you say Yes to, asks for its 
 [network_beaconing]
 shows = "Which places on the internet AI programs are connected to."
 green = "Only known ones. Nothing to do."
-yellow = "A place is not on the known list. Often it is a normal service of the program. Look at the name; if it means nothing to you, look it up."
+yellow = "A place is not on the known list. Often it is a normal service of the program. Look at the name; if it means nothing to you, look it up. A program of your own can sign for its connections (Product Notes)."
 red = "An AI program is connected to a site that is often used to carry data away. If you did not start that, end the program and change the keys it could read."
 
 [nmap_health]
@@ -157,6 +157,13 @@ green = "Every line in the book is what you signed, and Windows holds your key. 
 yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press Make my signature. If you did neither, somebody changed the file."
 red = "A line is not what you signed, or an approval was changed after you signed it. Do not rely on it until you know why."
 button = "Make my signature: makes your key, once; then it is ticked. Try my signature: signs a line that approves nothing. Windows asks for your PIN each time. Give it only when you just pressed a button that says so."
+
+[product_notes]
+shows = "Which products of yours sign what they do, and is each permit still the one that you signed?"
+green = "You allowed every product, and its notes are genuine. The card says what each one may explain."
+yellow = "A product asks to be recognised, or a note is not genuine. Allow only a product that you know."
+red = "A permit is not the one that you signed. Nothing of that product counts. Find out what changed it."
+button = "Recognize a product: asks you about each product that wants it, then for your PIN once. It opens nothing: a connection is only shown as known. On a green card the button is here, in the details."
 
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."

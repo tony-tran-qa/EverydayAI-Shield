@@ -27,12 +27,13 @@ def conn(host_ip="52.1.2.3", proc="node.exe", port="443"):
             "remote_ip": host_ip, "remote_port": port, "remote_host": ""}
 
 
-def run_with(monkeypatch, conns, hostnames=None, config=CONFIG, asked=None):
+def run_with(monkeypatch, conns, hostnames=None, config=CONFIG, asked=None, notes=()):
     """hostnames maps remote_ip -> reverse-DNS name; unmapped IPs resolve to themselves."""
     hostnames = hostnames or {}
     monkeypatch.setattr(nb, "get_ai_connections", lambda procs: conns)
     monkeypatch.setattr(nb, "reverse_lookup", lambda ip: hostnames.get(ip, ip))
     monkeypatch.setattr(nb, "asked_names", lambda: dict(asked or {}))
+    monkeypatch.setattr(nb, "product_notes", lambda: list(notes))
     return nb.run(config)
 
 
@@ -279,3 +280,47 @@ class TestAskedNames:
         monkeypatch.setattr(nb, "asked_names", lambda: pytest.fail("asked"))
         off = {"checks": {"network_beaconing": {"use_dns_cache": False}}, "known_ai_processes": ["node"]}
         assert nb.run(off).status == "PASS"
+
+
+class TestAProductSignedForIt:
+    NOTE = nb.permits.Note("JobGuard", 1.0, 10, "web.archive.org", "old copies\nof a site")
+
+    def test_a_connection_with_a_note_is_known_and_the_product_is_named(self, monkeypatch):
+        r = run_with(monkeypatch, [conn("207.241.237.3", "python.exe")], {"207.241.237.3": "web.archive.org"}, notes=[self.NOTE])
+        assert r.status == "PASS" and "    [ok] JobGuard signed for it: web.archive.org (old copies of a site)" in r.details
+
+    def test_a_known_place_needs_no_note(self, monkeypatch):
+        note = nb.permits.Note("JobGuard", 1.0, 10, "api.anthropic.com", "")
+        r = run_with(monkeypatch, [conn("1.1.1.1")], {"1.1.1.1": "api.anthropic.com"}, notes=[note])
+        assert r.status == "PASS" and not any("signed for it" in d for d in r.details)
+
+    def test_without_a_note_or_with_one_of_another_process_or_site_it_is_still_a_warning(self, monkeypatch):
+        from dataclasses import replace
+        monkeypatch.setattr(nb, "addresses_of", lambda host: set())
+        for notes in ([], [replace(self.NOTE, pid=11)], [replace(self.NOTE, host="example.org")]):
+            r = run_with(monkeypatch, [conn("207.241.237.3", "python.exe")], {"207.241.237.3": "web.archive.org"}, notes=notes)
+            assert r.status == "WARN" and "unrecognized host: web.archive.org" in r.details[-1]
+
+    def test_an_address_without_a_name_is_looked_up_by_the_name_in_the_note(self, monkeypatch):
+        monkeypatch.setattr(nb, "addresses_of", lambda host: {"207.241.237.3"} if host == "web.archive.org" else set())
+        assert run_with(monkeypatch, [conn("207.241.237.3")], notes=[self.NOTE]).status == "PASS"
+        assert run_with(monkeypatch, [conn("207.241.237.4")], notes=[self.NOTE]).status == "WARN"
+        assert run_with(monkeypatch, [conn("207.241.237.4")], asked={"207.241.237.4": {"web.archive.org"}}, notes=[self.NOTE]).status == "PASS"
+
+    def test_a_suspicious_site_is_reported_all_the_same(self, monkeypatch):
+        note = nb.permits.Note("JobGuard", 1.0, 10, "ngrok.io", "")
+        assert run_with(monkeypatch, [conn("9.9.9.9")], {"9.9.9.9": "x.ngrok.io"}, notes=[note]).status == "FAIL"
+        assert run_with(monkeypatch, [conn("9.9.9.9")], asked={"9.9.9.9": {"x.ngrok.io"}}, notes=[note]).status == "WARN"
+
+    def test_notes_that_cannot_be_read_explain_nothing(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+        assert nb.product_notes() == []
+        for wrong in (OSError(), nb.BookError("x")):
+            monkeypatch.setattr(nb.permits.Permits, "notes", lambda self, w=wrong: (_ for _ in ()).throw(w))
+            assert nb.product_notes() == []
+
+    def test_the_addresses_of_a_host(self, monkeypatch):
+        monkeypatch.setattr(nb.socket, "getaddrinfo", lambda host, port: [(0, 0, 0, "", ("2001:DB8::1%4", 443, 0, 0)), (0, 0, 0, "", ("1.2.3.4", 443))])
+        assert nb.addresses_of("a.b") == {"2001:db8::1", "1.2.3.4"}
+        monkeypatch.setattr(nb.socket, "getaddrinfo", lambda host, port: (_ for _ in ()).throw(OSError()))
+        assert nb.addresses_of("a.b") == set()
