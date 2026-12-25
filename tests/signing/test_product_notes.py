@@ -16,6 +16,7 @@ from products import permits as pm
 from products import sign_and_recognize as sr
 from tests.support import signing_stand_in as hand
 from tests.support import ROOT, load_check
+from tests.support.signing import ask, press
 
 ck = load_check("product_notes")
 T = 1_770_000_000.0
@@ -30,8 +31,8 @@ def pc(tmp_path, monkeypatch):
             return sr.Product(name, hosts, why, self.app, self.root, lambda: self.now[0])
 
         def yes(self, *names):
-            choices = dict(ck.action_choices({}))
-            return ck.action({}, names or list(choices))
+            choices = dict(ask(ck, {}))
+            return press(ck, {}, names or list(choices))
     box = Pc()
     box.home.mkdir()
     box.app.mkdir(parents=True)
@@ -50,10 +51,10 @@ def test_the_whole_way(pc):
     assert (r.status, r.severity, r.message) == ("WARN", "HIGH", "1 product(s) ask to be recognised") and r.details == ["[~] JobGuard asks to explain: web.archive.org. It says why: looks up companies"]
     assert pc.yes() == (False, ["There is no key yet. Make it on the card Own Signature first."])
     pc.book.new_key()
-    (name, question), = ck.action_choices({})
-    assert name == "JobGuard" and "web.archive.org" in question and "looks up companies" in question and "PIN" in question and str(pc.app) in question
+    (name, question), = ask(ck, {})
+    assert name == "JobGuard" and "web.archive.org" in question and "looks up companies" in question and str(pc.app) in question
     assert pc.yes() == (True, ["S-0001: JobGuard may connect to web.archive.org."]) and pc.hello.asked == ["create", "sign"]
-    assert ck.run({}).status == "PASS" and ck.action_choices({}) == []
+    assert ck.run({}).status == "PASS" and ask(ck, {}) == []
     assert me.did("Web.Archive.org.", "old copies") is True
     notes, bad = pc.permits.notes()
     assert notes == [pm.Note("JobGuard", T, os.getpid(), "web.archive.org", "old copies", str(pc.app))] and bad == 0
@@ -93,11 +94,11 @@ def test_one_pin_for_several_products_and_only_those_with_a_yes(pc):
 def test_what_was_asked_after_the_question_is_not_signed(pc):
     pc.book.new_key()
     pc.product()
-    ck.action_choices({})
+    ask(ck, {})
     pc.product(hosts=["*"])
-    ok, said = ck.action({}, ["JobGuard"])
+    ok, said = press(ck, {}, ["JobGuard"])
     assert not ok and "asks for something else now" in said[0] and "sign" not in pc.hello.asked
-    assert ck.action({}, ["Unknown"])[0] is False
+    assert press(ck, {}, ["Unknown"])[0] is False
 
 
 def test_a_permit_or_key_that_somebody_changed_counts_for_nothing(pc):
@@ -111,7 +112,7 @@ def test_a_permit_or_key_that_somebody_changed_counts_for_nothing(pc):
         (folder / "permit.json").write_text(text)
         r = ck.run({})
         assert r.status == "FAIL" and "[!] JobGuard: its permit is not the one that you signed" in r.details and pc.permits.notes() == ([], 0)
-        assert [name for name, _q in ck.action_choices({})] == ["JobGuard"]
+        assert [name for name, _q in ask(ck, {})] == ["JobGuard"]
     (folder / "permit.json").write_text(permit)
     (folder / "key").write_text("0" * 64)
     assert me.did("web.archive.org") and pc.permits.notes() == ([], 1) and ck.run({}).status == "WARN"
@@ -262,7 +263,7 @@ def test_a_request_that_is_not_in_order_is_not_offered(pc, change):
     path = pc.root / "JobGuard" / "request.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
     r = ck.run({})
-    assert r.status == "WARN" and r.message == "Something here is not as it should be" and r.details[0].startswith("[~] JobGuard: its request") + r.details[0].startswith(("[~] JobGuard: it names", "[~] JobGuard: its own folder")) == 1 and ck.action_choices({}) == []
+    assert r.status == "WARN" and r.message == "Something here is not as it should be" and r.details[0].startswith("[~] JobGuard: its request") + r.details[0].startswith(("[~] JobGuard: it names", "[~] JobGuard: its own folder")) == 1 and ask(ck, {}) == []
     path.write_text("{")
     assert "cannot be read" in ck.run({}).details[0]
 
@@ -284,7 +285,9 @@ def test_a_book_that_is_not_in_order_is_the_first_thing_to_look_at(pc, monkeypat
     assert r.status == "ERROR" and "Own Signature" in r.remediation and pc.permits.notes() == ([], 0)
     (pc.book.folder / bk.KEYS).write_text("{")
     r = ck.run({})
-    assert r.status == "ERROR" and "keys.json" in r.message and ck.action_choices({}) == []
+    assert r.status == "ERROR" and "keys.json" in r.message
+    with pytest.raises(bk.BookError, match="keys.json"):
+        ask(ck, {})
     monkeypatch.setattr(pc.permits, "look", lambda: (_ for _ in ()).throw(PermissionError()))
     assert "PermissionError" in ck.run({}).message
 
@@ -295,9 +298,47 @@ def test_a_no_from_windows_allows_nothing(pc, monkeypatch):
     pc.hello.no["sign"] = hl.HelloError("You closed the Windows window", "UserCanceled")
     assert pc.yes() == (False, ["You closed the Windows window."]) and not (pc.root / "JobGuard" / "key").exists()
     pc.hello.no.clear()
-    monkeypatch.setattr(pm.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError()) if "products" in str(b) else os.rename(a, b))
+    real = os.replace
+    monkeypatch.setattr(pm.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError()) if "products" in str(b) else real(a, b))
     ok, said = pc.yes()
-    assert not ok and ("could not be written" in said[0])
+    assert ok and "It is signed, but something after it did not work" in said[1] and "could not be written" in said[1] and ck.run({}).status == "WARN"          # it asks again
+
+
+# ---- no, and taking it back
+
+def test_a_no_is_remembered_until_the_product_asks_for_something_else(pc):
+    pc.book.new_key()
+    pc.product()
+    ck.run({})
+    assert ck.waiting() == 1 and "not asked about this again" in ck.refuse({}, "JobGuard") and ask(ck, {}) == []
+    r = ck.run({})
+    assert r.status == "PASS" and ck.waiting() == 0 and "JobGuard: you said no to what it asks for" in r.details
+    pc.product()                                                                   # started again: the same question
+    assert ask(ck, {}) == []
+    (key, text), = ck.in_force({})
+    assert text.startswith("You said no to JobGuard") and "next scan asks you again" in ck.take_back({}, key) and [n for n, _q in ask(ck, {})] == ["JobGuard"] and ck.in_force({}) == []
+    ck.refuse({}, "JobGuard")
+    pc.product(hosts=["other.example.org"])
+    assert [n for n, _q in ask(ck, {})] == ["JobGuard"]
+    ck.refuse({}, "Nobody")
+    assert not (pc.root / "Nobody").exists()
+
+
+def test_a_product_can_be_taken_back_and_a_copy_of_its_files_does_not_bring_it_back(pc, tmp_path):
+    import shutil
+    pc.book.new_key()
+    me = pc.product()
+    pc.yes()
+    me.did("web.archive.org")
+    assert len(pc.permits.notes()[0]) == 1
+    shutil.copytree(pc.root / "JobGuard", tmp_path / "copy")
+    (key, text), = ck.in_force({})
+    assert key == "JobGuard" and "web.archive.org" in text and str(pc.app) in text
+    assert ck.take_back({}, key) == "JobGuard: it is not recognised any more." and ck.take_back({}, key) == "There was nothing to take back."
+    assert pc.permits.notes() == ([], 0) and not me.did("web.archive.org") and ck.run({}).status == "PASS" and ask(ck, {}) == []
+    for name in ("key", "permit.json"):
+        shutil.copy(tmp_path / "copy" / name, pc.root / "JobGuard" / name)
+    assert pc.permits.notes()[0] == [] and ck.run({}).status == "FAIL"
 
 
 # ---- the product's half never disturbs the product

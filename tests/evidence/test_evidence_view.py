@@ -40,7 +40,7 @@ def test_every_numbered_approval_newest_first_with_its_state_and_check(tmp_path)
         ("A-0002", "active until 2026-03-10 11:00", "confirmed"), ("A-0001", "ended 2026-03-10 10:00", "disputed")]
     assert found[3] == view.Entry("A-0001", "2026-03-10 09:00", "AI assistant", "delete, push", "p", "one", "ended 2026-03-10 10:00", "disputed")
     assert found[2].author == "Tool"
-    assert view.summary(found) == "4 approval(s): 2 to check, 0 self-checked, 1 confirmed, 0 signed, 1 disputed."
+    assert view.summary(found) == "4 approval(s): 2 to check, 1 confirmed, 0 signed, 1 disputed."
 
 
 def test_the_last_moment_still_counts():
@@ -70,8 +70,8 @@ FOUND = [entry("A-0005", "2026-03-10 11:00"), entry("A-0004", "2026-03-10 09:00"
 
 
 def test_the_filter_counts_every_line():
-    assert [[e.number[-1] for e in view.matching(FOUND, f)] for f in view.FILTERS] == [["5", "2", "1"], [], ["4"], [], ["3"], ["5", "4", "3", "2", "1"]]
-    assert list(view.filter_labels(FOUND).values()) == ["To check (3)", "Self-checked (0)", "Confirmed (1)", "Signed (0)", "Disputed (1)", "All (5)"] and next(iter(view.FILTERS)) == view.TO_CHECK
+    assert [[e.number[-1] for e in view.matching(FOUND, f)] for f in view.FILTERS] == [["5", "2", "1"], ["4"], [], ["3"], ["5", "4", "3", "2", "1"]]
+    assert list(view.filter_labels(FOUND).values()) == ["To check (3)", "Confirmed (1)", "Signed (0)", "Disputed (1)", "All (5)"] and next(iter(view.FILTERS)) == view.TO_CHECK
 
 
 def test_days_and_which_are_open():
@@ -123,44 +123,50 @@ def test_the_real_command_starts_and_its_reason_comes_back(tmp_path):
     assert view.make_report(tmp_path / "gone").lines[0].endswith("the project folder was not found")
 
 
-@pytest.mark.parametrize("use, says", [
-    ({"used": 1, "last": "2026-05-20 12:09", "wrong": []}, "Self-check: used once, last 2026-05-20 12:09. Each time after your yes, for this kind of action, and in time."),
-    ({"used": 3, "last": "L", "wrong": ["expired", "used up"]}, "Self-check: used 3 times, last L. NOT AS WRITTEN: expired, used up."),
-    ({"used": 0, "last": "", "wrong": []}, "Self-check: no command with this number was seen yet. The log is collected every half hour.")])
-def test_what_shield_saw_of_an_approval(tmp_path, use, says):
-    (tmp_path / "use.json").write_text(json.dumps({"A-0001": use}))
-    known = view.used(tmp_path / "use.json")
-    assert known == {"A-0001": (says, use["used"] == 1)}
+FITS, ODD, OK = ["2026-05-20T12:09:00", "k1", "", False], ["2026-05-20T12:05:00", "k2", "expired", False], ["2026-05-20T12:01:00", "k3", "used up", True]
+
+
+@pytest.mark.parametrize("rows, says, differs, waits", [
+    ([FITS], "Self-check: used once, last 2026-05-20 12:09. Each time after your yes, for this kind of action, and in time.", "", ()),
+    ([FITS, ODD, ["2026-05-20T12:04:00", "k4", "expired", False]], "Self-check: used 3 times, last 2026-05-20 12:09. NOT AS WRITTEN: expired.", "expired", ("k2", "k4")),
+    ([ODD, OK], "Self-check: used 2 times, last 2026-05-20 12:05. NOT AS WRITTEN: expired. You know about: used up.", "expired", ("k2",)),
+    ([OK, FITS], "Self-check: used 2 times, last 2026-05-20 12:09. You know about: used up.", "", ()),
+    ([["odd", "k", "", False]], "Self-check: used once, last no readable time. Each time after your yes, for this kind of action, and in time.", "", ()),
+    ([], "Self-check: no command with this number was seen yet. The log is collected every half hour.", "", ())])
+def test_what_shield_saw_of_an_approval(tmp_path, rows, says, differs, waits):
+    (tmp_path / "use.json").write_text(json.dumps({"A-0001": rows}))
+    known = view.used(tmp_path / "use.json", tmp_path / "known.json")
+    assert known == {"A-0001": view.Use(says, differs, waits)}
     log, _clock = log_in(tmp_path)
     log.give("one", ["push"], "p", 1), log.give("two", ["push"], "p", 1)
-    assert [e.use for e in view.entries(log.rows(), T, use=known)] == ["", says]
+    two, one = view.entries(log.rows(), T, use=known)
+    assert (two.use, one.use) == (view.Use(), known["A-0001"]) and one.stands == ("differs" if differs else "") and [e.number for e in view.matching([one], view.TO_CHECK)] == ["A-0001"]
 
 
-FITS, NOT, UNUSED = ("Self-check: used once.", True), ("Self-check: NOT AS WRITTEN", False), ("Self-check: no command with this number was seen yet.", False)
-
-
-@pytest.mark.parametrize("covers, use, stands", [
-    (["install"], FITS, "self"), (["service"], FITS, "self"), (["install", "service"], FITS, "self"), (["install"], NOT, ""), (["install"], UNUSED, ""), (["install"], None, ""),
-    (["install", "delete"], FITS, ""), (["push"], FITS, ""), (["send"], FITS, ""), (["admin"], FITS, ""), (["settings"], FITS, ""), (["records"], FITS, ""), (["a kind of tomorrow"], FITS, ""), ([], FITS, ""), (None, FITS, "")])
-def test_only_what_can_be_undone_and_was_used_as_written_needs_no_answer(covers, use, stands):
-    row = {"id": "A-0001", "lasts": "limited", "decision": "approved", "covers": covers}
-    e = view.entries([row], T, use={"A-0001": use} if use else {})[0]
-    assert (e.stands, e.review, e.settled) == (stands, "", stands == "self") and [x.number for x in view.matching([e], view.SELF if stands else view.TO_CHECK)] == ["A-0001"] and not view.matching([e], view.TO_CHECK if stands else view.SELF)
-    assert ("1 self-checked" in view.summary([e])) is bool(stands)
-
-
-def test_the_answer_of_the_owner_stands_above_the_self_check(tmp_path):
+def test_a_line_that_does_not_add_up_stays_in_sight_under_every_answer_but_a_dispute(tmp_path):
     log, _clock = log_in(tmp_path)
     for n in range(4):
         log.give(f"{n}", ["install"], "p", 1)
     log.review("A-0001", "disputed"), log.review("A-0002", "confirmed")
-    found = view.entries(log.rows(), T, {"A-0003": "changed"}, {f"A-000{n}": FITS for n in range(1, 5)})
-    assert [e.stands for e in reversed(found)] == ["disputed", "confirmed", "changed", "self"]
-    assert set(view.to_sign([("day", found)], {"day"})) == {"A-0002", "A-0004"}                              # it can still be signed
+    found = view.entries(log.rows(), T, {"A-0003": "changed", "A-0004": "signed"}, {f"A-000{n}": view.Use("t", "expired", ("k",)) for n in range(1, 5)})
+    assert [e.stands for e in reversed(found)] == ["disputed", "differs", "changed", "differs"] and len(view.matching(found, view.TO_CHECK)) == 3 and view.matching(found, "Signed") == []
 
 
-@pytest.mark.parametrize("held", [None, "{", "[]", '{"A-0001": {}}', '{"A-0001": 5}'])
-def test_without_a_readable_note_nothing_is_said(tmp_path, held):
-    if held is not None:
-        (tmp_path / "use.json").write_text(held)
-    assert view.used(tmp_path / "use.json") == {}
+def test_what_the_owner_knows_about_is_settled_here_and_on_the_card(tmp_path):
+    (tmp_path / "use.json").write_text(json.dumps({"A-0001": [ODD, ["2026-05-20T12:06:00", "k5", "expired", False]]}))
+    log, _clock = log_in(tmp_path)
+    log.give("one", ["push"], "p", 1)
+    look = lambda: view.entries(log.rows(), T, use=view.used(tmp_path / "use.json", tmp_path / "known.json"))[0]          # noqa: E731
+    assert look().stands == "differs" and view.settle(look(), tmp_path / "known.json") and look().stands == "" and "You know about: expired" in look().use.text
+    assert set(json.loads((tmp_path / "known.json").read_text())["known"]) == {"k2", "k5"}
+
+
+def test_an_odd_file_says_nothing(tmp_path):
+    use, known = tmp_path / "use.json", tmp_path / "known.json"
+    for text in ('{"A-0001": {"used": 1, "last": "L", "wrong": []}}', '{"A-0001": [[1, 2]]}', '{"A-0001": 7}', "[]"):
+        use.write_text(text)
+        assert view.used(use, known) == {}
+    use.write_text(json.dumps({"A-0001": [FITS]}))
+    known.write_text("[")
+    assert view.used(use, known) == {}
+    assert view.used(tmp_path / "none", tmp_path / "none") == {}

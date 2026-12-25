@@ -6,6 +6,7 @@ must exist, say yes, cover this kind of action, and be valid at that moment.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 from collections import Counter
@@ -23,6 +24,7 @@ STRENGTHS = ("signed", "confirmed", "seen", "reported")
 _START = r"(?:^|[;&|({]\s*|\n\s*)"
 _TAG = re.compile(r"(?m)#[ \t]*approval[ \t]+((?:A-\d{4,}[ ,]*)+)")
 _NUMBER = re.compile(r"A-\d{4,}")
+_ADDED = re.compile(r"[ \t]*#[ \t]*(?:who:|approval[ \t]+A-\d{4,}).*|[ \t]*")          # a comment line about who gave the command or which approval it has, or an empty one
 _TEMP = re.compile(r"""\$\{?env:te?mp\b|gettemppath\(\)|\btempfile\.(?:mkdtemp|gettempdir|temporarydirectory)\(|\benviron(?:\.get\(|\[)[ \t]*["']te?mp["']""")
 _SET = re.compile(r"(\$)(\w+)[ \t]*=(?!=)[ \t]*([^\n;]+)")
 _SET_PYTHON = re.compile(r"(?m)(?:^|;)([ \t]*)([a-z_]\w*)[ \t]*=(?!=)[ \t]*([^\n;]+)")
@@ -93,6 +95,18 @@ def needs_of(command: str, needs) -> list:
     return [i for i, _t, patterns, skip_temp in needs if any(p.search(trimmed if skip_temp else text) for p in patterns)]
 
 
+PREAMBLE = "$OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "       # the Windows tools put this in front of every command; Windows logs both
+
+
+def exact(command: str) -> str:
+    """The SHA-256 of a command, every character of it. Three things may differ: the kind of line ends, the PREAMBLE of the Windows tools, and the lines at its very beginning that say who gave it and which approval it has.
+    Further down such a line can be more than a comment (inside <# #>, or in a text that is written to a file), and so can one with an unusual character in it."""
+    lines = str(command).removeprefix(PREAMBLE).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    while lines and _ADDED.fullmatch(lines[0]) and lines[0].replace("\t", " ").isprintable():
+        lines.pop(0)
+    return hashlib.sha256("\n".join(lines).strip("\n\t ").encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def tags_of(command: str) -> list:
     return sorted({n for m in _TAG.finditer(command) for n in _NUMBER.findall(m[1])})
 
@@ -107,6 +121,7 @@ class Action:
     state: str = ""                      # "" when approved, else why not
     strength: str = ""                   # already set when a program saw the owner's answer
     untagged: str = "no approval number"
+    exact: frozenset = frozenset()       # exact(...) of each text that was logged for it
 
 
 @dataclass
@@ -130,7 +145,7 @@ class Collector:
         if kinds:
             tags = tags_of(row.command)
             ahead = self.signed_ahead is not None and not tags and not row.truncated and self.signed_ahead(row.command, row.ts)
-            self.actions.append(Action(row.ts, key, kinds, tags, day, strength="signed" if ahead else ""))
+            self.actions.append(Action(row.ts, key, kinds, tags, day, strength="signed" if ahead else "", exact=frozenset({exact(row.command)})))
 
     def count(self, found, day: str):
         self.kinds.update(found)
@@ -153,6 +168,8 @@ def _why_not(row, action, used) -> str:
         return "given after the action"
     if ends is None or action.when > ends:
         return "expired"
+    if row.get("command") and row["command"] not in action.exact:
+        return "not the command that you were shown"
     if row.get("uses") and used >= row["uses"]:
         return "used up"
     return ""
@@ -191,6 +208,6 @@ def resolve(actions, rows, signed=None):
             continue
         first = {tags[0] for tags in covered.values()}
         used.update(first)
-        found = ("signed" if signed.get(t) == "signed" else "confirmed" if checked.get(t) == "confirmed" else good[t].get("strength") for t in first)
+        found = ("signed" if signed.get(t) == "signed" else "confirmed" if checked.get(t) == "confirmed" else "seen" if good[t].get("strength") == "seen" else "reported" for t in first)
         ranks = [STRENGTHS.index(s) if s in STRENGTHS else len(STRENGTHS) - 1 for s in found]
         action.state, action.strength = "", STRENGTHS[max(ranks)]                      # as strong as the weakest approval it rests on

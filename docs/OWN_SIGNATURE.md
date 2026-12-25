@@ -1,6 +1,6 @@
 # Your own signature (self-signed, self-recognised)
 
-A way for you to say "I did this" or "I approved this" that no program can say for you, and to check it later on your own PC, without a company in between.
+A way for you to say "I did this" or "I approved this" that a program cannot say for you, and to check it later on your own PC, without a company in between.
 
 **State:** works (tried on a real PC on 2026-12-24). On another PC it counts as working after the button **Make my signature** on the card `own_signature` said "Your signature works". First use: the approvals in the AI Evidence tab. The table below says where else it fits.
 
@@ -20,9 +20,18 @@ A hash alone can never say who. A signature with a key in a file cannot either: 
 ## How it works
 
 1. Windows makes the key. Shield gets only the public half and keeps it in `EverydayAI\signatures\keys.json`.
-2. A short text says what you approve and holds the SHA-256 of the thing. For many files there is one SHA-256 of the whole list, so **one signature is enough for all of them** and still every single file counts.
+2. A short text says what you approve and holds the SHA-256 of the thing. For many files there is one SHA-256 of the whole list, so **one signature is enough for all of them** and still every single file counts. One signature can also be for things of several kinds.
 3. Windows asks for your PIN and signs exactly that text. Shield checks the signature at once and writes one line in `signatures.jsonl`. Each line holds the hash of the line before it.
-4. At every scan the card `own_signature` checks all lines, and once a day that Windows still holds your key.
+4. At every scan the card `own_signature` checks all lines.
+
+A program that runs as you can write in all of these files. So the files are not believed for themselves; **Windows is asked about two things that such a program cannot change**:
+
+| Question | Who answers | What it finds |
+|---|---|---|
+| Is this really your key? | Windows Hello. A key gets in there only with your PIN | a line that was signed with any other key. It does not count, whatever `keys.json` says |
+| Is a signature missing? | Windows' Application log. For each signature Shield writes a short mark there: a number, a time, the signature and its SHA-256, nothing of what you signed. A program without administrator rights can add a line to this log, but not change one or take one out | a book that was cut, replaced by an older copy, or deleted; and a permission that you took back and that comes back |
+
+When something is wrong, nothing counts until you press **Put my signatures in order**: the lines that are right stay, the rest is kept in a file of its own and does not count any more, and you sign that. Windows' log forgets its oldest lines after some weeks, so the newest mark is written again once a day.
 
 "By me or by the assistant, with my approval" is then: the assistant's changes are written down with the hash of each file and the approval's number (1), they are compared with what is there now (2), and you sign the list (4). What nobody wrote down and nobody signed is what is left to look at.
 
@@ -30,10 +39,10 @@ A hash alone can never say who. A signature with a key in a file cannot either: 
 
 - **That it was a good idea.** It proves that you confirmed it, not that you read it or that it was right.
 - **What you were thinking of.** The window of Windows does not name the thing that is signed. Shield shows it first. So give your PIN only when you just pressed a button that says it will be asked.
-- **Anything on a PC that somebody else controls.** No signature made on a PC is better than that PC.
+- **Anything on a PC that somebody else controls.** No signature made on a PC is better than that PC. A program with administrator rights, or one that changes Shield itself, is not stopped by this; other checks look for those.
 - **Who has your PIN.** Somebody who knows it can sign as you.
 
-A new Windows, or a PIN that was reset, removes the key. Old signatures can still be checked. The button makes a new key. When a try stops after Windows made the key, the next press uses that key.
+A new Windows, or a PIN that was reset, removes the key. Then what you signed does not count for the moment. **Make my signature** makes a new key, shows you the newest of your earlier lines, and with the first signature you say that they are still yours. When a try stops after Windows made the key, the next press uses that key.
 
 ## Where else could it be used?
 
@@ -48,6 +57,8 @@ It fits where all four are true:
 |---|---|---|---|
 | **Undo:** Start from now | yes, next | the list of all files with their hashes | "This is how I left it", also for files that git does not have |
 | **Approvals** (A-0001 ...) written down by an assistant | **done** | all lines open on the page, word for word | From "reported" to "these are my words" |
+| **A question of an AI tool** (`python -m ai_evidence.ask`) | **done** | the question, and exactly the command it will run | The yes is not written down by the one who asked. It counts for that command and for no other |
+| **What a chat may delete and stop** for some days | **done** | the folders, the programs and the last day | Fewer questions, inside limits that are yours |
 | **A check file you add** (`approve_check.py`) | yes | the SHA-256 of the file | It runs with your rights at every scan |
 | **Accepted** extensions, ports, accounts, MCP servers and tools | yes | the list after a change | An entry that you did not make shows |
 | **Settings that switch protection off** | yes | the changed settings | The same |
@@ -64,11 +75,15 @@ It fits where all four are true:
 ```python
 from own_signature.book import Book, digest_of
 signed, seconds = Book().sign("undo_start", "My project Demo as it is now, 412 files", things={path: sha256})
-Book().things_for("undo_start")                        # {path: SHA-256} of all that is signed; {} when the book is not in order
+Book().things_for("undo_start")                        # {path: SHA-256} of all that is signed and not taken back; {} when the book is not in order
 Book().signed_for("undo_start", digest_of(now))        # the signature for exactly this list, or None
+Book().end("undo_start", path, sha256)                 # you take one back; that needs no PIN
+Book().sign_together([Part("undo_start", "...", things), Part("tasks", "...", other)])      # one PIN for several kinds
 ```
 
-Show the text and the thing in Shield's own window first. Treat "None" as "not signed", never as an error to pass over. Do not make a program wait for a signature that can be asked at the end of the day.
+For something that the owner signs in Shield, a check needs none of this: it takes part in the one window for all signatures with five short functions (`to_sign.py` describes them), and gets the list, the question, the single PIN, "no" and "take back" with them.
+
+Something that is kept nowhere else can go into the line itself (`data=`), so that there is no file next to the book that could be changed or lost. Show the text and the thing in Shield's own window first. Treat "None" as "not signed", never as an error to pass over. Do not make a program wait for a signature that can be asked at the end of the day.
 
 ## Where the ideas come from
 
@@ -83,4 +98,4 @@ Shield's part is its own code and needs nothing to install.
 
 ## Data and size
 
-On this PC only. About 1 KB for each signature, so 5 a day are about 2 MB in a year. The book is evidence and is never shortened by a program. To stop: set `"enabled": false` for `own_signature`. The key stays in Windows until you remove it.
+On this PC only. About 1 KB for each signature in the book, and as much in Windows' Application log (Event Viewer, source EverydayAI-Shield, event 4710), so 5 a day are about 2 MB in a year. The book is evidence and is never shortened by a program. To stop: set `"enabled": false` for `own_signature`. The key stays in Windows until you remove it.

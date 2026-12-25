@@ -64,6 +64,11 @@ def fingerprint(public: str) -> str:
 
 def is_signed(public: str, data: bytes, signature: str) -> bool:
     """True only when exactly these bytes were signed with the private half of this key."""
+    return is_signed_digest(public, hashlib.sha256(data).digest(), signature)
+
+
+def is_signed_digest(public: str, sha256: bytes, signature: str) -> bool:
+    """The same, for bytes of which only the SHA-256 is known."""
     n, e = numbers(public)
     try:
         signed = base64.b64decode(signature, validate=True)
@@ -72,6 +77,6 @@ def is_signed(public: str, data: bytes, signature: str) -> bool:
     size = BITS // 8
     if len(signed) != size or int.from_bytes(signed, "big") >= n:
         return False
-    tail = _SHA256 + hashlib.sha256(data).digest()
+    tail = _SHA256 + sha256
     expected = b"\0\1" + b"\xff" * (size - 3 - len(tail)) + b"\0" + tail
     return hmac.compare_digest(pow(int.from_bytes(signed, "big"), e, n).to_bytes(size, "big"), expected)

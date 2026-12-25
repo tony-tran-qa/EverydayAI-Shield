@@ -241,6 +241,9 @@ class Toplevel(Misc):
         if g is not None and not re.match(r"^(\d+x\d+)?([+-]\d+[+-]\d+)?$", g): raise TclError('bad geometry specifier "%s"' % g)
         self.geom = g or self.geom; return self.geom
     def resizable(self, w=None, h=None): self._tcl(); self.resizable_xy = (bool(w), bool(h))
+    def minsize(self, w, h): self._tcl(); self.minsz = (int(w), int(h))
+    def transient(self, master=None): self._tcl(); self.over = master
+    def lift(self, above=None): self._tcl()
     def iconbitmap(self, path=None, default=None): self._tcl(); self.icon = path
     def protocol(self, name, fn=None): self._tcl(); self.proto = (name, fn)
     def withdraw(self): self._tcl(); self.withdrawn = True
@@ -315,6 +318,7 @@ class Text(Misc):
         self.content += s
     def delete(self, a, b=None):
         if self.opts.get("state") != "disabled": self.content = ""
+    def get(self, a, b=None): self._tcl(); return self.content + "\n"
     def see(self, idx): pass
     def tag_config(self, name, **kw):
         for k, v in kw.items():

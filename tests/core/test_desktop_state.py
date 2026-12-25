@@ -21,7 +21,30 @@ def test_no_answer_is_not_locked(monkeypatch):
     assert desktop_state.locked(lambda: 0) is False and desktop_state.copies() == 0
 
 
+def test_the_time_awake_goes_on_and_a_windows_without_an_answer_gives_the_usual_clock(monkeypatch):
+    monkeypatch.setattr(desktop_state.time, "monotonic", lambda: 42.0)
+    monkeypatch.setattr(desktop_state.os, "name", "posix")
+    assert desktop_state.awake() == 42.0
+    import ctypes
+
+    class Kernel:
+        def __init__(self, ok):
+            self.ok = ok
+
+        def QueryUnbiasedInterruptTime(self, where):
+            where._obj.value = 25_000_000
+            return self.ok
+    monkeypatch.setattr(desktop_state.os, "name", "nt")
+    for ok, seconds in ((1, 2.5), (0, 42.0)):
+        monkeypatch.setattr(ctypes, "WinDLL", lambda name, ok=ok: Kernel(ok), raising=False)
+        assert desktop_state.awake() == seconds
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: (_ for _ in ()).throw(OSError()), raising=False)
+    assert desktop_state.awake() == 42.0
+
+
 @pytest.mark.real_windows
 @pytest.mark.skipif(os.name != "nt", reason="only Windows")
 def test_windows_gives_an_answer():
     assert desktop_state._flags() in (0, 1, -1) and isinstance(desktop_state.locked(), bool) and desktop_state.copies() >= 0
+    one = desktop_state.awake()
+    assert 0 < one <= desktop_state.awake() < one + 60

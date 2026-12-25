@@ -1,6 +1,6 @@
 # ai_sanity - the AI/LLM sanity-check engine (shared by EverydayAI-Handler and EverydayAI-Shield)
 
-Version 0.5.0 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
+Version 0.5.1 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
 
 **What it does.** Reads the AI Activity records (what AI tools ran on this PC), runs a set of *signatures* (data files that each describe one
 suspicious pattern, with the source it came from), and reports *findings* that point at a file, line and record id. It never runs, opens
@@ -137,6 +137,7 @@ still reported under `suppressed` with its reason, so accepted risks stay visibl
 
 ## Changes
 
+* **0.5.1** (limit, no contract change): a record can hold a command of up to 100,000 characters (before 8,000; a longer one was an unreadable row). Still the first 8,000 are compared with the signatures.
 * **0.5.0** (feature, no contract change): a program that stays open remembers which text it compared with which pattern (`memory.py`). The findings are the same; a run after the first one
   is about ten times faster (15,000 made-up rows: 6.7 s, then 0.7 s). The command line starts fresh each time and gains only from commands that repeat.
 * **0.4.1** (data and schema): signature files carry detection data only; design notes about a signature are kept outside the package.

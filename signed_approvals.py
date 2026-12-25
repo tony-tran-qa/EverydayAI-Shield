@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 
 import approvals
-from own_signature.book import Book, BookError, digest
+from ai_evidence import questions
+from own_signature.book import Book, BookError, NotAsked
+from own_signature.lines import Part, digest
 
 KIND, SIGNED, CHANGED = "approvals", "signed", "changed"
 
@@ -25,13 +27,19 @@ def digests(rows) -> dict:
             if r.get("lasts") == "limited" and r.get("decision") != "revoked" and r.get("id")}
 
 
-def states(rows, book) -> tuple:
-    """-> ({number: "signed" or "changed"}, [signed numbers that are gone from the log]). Nothing is signed when the book cannot be read or is not in order."""
+def states(rows, book, ask: bool = True) -> tuple:
+    """-> ({number: "signed" or "changed"}, [signed numbers that are gone from the log]). Nothing is signed when the book cannot be read or is not in order.
+    An approval that was asked for in Shield (ai_evidence/questions.py) is signed when it says what the signed question says, and not more. ask=False: NotAsked when Windows would have to be asked first."""
     try:
-        signed, now = book.things_for(KIND), digests(rows)
+        signed, now = book.things_for(KIND, ask), digests(rows)
+        answers = {i: (line.when, q) for line, p in book.parts_of(questions.KIND, ask) for i, q in p.data.items()} if any(r.get("question") for r in rows) else {}
+    except NotAsked:
+        raise
     except BookError:
         return {}, []
-    return {n: SIGNED if now[n] == sha else CHANGED for n, sha in signed.items() if n in now}, sorted(set(signed) - set(now))
+    out = {r["id"]: SIGNED if r["question"] in answers and questions.fits(r, answers[r["question"]][1], answers[r["question"]][0]) else CHANGED
+           for r in reversed(rows) if r.get("question") and r.get("lasts") == "limited" and r.get("decision") == "approved" and r.get("id")}
+    return {**out, **{n: SIGNED if now[n] == sha else CHANGED for n, sha in signed.items() if n in now}}, sorted(set(signed) - set(now))
 
 
 def spoken(numbers) -> str:
@@ -45,17 +53,27 @@ def spoken(numbers) -> str:
     return ", ".join(r[0] if len(r) == 1 else f"{r[0]} to {r[-1]}" for r in runs)
 
 
-def sign(log, book, shown: dict):
-    """Sign exactly the lines that were shown: {number: SHA-256}. Those that were not answered yet are then confirmed as well. -> Signed. BookError when nothing was signed."""
+def part(log, shown: dict) -> Part:
+    """What is signed for exactly the lines that were shown: {number: SHA-256}. BookError when they are not the same any more."""
     problem = log.problem()
     if problem:
         raise BookError(f"Nothing was signed: {problem}")
     now = digests(log.rows())
     if not shown or any(now.get(n) != sha for n, sha in shown.items()):
         raise BookError("Nothing was signed: the lines are not the ones you were shown any more. Look at them again")
-    signed, _seconds = book.sign(KIND, f"These are my words, as they were written down: {spoken(shown)}.", things=shown)
+    return Part(KIND, f"These are my words, as they were written down: {spoken(shown)}.", shown)
+
+
+def confirm(log, numbers):
+    """What is signed is confirmed as well, when it has no answer yet or another one."""
     answers = approvals.reviews(log.rows())
-    for n in sorted(shown):
+    for n in sorted(numbers):
         if answers.get(n) != "confirmed":
             log.review(n, "confirmed")
+
+
+def sign(log, book, shown: dict):
+    """Sign these lines, and nothing else. -> Signed. BookError when nothing was signed."""
+    signed, _seconds = book.sign_together([part(log, shown)])
+    confirm(log, shown)
     return signed

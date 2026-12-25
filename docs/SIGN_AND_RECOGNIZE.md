@@ -9,7 +9,7 @@ Network Beaconing sees `python.exe` connected to a website that it does not know
 ## How it works
 
 1. **The product asks.** It copies one file (`products/sign_and_recognize.py`, no dependencies) and says its name, its folder, the websites, and why.
-2. **You answer, once.** The card `product_notes` turns yellow. **Recognize a product...** shows what it asks for, and Windows asks for your PIN. That is [your own signature](OWN_SIGNATURE.md) under the permit: name, folder, websites and the product's key. None of them can be changed without your PIN. When the product wants more later, it asks again.
+2. **You answer, once.** The card `product_notes` turns yellow. **Recognize a product...** opens the window for all signatures and shows what it asks for. After **Sign**, Windows asks for your PIN. **No** ends the question until it asks for something else, and what you signed can be taken back there. That is [your own signature](OWN_SIGNATURE.md) under the permit: name, folder, websites and the product's key. None of them can be changed without your PIN. When the product wants more later, it asks again.
 3. **The product signs each connection**, right before it makes it: time, process number, website, reason. No PIN, no waiting.
 4. **Shield recognises it** when all of this is true: the permit is as you signed it, the seal is right, the note is less than an hour old, and the website is one that you allowed.
 5. **Windows confirms it.** Shield asks Windows, not the product, which process owns the connection and what it was started from. It must be the process in the note, started from the product's own folder before the note was written. A note from any other program explains nothing and is shown.
@@ -26,7 +26,7 @@ me.did("web.archive.org", "old copies of a company's site")
 
 ## What it proves, and what it does not
 
-- **Your part is strong:** which products are recognised, and for which websites, cannot be written by a program. It needs your PIN.
+- **Your part is strong:** which products are recognised, and for which websites, counts only with your own signature, and Windows makes that only after your PIN.
 - **The product's part is teamwork, not a lock.** It says which product did it, so you do not have to look it up. Name as few websites as possible in a permit, and use `*` only for a product that cannot know them beforehand.
 - **It opens nothing.** A permit gives no program access to anything. It only changes a yellow line to a known one.
 - **A suspicious site is always reported,** with or without a note.
@@ -44,9 +44,9 @@ me.did("web.archive.org", "old copies of a company's site")
 A chat runs commands, not connections, and it has no key of its own. So here you sign the limits, and Shield reads each command against them.
 
 1. **The chat asks:** `python -m chat_permits --name "My chat" --delete C:\\Work\\Demo\\build --program demo-app --days 7 --why "builds the demo"`. This allows nothing.
-2. **You answer on the card Command Approvals**, with **Sign what a chat may do...** and one PIN. The question says how many of the commands that wait now would have been inside.
+2. **You answer on the card Command Approvals**, with **Sign what a chat may do...** and one PIN. The text says how many of the commands that wait now would have been inside.
 3. **From then on a command is quiet** when it names this chat (`# who: My chat | why: ...`), when every delete in it goes to one of the folders, and when every stop is about one of the programs, or about one that the command started itself.
-4. **You can take it back** with the same button, without a PIN, or switch all of it off: `"recognize_signed_chats": false` for `command_approvals`.
+4. **You can take it back** in the same window, without a PIN, or switch all of it off: `"recognize_signed_chats": false` for `command_approvals`. A newer permission for the same chat ends the one before. All of it stands in the signed book, so nothing next to it can bring an old one back.
 
 What to know about it:
 

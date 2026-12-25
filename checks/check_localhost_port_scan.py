@@ -9,6 +9,7 @@ Compares active listeners against a known-safe baseline.
 import csv
 import re
 
+import connections
 import origins
 import port_owner
 import publishers
@@ -77,14 +78,10 @@ def get_listening_ports() -> list[dict]:
         )
         if result.returncode != 0 or "TCP" not in result.stdout:           # a running PC always has some
             raise RuntimeError("netstat gave no list of connections")
-        for line in result.stdout.splitlines():
-            if "LISTENING" not in line:
+        for row in connections.rows(result.stdout):
+            if not row.listens:
                 continue
-            parts = line.split()
-            if len(parts) < 4:
-                continue
-            local_addr = parts[1]
-            pid = parts[-1]
+            local_addr, pid = row.local, row.pid
             # Only localhost/all-interface bindings
             match = re.match(r'(?:127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d+)', local_addr)
             if match:

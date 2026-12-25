@@ -18,7 +18,7 @@ ACTOR_ALIASES = {"ai-tool": "claude dsk", "self-report": "claude-cld"}
 
 # Longest value accepted per text field. A longer one is a malformed row (or an attack on the matcher), so it is quarantined.
 TEXT_LIMITS = {"record_id": 120, "ts": 40, "collected_ts": 40, "location": 20, "source": 40, "tool_type": 100, "actor": 40,
-               "recorded_by": 40, "parent": 1200, "direction": 8, "command": 8000, "command_sha1": 64, "chain": 80}
+               "recorded_by": 40, "parent": 1200, "direction": 8, "command": 100_000, "command_sha1": 64, "chain": 80}
 
 
 @dataclass(frozen=True, slots=True)

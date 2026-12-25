@@ -409,6 +409,16 @@ class TestShieldCheck:
         self.started = []
         monkeypatch.setattr(nh, "start_background", lambda mode, d: self.started.append(mode))
         monkeypatch.setattr(nh, "scan_running", lambda d: False)
+        monkeypatch.setattr(nh, "find_nmap", lambda: "nmap.exe")
+
+    def test_without_nmap_it_is_optional(self, monkeypatch):
+        """A PC of somebody else: no warning about a program that he never had, and nothing is started."""
+        monkeypatch.setattr(nh, "read_latest", lambda d: None)
+        monkeypatch.setattr(nh, "find_nmap", lambda: None)
+        r = chk.run(self.CFG)
+        assert r.status == "SKIP" and "not installed" in r.message and self.started == []
+        monkeypatch.setattr(nh, "read_latest", lambda d: self.latest("WARN"))
+        assert chk.run(self.CFG).status == "WARN"                                  # a result that is there is shown
 
     @pytest.mark.parametrize("verdict,status", [("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL"), ("INCONCLUSIVE", "WARN")])
     def test_verdict_maps_to_status_without_rescanning_when_fresh(self, monkeypatch, verdict, status):
@@ -457,7 +467,8 @@ class TestShieldCheck:
     def test_auto_scan_off_never_starts(self, monkeypatch):
         monkeypatch.setattr(nh, "read_latest", lambda d: None)
         cfg = {"checks": {"nmap_health": {"auto_scan": False, "log_dir": "X"}}}
-        assert "no scan has run yet" in chk.run(cfg).message and self.started == []
+        r = chk.run(cfg)
+        assert r.status == "SKIP" and "no scan has run yet" in r.message and self.started == []
 
 
 class TestNewPorts:

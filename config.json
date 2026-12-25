@@ -25,16 +25,7 @@
       "severity": "HIGH",
       "description": "Detects AI-tool-spawned processes with suspicious network or file behavior",
       "trusted_encoded_parents": [],
-      "allowed_tasks": [
-        {
-          "name_prefix": "\\ClaudeMCP",
-          "command_contains": "C:\\TNY\\A02_TECH_DOCS\\Scripts_CMD_CLI\\Claude_SchTsk_Scripts\\"
-        },
-        {
-          "name_prefix": "\\UDC-CrashContext-DailyExport",
-          "command_contains": "C:\\A03_Outputs_Rslts_Rcrds\\win-crash-schd-task\\Invoke-CrashContextExport-Silent.vbs"
-        }
-      ]
+      "allowed_tasks": []
     },
     "clipboard_exfil": {
       "enabled": true,
@@ -100,8 +91,7 @@
       "description": "Reports the local Nmap health scan verdict (nmap_health.py, same script as the Claude skill nmap-health-scan): Heartbleed/SSL checks, ports new versus an approved baseline, CVE matches. Scans in the background at most once per interval",
       "mode": "full",
       "min_interval_hours": 24,
-      "auto_scan": true,
-      "log_dir": "C:\\A03_Outputs_Rslts_Rcrds\\nmap-health-scan"
+      "auto_scan": false
     },
     "mcp_baseline_drift": {
       "enabled": true,
@@ -278,6 +268,11 @@
       "severity": "HIGH",
       "description": "Checks what you signed with your own signature (Windows Hello): every line is still what you signed, and Windows still holds your key. The button makes the key. Everything stays on this PC."
     },
+    "own_files": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Watches the small files in which Shield keeps what you accepted, acknowledged and switched. When something else than Shield changes one, the card says what was changed, and you can put it back. Nothing leaves this PC."
+    },
     "product_notes": {
       "enabled": true,
       "severity": "MEDIUM",
@@ -363,9 +358,7 @@
   "approved_mcp_packages": [
     "@playwright/mcp"
   ],
-  "mcp_project_roots": [
-    "C:\\TNY\\A02_TECH_DOCS\\TD-02_Claude_Projects"
-  ],
+  "mcp_project_roots": [],
   "known_compromised_npm_versions": [
     "axios@1.14.1",
     "axios@0.30.4",

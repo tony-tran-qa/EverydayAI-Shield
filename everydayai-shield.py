@@ -3,12 +3,19 @@ EverydayAI-Shield - Main Application
 System tray icon + Tkinter dashboard GUI
 """
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import start_errors
+
+if __name__ == "__main__":
+    start_errors.watch(os.path.dirname(os.path.abspath(__file__)))          # before the imports: one that fails is the likeliest reason
+
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 import threading
 import logging
-import sys
-import os
 from pathlib import Path
 from functools import lru_cache
 
@@ -34,16 +41,21 @@ import restart
 import ai_block
 import on_demand_setting
 import review
+import to_sign
 from review_window import ReviewWindow
+from sign_window import SignWindow
+import config_layers
 import config_view
 import dashboard_view
 import about
 import build_info
 import card_help
+from ai_evidence import questions
 from evidence_tab import EvidenceTab
 import full_speed
 import gui_gc
 import last_state
+import own_files
 from gui_log import QueueLogHandler
 from gui_widgets import RoundButton, RoundBadge, Dropdown, SHADOW, TabBar, AutoScrollbar, shade
 from scroll_router import ScrollRouter
@@ -82,6 +94,7 @@ HEADER_LOGO_SIZE = 32   # px, icon in front of the tool name
 HEADER_CONTROL_H = 26   # px, [Scan Now] and the status badge share this height
 LOG_POLL_MS = 200          # how often the Live Log tab fetches new lines
 FIRST_SCAN_DELAY_MS = 400  # nothing to show yet: scan as soon as the window is drawn
+QUESTIONS_EVERY_MS = 3000            # how often the folder with questions of chats is looked at
 QUIET_START_MS = 10000     # the last results are shown: leave the PC alone for a moment, then scan
 GROUP_INDENT = 48        # px, how far an alert row is moved right of its status group header
 NEUTRAL_BTN = COLORS["btn_sec_bg"]  # face of the quiet buttons (Clear, Open Log File, Reload All Checks)
@@ -258,14 +271,19 @@ def quiet_action(app, result) -> bool:
     return has_action(app, result) and result.status == "PASS" and result.check_id not in app._actions
 
 
+SIGNED = "See what I signed..."
+
+
 def action_steps(module) -> list:
-    """[(label, "done", "now" or "later")]. Most checks have one button; one with more steps says itself which are done and which one is next (its action_steps)."""
+    """[(label, "done", "now", "later" or "look")]. "look": it can be pressed, and nothing is waiting for it. Most checks have one button; one with more steps says itself which are done and which one is next (its action_steps)."""
     try:
         steps = module.action_steps()
         if sum(state == "now" for _label, state in steps) == 1:
             return steps
     except Exception:                                        # no steps of its own, or they cannot be told now: the one button is always right
         pass
+    if not hasattr(module, "action") and callable(getattr(module, "waiting", None)) and not module.waiting():
+        return [(SIGNED, "look")]                            # its button signs something, and nothing waits for that
     return [(module.ACTION, "now")]
 
 
@@ -279,8 +297,10 @@ def action_button(app, body, result) -> None:
     row.pack(fill="x", pady=(4, 0))
     fill, border, color = badge_colors("PASS")
     for label, state in [("Working. This can take a few minutes", "later")] if busy else action_steps(module):
-        RoundButton(row, f"\u2713 {label}" if state == "done" else label, lambda: app._run_action(result.check_id, module), bg=COLORS["reviewed_bg"],
-                    fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25), state="normal" if state == "now" else "disabled",
+        quiet = state == "look"
+        RoundButton(row, f"\u2713 {label}" if state == "done" else label, lambda: app._run_action(result.check_id, module), bg=COLORS["btn_sec_bg" if quiet else "reviewed_bg"],
+                    fg=COLORS["text_primary" if quiet else "reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight="" if quiet else shade(COLORS["reviewed_bg"], 1.25), border=COLORS["btn_sec_border"] if quiet else "",
+                    state="normal" if state in ("now", "look") else "disabled",
                     disabled={"face": fill, "fg": color, "edge": shade(fill, 0.55), "border": border} if state == "done" else None).pack(side="left", padx=(0, 8))
 
 
@@ -350,6 +370,14 @@ class TrayIcon:
         self.icon.icon = create_tray_image(color)
         note = f", {unreviewed} unreviewed" if unreviewed else ""
         self.icon.title = f"EverydayAI-Shield — {status}{note}"
+
+    def tell(self, title: str, text: str):
+        """A short message of Windows next to the clock."""
+        try:
+            if self.icon:
+                self.icon.notify(text, title)
+        except Exception:                                     # only a hint: the window opens as well
+            pass
 
     def _open(self):
         self.app.show_window()
@@ -427,6 +455,17 @@ class EverydayAIShieldApp:
         self.engine.start()
         self.engine.run_now()
 
+    def _look_for_questions(self):
+        """A chat that asks for a yes waits for it now, not at the next scan. So one small folder is looked at every few seconds; a new question opens the window for all signatures."""
+        now = questions.Questions().names() if "command_approvals" in to_sign.sources(self._sources(), self.config) else set()
+        new, self._questions_seen = now - getattr(self, "_questions_seen", set()), now
+        if new:
+            self.logger.info(f"{len(new)} new question(s) of a chat")
+            self.tray.tell("A chat asks for your yes", "EverydayAI-Shield shows what it asks for.")
+            self.show_window()
+            self.open_sign_window("command_approvals")
+        self.root.after(QUESTIONS_EVERY_MS, self._look_for_questions)
+
     def _log_gui_error(self, exc_type, exc, tb):
         """Tk shows errors in callbacks only on stderr, which is hidden when the app runs without a console. Log them."""
         import traceback
@@ -498,7 +537,8 @@ class EverydayAIShieldApp:
 
         # Tab 3: approvals written down by AI tools, and the evidence report
         self.evidence_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
-        self.evidence_tab = EvidenceTab(self.root, self.evidence_frame, self.logger, self._scroll_router(), style_scrollbar(ttk.Style()))
+        self.evidence_tab = EvidenceTab(self.root, self.evidence_frame, self.logger, self._scroll_router(), style_scrollbar(ttk.Style()), sign=self.open_sign_window,
+                                        others=lambda: to_sign.count(self._sources(but="own_signature"), self.config))
 
         # Tab 4: Config
         self.cfg_frame = tk.Frame(self.tab_content, bg=BG_MAIN)
@@ -1203,11 +1243,33 @@ class EverydayAIShieldApp:
         self._review_window = ReviewWindow(self.root, name, items, lambda item, reason: module.review_accept(self.config, item, reason), self.logger, closed,
                                     refuse and (lambda item, reason: refuse(self.config, item, reason)), getattr(module, "WORDS", None))
 
+    # ---- everything that waits for the owner's signature, from every check (to_sign.py)
+
+    def _sources(self, but=""):
+        return {i: m for i, m in self.engine.registry._checks.items() if i != but}
+
+    def open_sign_window(self, first=""):
+        """One window at a time. `first`: the check whose lines stand at the top. After a signature the cards are scanned again."""
+        old = getattr(self, "_sign_window", None)
+        if old is not None and old.win.winfo_exists():
+            old.win.lift()
+            old.look_again(first)
+            return
+
+        def closed(changed):
+            if changed:
+                self.engine.run_now(changed=True)
+                self.evidence_tab.refresh()
+        self._sign_window = SignWindow(self.root, self._sources(), self.config, self.logger, closed, style_scrollbar(ttk.Style()), first)
+
     # ---- something a check does only when the owner presses its button (module.ACTION; ACTION_QUESTION or action_choices; action)
 
     def _run_action(self, check_id, module):
         """Ask, run it on its own thread, and tell the result. The window's thread looks whether it is ready, so the other thread never touches the window."""
         if check_id in self._actions:
+            return
+        if not hasattr(module, "action"):                             # its button signs something: that is the window for all signatures
+            self.open_sign_window(check_id)
             return
         name = check_id.replace("_", " ").title()
         call = module.action
@@ -1560,6 +1622,7 @@ class EverydayAIShieldApp:
 
     def run(self):
         self._poll_log()
+        self._look_for_questions()
         gui_gc.sweep(self.root)
         self.root.mainloop()
 
@@ -1571,5 +1634,7 @@ if __name__ == "__main__":
         app_log.note(LOG_DIR, "WARNING", f"A second start was refused: EverydayAI-Shield runs already (process {os.getpid()} ended)")
         single_instance.notify_already_running()
         sys.exit(0)
+    own_files.start(BASE_DIR / "history" / "own_files.json", (CONFIG_PATH, config_layers.local_path_for(CONFIG_PATH)))       # before anything is read from them
     app = EverydayAIShieldApp(app_log.debug_minutes(sys.argv[1:]))
+    start_errors.done()
     app.run()

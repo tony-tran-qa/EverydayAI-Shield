@@ -1,4 +1,4 @@
-"""Two things that Windows knows about your desktop, asked without starting a program: is the PC locked, and was something new copied.
+"""Three things that Windows knows about your PC, asked without starting a program: is it locked, was something new copied, and how long has it been awake.
 
 While the PC is locked, Windows lets nobody read the clipboard. A check that needs it says so, and does not report an error.
 Documented: WTSQuerySessionInformation with WTSSessionInfoEx (SessionFlags 0 = locked, 1 = not locked) and GetClipboardSequenceNumber. Nothing here reads what was copied.
@@ -6,6 +6,7 @@ Documented: WTSQuerySessionInformation with WTSSessionInfoEx (SessionFlags 0 = l
 from __future__ import annotations
 
 import os
+import time
 
 SESSION_INFO_EX, THIS_SESSION, FLAGS_AT = 25, 0xFFFFFFFF, 4          # SessionFlags is the fifth number: the level, 4 bytes of room, the session, its state, its flags
 
@@ -45,3 +46,16 @@ def copies() -> int:
         return ctypes.WinDLL("user32").GetClipboardSequenceNumber()
     except (OSError, AttributeError):
         return 0
+
+
+def awake() -> float:
+    """Seconds that the PC has been awake since Windows started; the time in which it slept is left out (QueryUnbiasedInterruptTime). Only good for comparing two of them."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ticks = ctypes.c_ulonglong()
+            if ctypes.WinDLL("kernel32").QueryUnbiasedInterruptTime(ctypes.byref(ticks)):
+                return ticks.value / 1e7
+        except (OSError, AttributeError):
+            pass
+    return time.monotonic()

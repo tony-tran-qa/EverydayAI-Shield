@@ -29,8 +29,9 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `house_rules` | MEDIUM | Did an AI agent do something you told it never to do? Your standing rules as patterns over commits and logged commands. See [House rules](#house-rules-did-the-ai-keep-to-them) |
 | `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
 | `windows_accounts` | HIGH | A new administrator, a new Windows account that is switched on, or a new person who may use Remote Desktop. The first scan writes down who is there; a new one is accepted on the card with a reason |
-| `own_signature` | HIGH | A line in the book of what you signed with your PIN, finger or face is not what you signed any more, or Windows does not hold your key. SKIP while you have none. See [Your own signature](docs/OWN_SIGNATURE.md) |
-| `command_approvals` | MEDIUM | Did every command of an AI tool that needed your approval carry a valid one? Compares what Windows logged in the last 24 hours with your approvals log, and shows which chat gave a command, in its own words. See [AI Evidence](ai_evidence/README.md) |
+| `own_signature` | HIGH | Something in the book of what you signed with your PIN, finger or face is not from you, or is missing, or Windows does not hold your key. SKIP while you have none. See [Your own signature](docs/OWN_SIGNATURE.md) |
+| `own_files` | HIGH | A file in which Shield keeps what you accepted, acknowledged or switched was changed, and not by Shield: another program, or you with an editor. The card names what was changed, and can put it back. Watched while the window of Shield runs |
+| `command_approvals` | MEDIUM | Did every command of an AI tool that needed your approval carry a valid one? Compares what Windows logged in the last 24 hours with your approvals log, and shows which chat gave a command, in its own words. It says "Not fully checked" when that log stands still or has a hole. See [AI Evidence](ai_evidence/README.md) |
 | `product_notes` | MEDIUM | Sign-And-Recognize: a product of yours signs what it does, so another check does not have to guess. Reports a product that asks for it, and a permit that is not the one you signed. See [Sign-And-Recognize](docs/SIGN_AND_RECOGNIZE.md) |
 | `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
 | `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
@@ -143,18 +144,31 @@ The Configure tab lists the checks in **groups by severity**, worst first: `CRIT
 When an AI tool acts with your permission, it writes down what you said: a numbered approval with your words, the kinds of action it covers and an end time (`python -m ai_evidence.give`). This tab lets you check those lines yourself.
 
 - **The list** shows the numbered approvals, newest first: number, time, active or ended, your words, what they cover, for which project, and which program wrote them down.
-- **Shield checks what it can by itself.** It compares each line with Windows' own log: was it used only after your yes, for this kind of action, in time and not too often? A line that covers only starting, stopping or installing, and was used like that, is **SELF-CHECKED** and leaves the list. To check keeps what was not used yet, what does not add up, and what is hard to take back or private: publishing, sending, deleting, settings, administrator rights and your activity log.
-- **What Shield cannot check:** whether you really said the words. The chat is not on this PC, and an AI tool that writes the line could write anything. That is why a self-checked line still counts as *reported* in the report, and only your answer or your signature makes it stronger.
+- **Shield checks what it can by itself.** Under each line stands what Windows' own log says: how often it was used, and whether each time was after your yes, for this kind of action, in time and not too often. When an approval was used for something else, the line says **DIFFERS** and what it was. It stays under To check, also after you signed it, until you press **I know about it** here or accept the command on the card `command_approvals`.
+- **What Shield cannot check:** whether you really said the words. The chat is not on this PC, and an AI tool that writes the line could write anything. Only your answer or your signature makes it stronger.
 - **Fewer lines from the start:** on the card `command_approvals`, **Sign what a chat may do...** covers the deletes and stops of a chat inside the limits you sign. Such a command needs no line here at all.
 - **You do not have to answer.** Shield works the same; a line without an answer simply counts as *reported*, the weakest kind of evidence.
-- **Show:** To check, Self-checked, Confirmed, Signed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.
+- **Show:** To check, Confirmed, Signed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.
 - **I said this** confirms the line. In the AI Evidence Report it then counts as *confirmed*.
-- **Sign these ...** signs all lines that are open on the page at once: Windows asks for your PIN, finger or face one time. It says "these are my words", for exactly the lines you see; a folded day is left out. They then count as *signed*, the strongest kind. When such a line is changed later, it says CHANGED, the card `own_signature` turns red, and it does not count any more. It needs a key first: **Make my signature** on the card `own_signature` (see [Your own signature](docs/OWN_SIGNATURE.md)).
+- **Sign (N)...** opens the one window for all signatures: what waits here, and what waits on other cards (what a chat may do, products, your scheduled tasks). See [One window, one PIN](#one-window-one-pin). A signed line says "these are my words" and counts as *signed*, the strongest kind. When it is changed later, it says CHANGED, the card `own_signature` turns red, and it does not count any more.
+- **Asked and answered in Shield:** an AI tool can put its question to Shield instead of the chat (`python -m ai_evidence.ask`). Within seconds the window for all signatures opens and shows what it wants to do, why, how often, and exactly the command. When you sign it, Shield writes the approval, and the tool gets its number. It counts for that one command and for no other. **No** needs no PIN. A question that nobody answers is gone after an hour.
 - **I didn't say this** (asks first) disputes it: you did not say it, or you meant something else. Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
 - **Make report...** asks for a project folder and makes the AI Evidence Report for the last 30 days (see `ai_evidence/README.md`). **Open report** shows it. It runs only when you press the button, stays on this PC and changes nothing in the project.
 - **Recovery sheet** makes and opens one page to print: what to do, in the right order, when the sign-in of an AI tool may be stolen. See [Recovery sheet](#recovery-sheet-if-an-ai-login-may-be-stolen).
 - Your answers are added to the approvals log. No line is ever changed or removed, and an answer here gives no program a permission.
 - If the approvals log was changed outside the program, the tab says so and shows no approvals. Files: `evidence_tab.py` (the page), `evidence_view.py` (the logic).
+
+## One window, one PIN
+
+Whatever waits for your signature, on any card, is in one list. It opens with **Sign (N)...** on the AI Evidence tab, and with the button of a card that has something to sign: **Sign what a chat may do...**, **Sign my tasks...** and **Recognize a product...** all open the same window, with their own lines on top.
+
+- **Click a line** to read all of it: what is signed, what it changes, and what still asks you afterwards.
+- **Ticked from the start** is what only confirms something that is so already: words that were used as they say, or a task that your settings allow. **Not ticked** is what allows something new, and what does not add up. Read it first.
+- **Sign the N ticked...**: Windows asks for your PIN, finger or face once for all of them. When one of them changed after you saw it, nothing is signed.
+- **No** takes a question away. A chat can ask again; a product is asked about again when it wants something else.
+- **Signed, and it counts now** lists what you allowed. **Take back** ends it at once and needs no PIN, because less is allowed afterwards.
+
+It needs a key first: **Make my signature** on the card `own_signature` (see [Your own signature](docs/OWN_SIGNATURE.md)). Files: `to_sign.py` (the common form; a new check takes part with five short functions), `sign_window.py` (the window), `beside.py` (work that takes a moment, beside the window).
 
 ## Recovery sheet: if an AI login may be stolen
 
@@ -516,19 +530,18 @@ Programs that start with Windows are counted by publisher when Windows confirms 
 
 ### 1. Install
 
-```bash
-# Option A: Run setup script
+```bat
+setup.bat check
 setup.bat
-
-# Option B: Manual
-pip install pystray Pillow pywin32
-python everydayai-shield.py
 ```
+
+The first only looks: is this PC ready, and what would be in the way? The second looks as well, installs into Shield's own folder, puts a shortcut on the desktop and does a first scan.
+No administrator rights are needed, and nothing is sent anywhere. What each message means, the report you can send when you need help, and how to take it away again: [docs/INSTALL.md](docs/INSTALL.md).
+
+By hand: `pip install pystray Pillow pywin32`, then `python everydayai-shield.py`.
 
 ### 2. Run GUI Dashboard
-```bash
-python everydayai-shield.py
-```
+Use the shortcut on the desktop, or `start_shield.bat`.
 - Runs in system tray (shield icon: green=clean, yellow=warnings, orange=accepted risk, red=issues)
 - Click tray icon to open dashboard
 - Auto-scans every 60 seconds (configurable)
@@ -757,6 +770,9 @@ EverydayAI-Shield/
 ├── gui_gc.py                # Memory clean-up on the window's own thread only
 ├── gui_log.py               # Queue between the log and the Live Log tab (a log line never touches the window from another thread)
 ├── signed_approvals.py      # Your signature under the approvals an AI tool wrote down
+├── to_sign.py               # Everything that waits for your signature, from every check, in one form (no window code)
+├── sign_window.py           # The one window for it: tick, read, one PIN; and taking back
+├── beside.py                # Work that takes a moment, done beside the window
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
 ├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
 ├── recovery.py              # The recovery sheet: what to do when an AI login may be stolen (accounts and steps in recovery.toml)
@@ -775,6 +791,7 @@ EverydayAI-Shield/
 ├── chat_permits.py                    # What you signed once for a chat of an AI tool: where it may delete, what it may stop, until when
 ├── command_targets.py                 # Which folder a command deletes from and which program it stops, read from its text
 ├── state_file.py                      # What the Shield remembers: written whole or not at all, a damaged file is kept
+├── own_files.py                       # Is what the Shield remembers still as the Shield left it?
 ├── origins.py                         # Where a program without a signature comes from: what put it here, when, and was it ever opened
 ├── secret_shapes.py                   # What keys, passwords and card numbers look like: one list for the clipboard and the environment check
 ├── desktop_state.py                   # Is the PC locked, was something copied: asked without starting a program
@@ -806,7 +823,11 @@ EverydayAI-Shield/
 ├── gui_style.py                       # Shared ttk styling (kit file); the look rules live in UI_Style_Guide.md
 ├── single_instance.py                 # one-copy-at-a-time guard (named mutex)
 ├── nmap_health.py                     # Nmap scan engine (verdict, baseline, CSV logs); used by check_nmap_health and runnable alone
-├── setup.bat
+├── setup.bat                          # Looks at this PC, installs, first scan; `setup.bat check` only looks (docs/INSTALL.md)
+├── start_shield.bat                   # Starts Shield with the Python that setup.bat made for it
+├── start_errors.py                    # An error before the window is there: a box and logs\start_error.log
+├── connections.py                     # The answer of netstat, read by its form (also on a Windows in another language)
+├── first_setup/                       # facts.py (looks), judge.py (what it means), install.py, first_scan.py, report.py
 ├── checks/
 │   ├── check_mcp_package_integrity.py    # Supply chain patterns (hooks, typosquats, unpinned)
 │   ├── check_mcp_baseline_drift.py       # Lookalike packages + dependency drift vs approved baseline
@@ -821,6 +842,7 @@ EverydayAI-Shield/
 │   ├── check_pc_settings.py              # Disk encryption, Secure Boot, UAC and other Windows settings
 │   ├── check_windows_accounts.py         # A new account, administrator or Remote Desktop user
 │   ├── check_own_signature.py            # Is everything you signed still what you signed?
+│   ├── check_own_files.py                # Did something else write in the files where Shield keeps what you decided?
 │   ├── check_command_approvals.py        # Commands of AI tools that needed your approval and have none
 │   ├── check_product_notes.py            # Which products of yours sign what they do
 │   ├── check_project_undo.py             # What changed since your starting point, and putting a file back

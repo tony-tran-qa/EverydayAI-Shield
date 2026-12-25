@@ -17,11 +17,12 @@ publisher is counted, and named with its publisher; one that only runs something
 Under one without such a signature stands where it comes from (origins.py): who it says made it, what put it here and when, and whether you ever opened it.
 """
 
-import subprocess
 from process_utils import could_not_look, run_hidden
 import hashlib
 import ntpath
 import os
+import csv
+import io
 import re
 from collections import Counter
 from datetime import datetime
@@ -33,11 +34,14 @@ import task_facts
 from ai_evidence import said
 from engine import CheckResult
 from own_signature.book import Book, BookError
+from own_signature.lines import Part
 
 CHECK_ID = "suspicious_processes"
 ACTION = "Sign my tasks..."
 KIND = "tasks"                                                    # in the book of signatures
-_asked: dict = {}                                                 # what the questions were about: exactly that is signed
+SIGNS = "Your scheduled tasks, with the scripts behind them"
+_asked: dict = {}                                                 # {task: (Task, do your settings allow it already)}: what was shown; exactly that is signed
+_waits = {"n": 0}                                                 # how many could be signed at the last scan
 
 
 def is_allowed_task(task_name: str, task_cmd: str, allowed: list) -> bool:
@@ -101,7 +105,13 @@ def _tasks() -> list:
             command = line.split(":", 1)[-1].strip()
             if command and name:
                 seen.append((name, command))
-    return list(dict.fromkeys(seen))
+    return list(dict.fromkeys(seen or _tasks_by_column()))
+
+
+def _tasks_by_column() -> list:
+    """On a Windows in another language the names of the lines are translated. In the table form the order of the columns is the same everywhere: the second is the name, the ninth what it runs."""
+    result = run_hidden(["schtasks", "/query", "/fo", "CSV", "/v", "/nh"], capture_output=True, text=True, timeout=30)
+    return [(row[1].strip(), row[8].strip()) for row in csv.reader(io.StringIO(result.stdout or "")) if len(row) > 8 and row[1].startswith("\\") and row[8].strip()]
 
 
 def _is_risky(command: str) -> bool:
@@ -114,7 +124,7 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
         seen_tasks, signed = _tasks(), _signed_tasks()
         if not seen_tasks:
             could_not_look("the scheduled tasks (Windows gave no list that could be read)")
-        same, other = [], {}                                      # signed, and still so; signed, but not so any more: what is different
+        same, other, waits = [], {}, set()                        # signed, and still so; signed, but not so any more: what is different
         for name in dict.fromkeys(n for n, _c in seen_tasks if n in signed):
             task = task_facts.look(name)
             other[name] = [task.problem] if task.problem else task_facts.changed(task, signed)
@@ -126,8 +136,11 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
                 continue
             if is_allowed_task(name, command, allowed_tasks):
                 details.extend([] if name in other else [f"Allowed scheduled task (config): {name}"])
+                waits.add(name)
             else:                                                     # also with a well-known company in its name: everybody can give a task any name
+                waits.add(name)
                 issues.append(f"Suspicious scheduled task: '{name}' runs: {command[:80]}" + (f" (not as you signed it: {', '.join(other.pop(name))})" if name in other else ""))
+        _waits["n"] = len(waits | set(other))
         details += [f"{CHANGED_PREFIX}: {name}: {', '.join(what)}" for name, what in other.items()]
         if same:
             details.append(f"{len(same)} scheduled task(s) are exactly as you signed them, with every script behind them: {', '.join(same)}")
@@ -146,10 +159,14 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
     return issues, details
 
 
-# ---- the button: sign tasks of your own
+# ---- sign tasks of your own (to_sign.py)
+
+def waiting() -> int:
+    return _waits["n"]
+
 
 def _to_sign(config: dict) -> list:
-    """[(Task, why it is asked)]: tasks that are allowed or reported now, and those that are not as you signed them. One that Windows says nothing about is left out."""
+    """[(Task, why it is asked, does your settings file allow it already)]: tasks that are allowed or reported now, and those that are not as you signed them. One that Windows says nothing about is left out."""
     allowed, signed, out = (config.get("checks", {}).get(CHECK_ID) or {}).get("allowed_tasks", []), _signed_tasks(), {}
     for name, command in _tasks():
         known = is_allowed_task(name, command, allowed)
@@ -159,36 +176,50 @@ def _to_sign(config: dict) -> list:
         task = task_facts.look(name)
         if not task.problem and (what := task_facts.changed(task, signed)):
             out[name] = (task, f"You signed it before. Changed since then: {', '.join(what)}." if name in signed else
-                         "Your settings allow it, by its name and folder only." if known else "Shield reports it as suspicious now. Sign it only when you made it yourself.")
+                         "Your settings allow it, by its name and folder only." if known else "Shield reports it as suspicious now. Sign it only when you made it yourself.", known and name not in signed)
     return list(out.values())
 
 
-def action_choices(config: dict) -> list:
-    """[(task, question)]: one yes for each, one PIN for all."""
+def sign_choices(config: dict) -> list:
+    """[(task, text)]"""
     _asked.clear()
-    try:
-        found = _to_sign(config)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
-    _asked.update({task.name: task for task, _why in found})
-    return [(task.name, f"Is this scheduled task yours, and are its scripts as they should be?\n\n{task.name}\nIt starts: {'; '.join(task.runs)[:300]}\n\n{why}\n\n"
+    found = _to_sign(config)
+    _asked.update({task.name: (task, known) for task, _why, known in found})
+    return [(task.name, f"{task.name}\n\nIs this scheduled task yours, and are its scripts as they should be?\n\nIt starts: {'; '.join(task.runs)[:300]}\n\n{why}\n\n"
              + ("Scripts behind it:\n" + "\n".join(f"{path}  ({'changed ' + when if when else 'not there'})" for path, when in task.files[:12]) + ("\n..." if len(task.files) > 12 else "") if task.files else "No script is behind it.")
-             + "\n\nYes: it is quiet from then on, until the task or one of these files changes. After your answers Windows asks for your PIN, finger or face, once for all.") for task, why in found]
+             + "\n\nYes: it is quiet from then on, until the task or one of these files changes.") for task, why, _known in found]
 
 
-def action(config: dict, chosen) -> tuple:
-    tasks = [_asked[name] for name in chosen if name in _asked]
+def confirms(name: str) -> bool:
+    """Your settings allow it already; the signature only adds that its scripts must stay as they are."""
+    return _asked[name][1]
+
+
+def part(config: dict, names) -> Part:
+    tasks = [_asked[name][0] for name in names if name in _asked]
     if not tasks:
-        return False, ["Nothing was signed."]
+        raise BookError("Nothing was signed: these tasks were not shown")
     for task in tasks:
         if task_facts.look(task.name).things != task.things:
-            return False, [f"Nothing was signed: {task.name} is not as you were shown any more. Look at it again."]
-    names = ", ".join(t.name for t in tasks)
-    try:
-        signed, _seconds = _book().sign(KIND, f"These scheduled tasks are mine, with the scripts behind them as they are now: {names}", things={k: v for t in tasks for k, v in t.things.items()})
-    except BookError as exc:
-        return False, [f"{exc}." + (" Make it on the card Own Signature first." if "no key yet" in str(exc) else "")]
-    return True, [f"{signed.number}: {len(tasks)} task(s) signed."]
+            raise BookError(f"Nothing was signed: {task.name} is not as you were shown any more. Look at it again")
+    return Part(KIND, f"These scheduled tasks are mine, with the scripts behind them as they are now: {', '.join(t.name for t in tasks)}", {k: v for t in tasks for k, v in t.things.items()})
+
+
+def signed(config: dict, names, line) -> list:
+    return []
+
+
+def in_force(config: dict) -> list:
+    mine = _signed_tasks()
+    return [(name, f"{name}\n\nYou signed this task and {sum(k.startswith(name + ' > ') for k in mine)} script(s) behind it. When you take it back, it is judged like any other task again.") for name in mine if " > " not in name]
+
+
+def take_back(config: dict, name: str) -> str:
+    book = _book()
+    mine = {k: sha for k, sha in book.things_for(KIND).items() if k == name or k.startswith(name + " > ")}
+    for key, sha in mine.items():
+        book.end(KIND, key, sha)
+    return f"{name}: your signature does not count any more." if mine else "There was nothing to take back."
 
 
 # ---- programs that start with Windows

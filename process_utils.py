@@ -65,6 +65,8 @@ def run_program(*args, input=None, capture_output=False, timeout=None, check=Fal
     """subprocess.run, for a program that is asked to run at full speed: subprocess.run itself does not give access to the program it started."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
+    if (kwargs.get("text") or kwargs.get("encoding")) and "errors" not in kwargs:       # Windows' own tools answer in another character set than Python expects: one ü must not cost the whole answer
+        kwargs["errors"] = "replace"
     if capture_output:
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
     with _start(*args, **kwargs) as child:

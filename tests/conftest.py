@@ -7,11 +7,21 @@ from pathlib import Path
 
 import pytest
 
+import approvals
 import chat_permits
 import evidence_view
 import process_utils
+from ai_evidence import questions
+from own_signature import book, windows
+from products import permits
+from tests.support.signing_stand_in import Log
 
-TOOLS = {"powershell", "pwsh", "schtasks", "reg", "netstat", "tasklist", "netsh", "wmic", "sc", "net", "nmap", "ollama", "node", "npm", "wsl", "winget"}
+def _user():
+    return os.environ.get("USERPROFILE"), os.environ.get("HOME")
+
+
+OWNER = _user()                                        # the person at this PC; a test that needs a user makes one of its own
+TOOLS = {"powershell", "pwsh", "schtasks", "reg", "netstat", "tasklist", "netsh", "wevtutil", "wmic", "sc", "net", "nmap", "ollama", "node", "npm", "wsl", "winget"}
 EVERY = 50
 LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}
 _count = [0]
@@ -70,9 +80,14 @@ def no_network(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def nothing_that_the_owner_signed(monkeypatch, own_temporary_folder):
-    """What the person at this PC allowed a chat, and how it was used, must not decide a test."""
+    """What the person at this PC allowed a chat, and how it was used, must not decide a test. And no test writes in the log of the real Windows, or asks it for a key: on another system such a test fails as well (windows=True)."""
     nowhere = Path(tempfile.gettempdir()) / "nothing"
+    monkeypatch.setattr(windows, "SHARED", windows.Windows(windows.Hello(windows=True), Log()))
+    for module, name in ((book, "signatures"), (approvals, "approvals")):                              # a user or an environment that a test made is still looked at
+        monkeypatch.setattr(module, "default_folder", lambda env=None, real=module.default_folder, name=name: nowhere / name if env is None and OWNER == _user() else real(env))
+    monkeypatch.setattr(permits, "default_root", lambda: nowhere / "products")
     monkeypatch.setattr(chat_permits, "default_root", lambda env=None: nowhere / "chats")
+    monkeypatch.setattr(questions, "default_root", lambda env=None: nowhere / "questions")
     monkeypatch.setattr(evidence_view, "USE", nowhere / "use.json")
 
 

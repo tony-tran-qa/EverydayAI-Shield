@@ -152,24 +152,29 @@ green = "It is committed, and nothing has vanished."
 yellow = "Many files are gone, or work was not committed or pushed for days. Get the files back, commit or push. If it is meant to be so, press Acknowledge."
 
 [own_signature]
-shows = "Is everything you signed with your PIN, finger or face still exactly what you signed?"
-green = "Every line in the book is what you signed, and Windows holds your key. Nothing to do."
-yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press Make my signature. If you did neither, somebody changed the file."
-red = "A line is not what you signed, or an approval was changed after you signed it. Do not rely on it until you know why."
-button = "Make my signature: makes your key, once; then it is ticked. Try my signature: signs a line that approves nothing. Windows asks for your PIN each time. Give it only when you just pressed a button that says so."
+shows = "Is everything you signed with your PIN, finger or face still there, and is it really from you?"
+green = "Windows holds your key, every line in the book is yours, and none is missing. Nothing to do."
+yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press Make my signature, then what you signed before counts again. If you did neither, somebody changed the file."
+red = "A line is not yours, or one is missing, or an approval was changed after you signed it. Until it is in order, nothing that you signed counts."
+button = "Make my signature: makes your key, once; then it is ticked. Try my signature: signs a line that approves nothing. Put my signatures in order: keeps the lines that are right and drops the others. Windows asks for your PIN each time. Give it only when you just pressed a button that says so."
+
+[own_files]
+shows = "Are the small files in which Shield keeps what you accepted, acknowledged and switched still as Shield left them?"
+green = "Nothing but Shield wrote in them. Nothing to do."
+red = "Another program changed one, or you did with an editor. Press Check and accept: it shows what was added, taken out or changed. When it was not you, put it back and look at what else changed at that time."
 
 [product_notes]
 shows = "Which products of yours sign what they do, and is each permit still the one that you signed?"
 green = "You allowed every product, and its notes are genuine. The card says what each one may explain."
 yellow = "A product asks to be recognised, or a note is not genuine. Allow only a product that you know."
 red = "A permit is not the one that you signed. Nothing of that product counts. Find out what changed it."
-button = "Recognize a product: asks you about each product that wants it, then for your PIN once. It opens nothing: a connection is only shown as known. On a green card the button is here, in the details."
+button = "Recognize a product: shows each product that wants it, in the window for all signatures; one PIN for what you tick. It opens nothing: a connection is only shown as known. On a green card the button is here, in the details."
 
 [command_approvals]
 shows = "Did every command of an AI tool that needed your approval carry one? It compares what Windows logged with your approvals."
 green = "Every such command had a valid approval, or you said that you know about it. Nothing to do."
-yellow = "A command deleted, published, installed or changed something that needs your approval, and carries no valid number: press Check and accept and read it. If you do not know it, ask the AI tool in the chat it names. Or a chat asks what it may do without asking each time."
-button = "Sign what a chat may do: a chat can ask to delete inside folders and to stop programs that it names, for some days. After your yes and your PIN such a command is quiet. Everything else, and anything outside these limits, is still reported."
+yellow = "A command needed your approval and carries no valid number: press Check and accept and read it. If you do not know it, ask the AI tool in the chat it names. Or a chat asks you for something. Not fully checked: the log stands still or has a hole; the first line says where."
+button = "Sign what a chat may do: shows what a chat asks for. Either one command, word for word; your yes counts for it alone. Or deletes and stops inside limits, for some days. After your PIN such a command is quiet. Everything else is still reported. You can say no there, or take it back."
 
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."
@@ -201,7 +206,7 @@ green = "Nothing was found. Tasks that you signed and programs with a valid sign
 orange = "A tool that you accepted ran a hidden-looking command with a web address. Read the text in the details. If you did not ask for it, treat it as red."
 yellow = "A task or a script behind it is not as you signed it: if you changed it, sign it again; if not, find out what did. Or an exception in your settings fits no task any more: take it out."
 red = "A hidden command, a planned task or an automatic start looks harmful. Find out what made it before you remove it, and scan the PC with your antivirus."
-button = "Sign my tasks: asks you about each scheduled task that your settings allow or that is reported, and shows the scripts behind it. After your PIN they are quiet until one of them changes. On a green card the button is here, in the details."
+button = "Sign my tasks: shows each scheduled task that your settings allow or that is reported, with the scripts behind it. After your PIN they are quiet until one of them changes. On a green card the button is here, in the details."
 
 [windows_accounts]
 shows = "Did somebody add an account, an administrator, or a way to sign in from another PC?"

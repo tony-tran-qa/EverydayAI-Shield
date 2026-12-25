@@ -3,6 +3,7 @@ import base64
 import hashlib
 
 from own_signature.hello import Answer, HelloError
+from own_signature.windows import Windows
 
 PRIMES = (
     (int(
@@ -51,8 +52,25 @@ def sign(data: bytes, which=0) -> str:
     return raw_sign(block_of(data), which)
 
 
-class StandIn:
-    """What Hello does, without Windows. `held`: the keys Windows has, by name."""
+class Log:
+    """What Windows' own log does: lines can be added, and that is all a program can do. `no`: why Windows does not take or show anything."""
+
+    def __init__(self):
+        self.lines, self.no = [], None
+
+    def add(self, text):
+        if self.no:
+            raise self.no
+        self.lines.insert(0, text)
+
+    def texts(self):
+        if self.no:
+            raise self.no
+        return list(self.lines)
+
+
+class Hand:
+    """What Windows Hello does, without Windows. `held`: the keys it has, by name."""
 
     def __init__(self):
         self.held, self.asked, self.seconds, self.no, self.next = {}, [], 4.0, {}, 0
@@ -76,3 +94,25 @@ class StandIn:
     def sign(self, name, data):
         self._step("sign", name)
         return Answer(public(self.held[name]), sign(data, self.held[name]), self.seconds)
+
+
+def _of_the_hand(name):
+    return property(lambda self: getattr(self.hello, name), lambda self, value: setattr(self.hello, name, value))
+
+
+class StandIn(Windows):
+    """All that the book asks of Windows, without Windows. `now`: the seconds on its clock."""
+    held, asked, seconds, no, next = (_of_the_hand(name) for name in ("held", "asked", "seconds", "no", "next"))
+
+    def __init__(self):
+        self.now = 1000.0
+        super().__init__(Hand(), Log(), lambda: self.now)
+
+    def later(self, seconds=10 * 24 * 3600):
+        """So much later that every answer is asked for again."""
+        self.now += seconds
+
+    def restart(self):
+        """As after a restart of the program: it remembers nothing."""
+        self._keys.clear()
+        self._read = (None, [])

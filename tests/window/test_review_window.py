@@ -200,6 +200,19 @@ def test_without_a_refuse_there_is_no_second_button(box):
     assert not w.refuse_btn.winfo_manager()
 
 
+@pytest.mark.parametrize("waits, label, face", [(2, "Sign my tasks...", "reviewed_bg"), (0, "See what I signed...", "btn_sec_bg")])
+def test_the_button_only_asks_for_something_when_something_waits(root, shield, waits, label, face):          # noqa: F811
+    pressed = []
+    module = types.SimpleNamespace(ACTION="Sign my tasks...", waiting=lambda: waits)
+    app = types.SimpleNamespace(root=root, _actions={}, _run_action=lambda *a: pressed.append(a), engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks={"c": module})))
+    body = tk.Frame(root)
+    shield.action_button(app, body, CheckResult("c", "PASS", "HIGH", "m", []))
+    button, = [w for w in walk(body) if type(w).__name__ == "RoundButton"]
+    assert button.cget("text") == label and button.cget("bg") == shield.COLORS[face]
+    button.invoke()
+    assert len(pressed) == 1
+
+
 def test_steps_that_are_done_are_ticked_and_one_can_be_pressed(root, shield, monkeypatch):                    # noqa: F811
     asked = []
     monkeypatch.setattr(shield.messagebox, "askokcancel", lambda *a, **k: asked.append(a[1]))

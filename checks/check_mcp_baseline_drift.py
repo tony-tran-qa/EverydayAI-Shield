@@ -34,7 +34,7 @@ from process_utils import could_not_look
 
 CHECK_ID = "mcp_baseline_drift"
 DEFAULT_APPROVED = ["@playwright/mcp"]
-DEFAULT_PROJECT_ROOTS = [r"C:\TNY\A02_TECH_DOCS\TD-02_Claude_Projects"]
+DEFAULT_PROJECT_ROOTS = []                       # folders with your projects: mcp_project_roots in config.local.json
 LOOKALIKE_KEYWORD = "playwright"
 INSTALL_HOOKS = ("preinstall", "install", "postinstall")
 BASE_DIR = Path(__file__).resolve().parent.parent

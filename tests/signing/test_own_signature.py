@@ -14,6 +14,7 @@ from tests.support import signing_stand_in as hand
 from own_signature import book as bk
 from own_signature import hello as hl
 from own_signature.rsa_check import BadKey, _part, fingerprint, is_signed, numbers
+from process_utils import start_looking
 from tests.support import load_check
 
 ck = load_check("own_signature")
@@ -194,7 +195,10 @@ def lines(book):
 
 
 def put(book, rows):
+    """Other lines in the book. Windows' own log has forgotten about them, so that only the book itself is looked at (the log: test_signature_holds.py)."""
     (book.folder / bk.LINES).write_bytes(b"".join(r + b"\n" for r in rows))
+    book.windows.log.lines.clear()
+    book.windows.later()
 
 
 def test_what_was_signed_is_found_again_and_nothing_else(book, hello):
@@ -267,6 +271,7 @@ def test_a_new_key_keeps_the_old_signatures_and_an_added_key_is_not_yours(book, 
     second = book.new_key()
     two, _ = book.sign("k", "u", A)
     assert [k["public"] for k in book.keys()] == [first["public"], second["public"]] and first["name"] != second["name"] and book.check() == ([one, two], []) and one.key != two.key
+    hello.restart()
     assert book.key_is_yours() and hello.asked[-1] == "state"
     (book.folder / bk.KEYS).write_text(json.dumps({"keys": [second, {**first, "name": "EverydayAI own signature by hand"}]}), encoding="utf-8")
     assert not book.key_is_yours()                                           # only written in the file
@@ -285,8 +290,11 @@ def test_what_windows_refuses_is_not_written_down(book, hello):
     with pytest.raises(bk.BookError, match="closed the Windows window"):
         book.sign("k", "t", A)
     hello.no = {"state": hl.HelloError("no answer in time")}
+    hello.restart()
     with pytest.raises(bk.BookError, match="no answer in time"):
         book.key_is_yours()
+    hello.no.clear()
+    hello.later()
     hello.sign = lambda name, data: hl.Answer("", hand.sign(b"something else"), 3)
     with pytest.raises(bk.BookError, match="does not fit your key"):
         book.sign("k", "t", A)
@@ -362,6 +370,11 @@ def test_one_digest_for_many_files_changes_with_each_of_them():
     assert len({one, bk.digest_of({"a": A}), bk.digest_of({"a": B, "b": A}), bk.digest_of({"a": A, "c": B}), bk.digest_of({**files, "c": A})}) == 5
 
 
+def test_the_sums_stay_the_same_or_what_was_signed_before_would_not_count_any_more():
+    assert bk.digest_of({"C:\\Büro\\b.py": B, "a": A}) == bk.digest(b'[["C:\\\\B\xc3\xbcro\\\\b.py", "' + b"b" * 64 + b'"], ["a", "' + b"a" * 64 + b'"]]')
+    assert bk.plain({"b": 1, "a": "é"}) == b'{"a": "\xc3\xa9", "b": 1}' and bk.sha_of(b"{") == "" == bk.sha_of(b"[]")
+
+
 def test_the_folder_is_with_the_user_and_not_in_the_project():
     assert bk.default_folder({"USERPROFILE": "u"}) == Path("u/EverydayAI/signatures") and bk.default_folder({"HOME": "h"}) == Path("h/EverydayAI/signatures")
 
@@ -371,7 +384,7 @@ def test_the_folder_is_with_the_user_and_not_in_the_project():
 @pytest.fixture
 def card(book, monkeypatch):
     monkeypatch.setattr(ck, "_book", lambda: book)
-    monkeypatch.setitem(ck._seen, "key", "")
+    monkeypatch.setitem(ck._last, "state", "")
     return ck
 
 
@@ -383,7 +396,7 @@ def test_the_card_from_no_key_to_a_working_one(card, book, hello):
     r = card.run({"checks": {"own_signature": {"severity": "LOW"}}})
     assert (r.status, r.severity, r.message) == ("PASS", "LOW", "Your signature is in order (1 signed)") and r.details[0] == "S-0001 2026-01-02 03:04: A trial. It approves nothing."
     ok, said = card.action({})
-    assert ok and said[0].startswith("S-0002") and hello.asked[2:] == ["state", "state", "sign"]
+    assert ok and said[0].startswith("S-0002") and hello.asked[2:] == ["sign"]
 
 
 def test_the_card_shows_the_newest_signatures_first(card, book):
@@ -393,34 +406,95 @@ def test_the_card_shows_the_newest_signatures_first(card, book):
     assert [d[-7:] for d in card.run({}).details[:5]] == [f"thing {n}" for n in (6, 5, 4, 3, 2)] and card.run({}).details[5].startswith("7 signature(s)")
 
 
-def test_windows_is_asked_once_a_day_and_when_the_key_is_another_one(card, book, hello, monkeypatch):
-    now = [1000.0]
-    monkeypatch.setattr(ck.time, "monotonic", lambda: now[0])
+def test_windows_is_asked_once_a_day_and_when_the_key_is_another_one(card, book, hello):
     book.new_key()
     hello.asked.clear()
-    for at, asked in ((1000, 1), (1001, 1), (1000 + 24 * 3600, 1), (1001 + 24 * 3600, 2)):
-        now[0] = at
+    hello.restart()
+    for seconds, asked in ((0, 1), (1, 1), (24 * 3600 - 1, 1), (1, 2)):
+        hello.now += seconds
         assert card.run({}).status == "PASS" and len(hello.asked) == asked
-    book.new_key()
-    assert card.run({}).status == "PASS" and hello.asked[2:] == ["create", "state"]
-    hello.held.clear()
-    now[0] += 24 * 3600 + 1
-    r = card.run({})
-    assert r.status == "WARN" and "does not have your key any more" in r.message and "keys.json" in r.remediation
-    assert card.run({}).status == "WARN" and hello.asked[4:] == ["state", "state"]          # a no is asked again at every look
-    hello.next = 0
-    assert card.action({})[1][0] == "Windows made your key." and card.run({}).status == "PASS"
+    book.new_key()                                                           # Windows made it a moment ago, so there is nothing to ask
+    assert card.run({}).status == "PASS" and hello.asked[2:] == ["create"]
 
 
-def test_the_card_says_when_a_line_is_not_what_was_signed(card, book):
+def test_the_card_when_the_key_is_gone_and_a_new_one_makes_everything_count_again(card, book, hello):
     card.action({})
-    text = (book.folder / bk.LINES).read_text(encoding="utf-8")
-    (book.folder / bk.LINES).write_text(text.replace("approves nothing", "approves all"), encoding="utf-8")
+    one, _ = book.sign("k", "The one from before", A)
+    hello.held.clear()
+    hello.later()
     r = card.run({})
-    assert r.status == "FAIL" and r.message == "1 line(s) in the book of signatures are not what you signed" and r.details[0] == "[!] line 1 is not what you signed" and r.remediation
-    assert card.action({}) == (False, ["Nothing was signed: line 1 is not what you signed."])
-    (book.folder / bk.KEYS).unlink()                                         # without the key the lines are not "nothing yet"
-    assert card.run({}).status == "FAIL"
+    assert r.status == "WARN" and "does not have your key any more" in r.message and "keys.json" in r.remediation and r.details[0] == "S-0002 2026-01-02 03:04: The one from before" and book.signed_for("k", A) is None
+    assert ck.action_steps()[0] == ("Make my signature", "now") and "The one from before" in ck.action_question() and "press Cancel" in ck.action_question() and "twice" in ck.action_question()
+    with pytest.raises(bk.BookError, match="does not have the key any more with which you signed before"):
+        book.sign("k", "t", A)
+    hello.next = 1
+    hello.no["sign"] = hl.HelloError("You closed the Windows window", "UserCanceled")
+    assert card.action({}) == (False, ["You closed the Windows window."])                    # the new key is there, but it signed nothing yet
+    r = card.run({})
+    assert r.status == "WARN" and book.key_is_yours() and book.signed_for("k", A) is None
+    hello.no.clear()
+    ok, said = card.action({})
+    assert ok and said[0] == "S-0003 is signed, written down and checked." and hello.asked.count("create") == 2 and ck.action_steps()[0][1] == "done" and card.run({}).status == "PASS" and book.signed_for("k", A) == one
+    assert book.look().signed[-1].text == "A trial. It approves nothing. What I signed before, up to S-0002, is still mine."
+
+
+def test_the_card_when_the_key_is_gone_before_anything_was_signed(card, book, hello):
+    book.new_key()
+    hello.held.clear()
+    hello.later()
+    r = card.run({})
+    assert r.status == "WARN" and "does not have your key any more" in r.message
+
+
+def test_the_card_says_when_a_line_is_not_what_was_signed_and_puts_it_in_order(card, book):
+    card.action({})
+    one, _ = book.sign("k", "t", A)
+    book.sign("k", "u", B)
+    text = (book.folder / bk.LINES).read_text(encoding="utf-8")
+    (book.folder / bk.LINES).write_text(text.replace('\\"u\\"', '\\"v\\"'), encoding="utf-8")
+    r = card.run({})
+    assert r.status == "FAIL" and r.message == "1 thing(s) in your book of signatures are not as you left them" and r.details[0] == "[!] line 3 is not what you signed" and "newer copy" in r.remediation
+    assert ck.action_steps() == [("Put my signatures in order", "now")] and "line 3 is not what you signed" in ck.action_question() and "once" in ck.action_question()
+    ok, said = card.action({})
+    assert ok and said == ["S-0003: your book of signatures is in order again. 2 line(s) stayed.", "The next scan asks you again about what does not count any more."] and ck.action_steps()[0][1] == "done"
+    assert card.run({}).status == "PASS" and book.signed_for("k", A) == one and book.signed_for("k", B) is None and ck.action_steps()[0][1] == "done"
+
+
+def test_the_card_says_what_windows_did_not_answer(card, book, hello, monkeypatch):
+    card.action({})
+    hello.restart()
+
+    def missed():
+        found = start_looking()
+        assert card.run({}).status == "PASS"
+        return list(found)
+    assert missed() == []
+    hello.no["state"] = hl.HelloError("no answer in time")
+    hello.later()
+    assert missed() == ["whether Windows still holds your key: it gave no answer today"]
+    hello.no.clear()
+    hello.later()
+    log = "whether a signature is missing: Windows' own log could not be read or written"
+    with monkeypatch.context() as m:
+        m.setattr(hello.log, "texts", lambda: (_ for _ in ()).throw(OSError("no")))
+        assert missed() == [log]                                             # not read, and the mark of a moment ago is remembered
+    hello.later()
+    book._clock = lambda: datetime(2026, 1, 9, tzinfo=timezone.utc)
+    monkeypatch.setattr(hello.log, "add", lambda text: (_ for _ in ()).throw(OSError("no")))
+    assert missed() == [log]                                                 # read, but the mark is old and Windows takes no new one
+
+
+def test_the_card_when_the_approvals_cannot_be_read(card, monkeypatch):
+    card.action({})
+    monkeypatch.setattr(ck.approvals.ApprovalLog, "rows", lambda self: (_ for _ in ()).throw(PermissionError()))
+    r = card.run({})
+    assert r.status == "ERROR" and r.message.endswith("could not be checked: PermissionError")
+
+
+def test_without_the_list_of_keys_nothing_counts(card, book):
+    card.action({})
+    (book.folder / bk.KEYS).unlink()
+    assert card.run({}).status == "FAIL" and book.check()[0] == []
 
 
 def test_a_signature_without_a_question_is_not_called_working(card, hello):
@@ -434,29 +508,29 @@ def test_a_signature_without_a_question_is_not_called_working(card, hello):
 def test_the_card_when_windows_or_the_file_gives_no_answer(card, book, hello, monkeypatch):
     book.new_key()
     hello.no["state"] = hl.HelloError("Windows Hello gave no answer in time")
+    hello.restart()
     r = card.run({})
     assert r.status == "ERROR" and "no answer in time" in r.message and card.action({}) == (False, ["Windows Hello gave no answer in time."])
     hello.no.clear()
+    hello.later()
     monkeypatch.setattr(book, "signed_for", lambda *a: None)
     assert card.action({}) == (False, ["S-0001 is signed, written down and checked.", "But it was not found again in the book."])
 
 
 def test_the_buttons_show_what_is_done_and_only_one_can_be_pressed(card, book, hello):
     make, later = [("Make my signature", "now"), ("Try my signature", "later")], [("Signature made", "done"), ("Try my signature", "now")]
-    assert ck.action_steps() == make and "twice" in ck.action_question() and "PIN" in ck.action_question()
+    assert ck.action_steps() == make and "twice" in ck.action_question() and "PIN" in ck.action_question() and "still yours" not in ck.action_question()
     card.action({})
     asked = list(hello.asked)
-    assert ck.action_steps() == later and "once" in ck.action_question() and "taskbar" in ck.action_question()
+    assert ck.action_steps() == later and "once" in ck.action_question() and "taskbar" in ck.action_question() and hello.asked == asked          # the buttons never ask Windows
     card.run({})
-    assert ck.action_steps() == later and hello.asked == asked + ["state"]                  # the buttons never ask Windows
-    hello.held.clear()
-    ck._seen["at"] = -1e9
-    assert card.run({}).status == "WARN" and ck.action_steps() == make                      # the key is gone: making one is the next step again
-    hello.next = 1
-    card.action({})
-    assert ck.action_steps() == later
+    asked = list(hello.asked)
+    assert ck.action_steps() == later and hello.asked == asked
     (book.folder / bk.KEYS).write_text("{", encoding="utf-8")
+    assert card.run({}).status == "ERROR" and ck.action_steps() == later                    # nothing new is known
+    ck._last["state"] = ""
     assert ck.action_steps() == make
+    assert all(sum(state == "now" for _l, state in steps) == 1 for steps in ck.STEPS.values())
 
 
 def test_the_card_uses_the_book_of_this_user(monkeypatch, tmp_path):

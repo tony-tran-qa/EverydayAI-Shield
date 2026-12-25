@@ -9,6 +9,8 @@ tk = pytest.importorskip("tkinter")
 import approvals                                                                    # noqa: E402
 import evidence_tab as et                                                           # noqa: E402
 import evidence_view as view                                                        # noqa: E402
+from own_signature.book import Book                                                 # noqa: E402
+from tests.support.signing_stand_in import StandIn                                  # noqa: E402
 from tests.support.window import walk  # noqa: E402
 
 NOW = datetime(2026, 3, 10, 9).astimezone()
@@ -20,6 +22,8 @@ def tab(root, shield, tmp_path, monkeypatch):                                   
     monkeypatch.setattr(et.messagebox, "askyesno", lambda *a, **k: box.asked.append(a) or box.answer)
     monkeypatch.setattr(et.messagebox, "showwarning", lambda *a, **k: box.warned.append(a[1]))
     log = approvals.ApprovalLog(tmp_path / "a", clock=lambda: NOW)
+    box.opened, box.others, box.windows = [], 0, StandIn()
+    box.book = Book(tmp_path / "signatures", box.windows, lambda: NOW)
 
     def build(count=2, width=1000, height=560):
         shield.ttk.Style().theme_use("clam")
@@ -28,7 +32,7 @@ def tab(root, shield, tmp_path, monkeypatch):                                   
         frame = tk.Frame(root)
         frame.pack(fill="both", expand=True)
         box.router = types.SimpleNamespace(register=lambda name, canvas: None)
-        box.tab = et.EvidenceTab(root, frame, logging.getLogger("t"), box.router, shield.style_scrollbar(shield.ttk.Style()), log, lambda: NOW)
+        box.tab = et.EvidenceTab(root, frame, logging.getLogger("t"), box.router, shield.style_scrollbar(shield.ttk.Style()), log, lambda: NOW, box.book, lambda: box.opened.append(1), lambda: box.others)
         root.geometry(f"{width}x{height}+0+0")
         root.update()
         box.tab.refresh()
@@ -78,70 +82,25 @@ def test_confirm_and_dispute(tab):
     assert approvals.reviews(tab.log.rows()) == {"A-0002": "disputed"}
 
 
-@pytest.fixture
-def signing(tab, monkeypatch):
-    from own_signature.book import Book
-    from tests.support.signing_stand_in import StandIn
-    tab.told, tab.sure, tab.yes, tab.hello, tab.jobs = [], [], True, StandIn(), []
-    monkeypatch.setattr(et.messagebox, "showinfo", lambda *a, **k: tab.told.append(a[1]))
-    monkeypatch.setattr(et.messagebox, "askokcancel", lambda *a, **k: tab.sure.append(a[1]) or tab.yes)
-    monkeypatch.setattr(et.threading, "Thread", lambda target, args, daemon: types.SimpleNamespace(start=lambda: tab.jobs.append(target)))
+def sign(tab, *numbers):
+    all_ = et.signed_approvals.digests(tab.log.rows())
+    et.signed_approvals.sign(tab.log, tab.book, {n: all_[n] for n in numbers})
+
+
+def test_the_button_says_how_much_waits_and_opens_the_window_for_all_signatures(tab):
+    tab.others = 2
     t = tab.build(count=3).tab
-    t.book = Book(tab.log.folder.parent / "signatures", tab.hello, lambda: NOW)
-    return tab
-
-
-def finish(tab, root):                                                              # noqa: F811
-    import time
-    tab.jobs.pop()()
-    end = time.monotonic() + 5
-    while tab.tab._signing and time.monotonic() < end:
-        root.update()
-        time.sleep(0.02)
-
-
-def test_one_button_signs_all_open_lines(signing, root):                            # noqa: F811
-    t = signing.tab
-    assert t.sign_btn.cget("text") == "Sign these 3..."
+    assert t.sign_btn.cget("text") == "Sign (5)..."
     t.sign_btn.invoke()
-    assert signing.told == [et.NO_KEY] and not signing.sure and not signing.jobs
-    t.book.new_key()
-    signing.yes = False
-    t.sign_btn.invoke()
-    assert "A-0001 to A-0003" in signing.sure[0] and not signing.jobs
-    signing.yes = True
-    t.sign_btn.invoke()
-    t.sign()
-    assert len(signing.jobs) == 1 and t.sign_btn.cget("text") == et.WAITING and t.sign_btn.cget("state") == "disabled"
-    finish(signing, root)
-    assert signing.told[-1] == "S-0001: 3 line(s) are signed." and t.sign_btn.cget("text") == "Nothing to sign" and "3 signed" in t.summary.cget("text") and not buttons(t.rows, et.YES)
+    assert tab.opened == [1]
+    tab.book.new_key()
+    sign(tab, "A-0001", "A-0002", "A-0003")
+    tab.others = 0
+    t.refresh()
+    assert t.sign_btn.cget("text") == "Signatures..." and t.sign_btn.cget("state") == "normal" and "3 signed" in t.summary.cget("text") and not buttons(t.rows, et.YES)
     t.filter.set("Signed")
     t._on_filter()
-    assert len(buttons(t.rows, et.NO)) == 3 and not buttons(t.rows, et.YES) and t.sign_btn.cget("state") == "disabled"
-
-
-def test_a_folded_day_is_not_signed(signing, root):                                 # noqa: F811
-    t = signing.tab
-    day = next(w for w in walk(t.rows) if w.winfo_class() == "Label" and w.cget("text") == "2026-03-10")
-    day.event_generate("<Button-1>")
-    root.update()
-    assert t.sign_btn.cget("text") == "Nothing to sign" and t.sign_btn.cget("state") == "disabled"
-
-
-def test_a_signature_that_did_not_work_is_said(signing, root, monkeypatch):         # noqa: F811
-    t = signing.tab
-    t.book.new_key()
-    signing.hello.seconds = 0.1
-    t.sign_btn.invoke()
-    finish(signing, root)
-    assert "did not ask you" in signing.warned[-1] and t.sign_btn.cget("text") == "Sign these 3..."
-    monkeypatch.setattr(et.signed_approvals, "sign", lambda *a: 1 / 0)
-    t.sign_btn.invoke()
-    finish(signing, root)
-    assert "It stopped (ZeroDivisionError)" in signing.warned[-1]
-    (t.book.folder / "keys.json").write_text("{")
-    t.sign_btn.invoke()
-    assert "keys.json cannot be read" in signing.warned[-1] and not signing.jobs
+    assert len(buttons(t.rows, et.NO)) == 3 and not buttons(t.rows, et.YES)
 
 
 def test_the_page_keeps_its_place(tab, root):                                       # noqa: F811
@@ -226,19 +185,60 @@ def test_a_failed_report_gives_the_button_back(tab, monkeypatch, root):         
 def test_what_shield_saw_itself_stands_under_the_approval(tab, monkeypatch):
     box = tab.build(1)
     assert not any("Self-check" in str(w.cget("text")) for w in walk(box.tab.rows) if w.winfo_class() == "Label")
-    monkeypatch.setattr(view, "used", lambda: {"A-0001": ("Self-check: used once, last 2026-03-10 09:05. NOT AS WRITTEN: expired.", False)})
+    monkeypatch.setattr(view, "used", lambda: {"A-0001": view.Use("Self-check: used once, last 2026-03-10 09:05. Each time after your yes.")})
     box.tab.refresh()
     said = [w for w in walk(box.tab.rows) if w.winfo_class() == "Label" and "Self-check" in str(w.cget("text"))]
-    assert len(said) == 1 and "NOT AS WRITTEN: expired" in said[0].cget("text")
+    assert len(said) == 1 and not buttons(box.tab.rows, et.KNOW)
 
 
-def test_a_line_that_shield_checked_itself_leaves_the_list_and_has_its_own_badge(tab, monkeypatch):
-    box = tab.build(1)
-    monkeypatch.setattr(view, "UNDONE_EASILY", {"push", "delete", "send", "install", "service"})
-    monkeypatch.setattr(view, "used", lambda: {"A-0001": ("Self-check: used once.", True)})
-    box.tab.refresh()
-    said = lambda: " ".join(str(w.cget("text")) for w in walk(box.tab.rows) if w.winfo_class() == "Label")
-    assert "A-0001" not in said() and "Nothing to check" in said() and "1 self-checked" in box.tab.summary.cget("text")
-    box.tab.filter.set(view.SELF)
-    box.tab._on_filter()
-    assert "A-0001" in said()
+@pytest.fixture
+def odd(tab, monkeypatch):
+    """The first line was used for something else."""
+    tab.settled = []
+    monkeypatch.setattr(view, "used", lambda: {"A-0001": view.Use("Self-check: used once. NOT AS WRITTEN: expired.", *(("", ()) if tab.settled else ("expired", ("k1",))))})
+    monkeypatch.setattr(view, "settle", lambda e: tab.settled.append((e.number, e.use.waits)))
+    tab.build(count=3)
+    return tab
+
+
+def badges(tab):
+    return [w.cget("text") for w in walk(tab.rows) if type(w).__name__ == "RoundBadge"]
+
+
+def test_what_was_used_for_something_else_stays_in_sight_until_you_know_about_it(odd):
+    t = odd.tab
+    assert badges(t) == ["TO CHECK", "TO CHECK", "DIFFERS"] and len(buttons(t.rows, et.KNOW)) == 1
+    odd.book.new_key()
+    sign(odd, "A-0001", "A-0002", "A-0003")
+    t.refresh()
+    assert badges(t) == ["DIFFERS"] and "1 to check" in t.summary.cget("text") and "2 signed" in t.summary.cget("text")
+    odd.answer = False
+    buttons(t.rows, et.KNOW)[0].invoke()
+    assert "expired" in odd.asked[-1][1] and odd.settled == []
+    odd.answer = True
+    buttons(t.rows, et.KNOW)[0].invoke()
+    assert odd.settled == [("A-0001", ("k1",))] and badges(t) == [] and "3 signed" in t.summary.cget("text")
+
+
+def test_a_list_that_cannot_be_written_is_said(odd, monkeypatch):
+    monkeypatch.setattr(view, "settle", lambda e: (_ for _ in ()).throw(et.review.ReviewError("The list of events could not be written.")))
+    buttons(odd.tab.rows, et.KNOW)[0].invoke()
+    assert odd.warned == ["Nothing was written: The list of events could not be written."]
+
+
+def test_windows_is_never_asked_on_the_thread_of_the_window(tab, monkeypatch):
+    jobs = []
+    monkeypatch.setattr(et, "beside", lambda root, work, done: jobs.append((work, done)))
+    t = tab.build(count=1).tab
+    tab.book.new_key()
+    sign(tab, "A-0001")
+    tab.windows.restart()
+    tab.windows.asked.clear()
+    t.refresh(), t.refresh()
+    assert tab.windows.asked == [] and len(jobs) == 1 and "0 signed" in t.summary.cget("text")
+    work, done = jobs.pop()
+    done(work(), None)
+    assert "1 signed" in t.summary.cget("text") and tab.windows.asked == ["state"]
+    tab.windows.restart()
+    t.refresh()                                                                     # asked once for this window; the scans ask as well
+    assert jobs == [] and "0 signed" in t.summary.cget("text")

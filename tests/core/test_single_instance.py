@@ -52,3 +52,10 @@ def test_lock_is_free_after_the_holder_process_dies(name):
         holder.kill()
         holder.wait()
     assert single_instance.acquire(name) is True
+
+
+def test_looking_whether_one_runs_holds_nothing(name):
+    assert not single_instance.running(name)
+    assert single_instance.acquire(name) and single_instance.running(name)
+    single_instance.release()
+    assert not single_instance.running(name) and single_instance.acquire(name)              # the look did not keep it

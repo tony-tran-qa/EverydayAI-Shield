@@ -36,6 +36,15 @@ had not ended and was not used up. An approval lasts 24 hours at most. These row
 A row written this way is *reported*, the weakest kind, because the one who acts also wrote it.
 In Shield's **AI Evidence** tab the owner checks each one: *signed* (with the PIN, finger or face) is the strongest kind, then *confirmed*, and a *disputed* one does not count.
 
+**Asking in Shield instead of the chat.** Then nobody has to write down what the owner said:
+
+    python -m ai_evidence.ask --who "My chat" --covers service --scope "restart the demo" --why "it then uses the new version" --command-file restart.ps1 --wait 300
+
+Within seconds Shield shows the question and exactly the command in that file. When the owner signs it, Shield writes the approval and the tool gets its number. The approval counts for that
+command and for no other: one more space at the end does not matter, one other word does. Without `--command-file` it covers every command of these kinds, and the question says so.
+The exit code is 0 for yes, 3 for no and 4 when there is no answer yet; `--look` with the number of the question looks again. A question waits for an hour in `%USERPROFILE%\EverydayAI\questions`,
+and is gone as soon as it is answered. Such a row is signed from the start, and it is compared with what was signed: a row that says more than that does not count.
+
 **Claude Code.** When its answers are recorded (see `gate/README.md`), a question that was asked and then ran counts as a yes that a program *saw*. It is tied to the exact action: another
 command does not inherit it. Asked and not run is a no, or cancelled. Ran without a question means a setting allowed it, and that is not counted as your approval.
 The yes is worked out from the records; the agent does not state it.

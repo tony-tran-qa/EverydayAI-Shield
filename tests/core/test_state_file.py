@@ -100,7 +100,7 @@ def test_two_that_write_at_the_same_moment_do_not_mix(tmp_path):
 
 def test_nothing_else_in_the_program_swaps_a_file_in_by_itself():
     """One way to write a small file. The names here have a reason of their own: shared folders, or files that are handled in a special way."""
-    own = {"state_file.py", "logchain.py", "check_trust.py", "download_guard/store.py", "bulletins/feeds.py", "undo/store.py", "gate/registry.py", "gate/chained.py"}
+    own = {"state_file.py", "own_files.py", "logchain.py", "check_trust.py", "download_guard/store.py", "bulletins/feeds.py", "undo/store.py", "gate/registry.py", "gate/chained.py"}
     shared = ("tests/", "products/", "ai_sanity/", "ai_evidence/", "own_signature/")
     root = state_file.ROOT
     names = (p.relative_to(root).as_posix() for p in root.rglob("*.py"))

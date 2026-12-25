@@ -227,3 +227,10 @@ def test_more_skipped_rows_than_the_sample_shows_are_another_event():
     sample = [{"file": DAY, "line": 1, "reason": "field too long: location"}]
     few, many = (RunResult(quarantined=n, quarantine_sample=sample) for n in (1, 50))
     assert cs._skipped_key(few) != cs._skipped_key(many) and cs._skipped_key(few) == cs._skipped_key(RunResult(quarantined=1, quarantine_sample=list(sample)))
+
+
+def test_a_long_command_is_a_row_like_any_other():
+    from ai_sanity.records import TEXT_LIMITS, from_row
+    row = {"ts": "2026-05-20T12:00:00+00:00", "source": "ps7", "command": "x" * 100_000}
+    assert from_row(row, "f", 1)[0].command == row["command"] and TEXT_LIMITS["command"] == 100_000
+    assert from_row({**row, "command": "x" * 100_001}, "f", 1) == (None, "field too long: command")

@@ -15,10 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import process_facts
-from own_signature.book import Book, BookError, digest
+from own_signature.book import Book, BookError
+from own_signature.lines import Part, digest, plain
 from products.sign_and_recognize import HOST, NAME, default_root, seal
 
-KIND, ANY = "products", "*"
+KIND, ANY, REFUSED = "products", "*", "refused.json"
 CLOCK = 2                                             # seconds the two clocks may differ
 FRESH = 3600                                          # seconds a note explains a connection of the same process
 MAX_HOSTS, MAX_ASKED, READ = 50, 20, 2 * 1024 * 1024
@@ -41,6 +42,7 @@ class Found:
     request: dict | None = None                       # what it asks for, when that is not what was signed
     permit: dict | None = None                        # only when it is as it was signed
     changed: bool = False                             # there is a permit, and it is not the one that was signed
+    refused: bool = False                             # you said no to exactly this request
     problem: str = ""
 
 
@@ -65,6 +67,7 @@ class Permits:
         self.root, self._clock = Path(root) if root else default_root(), clock
         self.unreadable = 0                           # lines that notes() found and that are no note at all: a scrap of one. They explain nothing and prove nothing
         self.book = book or Book(self.root.parent / "signatures")
+        self._made: dict = {}                         # {product: (its new key, its permit)}, from part() until the signature is there
 
     def look(self) -> list:
         """[Found], one for each product. OSError or BookError when it cannot be told."""
@@ -74,28 +77,50 @@ class Permits:
         for folder in sorted(p for p in self.root.iterdir() if p.is_dir() and NAME.fullmatch(p.name)):
             one, asked, permit = Found(folder.name), _read(folder / "request.json"), _read(folder / "permit.json")
             if permit is not None:
-                right = signed.get(folder.name) == digest(_plain(permit))
+                right = signed.get(folder.name) == digest(plain(permit))
                 one.permit, one.changed = (permit if right else None), not right
-            if asked is not None:
+            if asked is not None:                     # False: there is one, and it cannot be read
                 one.problem = good_request(asked, folder.name)
                 if not one.problem and (one.permit is None or {k: one.permit[k] for k in asked} != asked):
-                    one.request = asked
+                    one.refused = _read(folder / REFUSED) == digest(plain(asked))
+                    one.request = None if one.refused else asked
             out.append(one)
         return out
 
-    def allow(self, requests: list) -> object:
-        """The owner says yes to these requests, as they were shown to him: one PIN for all. Each product gets a new key. -> Signed. BookError when nothing was allowed."""
+    def part(self, requests: list) -> Part:
+        """You say yes to these requests, as they were shown to you: this is what you sign for them, and each product gets a new key. BookError when one asks for something else by now."""
         now = {f.name: f.request for f in self.look()}
         if not requests or any(now.get(r["name"]) != r for r in requests):
             raise BookError("Nothing was signed: a product asks for something else now. Look at it again")
-        keys = {r["name"]: secrets.token_hex(32) for r in requests}
-        permits = {r["name"]: {**r, "key": digest(keys[r["name"]].encode("ascii"))} for r in requests}
+        self._made = {r["name"]: (key := secrets.token_hex(32), {**r, "key": digest(key.encode("ascii"))}) for r in requests}
         text = "; ".join(f"{r['name']} may connect to {'any website, and names each one' if ANY in r['hosts'] else ', '.join(r['hosts'])}" for r in requests)
-        signed, _seconds = self.book.sign(KIND, text, things={**{n: digest(_plain(p)) for n, p in permits.items()}})
-        for name, permit in permits.items():
-            _write(self.root / name / "key", keys[name])
+        return Part(KIND, text, {name: digest(plain(permit)) for name, (_key, permit) in self._made.items()})
+
+    def answered(self):
+        """After the signature: each product gets its key and its permit."""
+        for name, (key, permit) in self._made.items():
+            _write(self.root / name / "key", key)
             _write(self.root / name / "permit.json", json.dumps(permit, indent=1, ensure_ascii=False))
-        return signed
+
+    def refuse(self, name: str):
+        """You say no to what this product asks for now. It is asked about again only when it asks for something else, or when you take the no back."""
+        asked = _read(self.root / name / "request.json")
+        if asked:
+            _write(self.root / name / REFUSED, json.dumps(digest(plain(asked))))
+
+    def ask_again(self, name: str):
+        (self.root / name / REFUSED).unlink(missing_ok=True)
+
+    def take_back(self, name: str) -> bool:
+        """From now on this product is not recognised any more. False when it was not."""
+        sha = self.book.things_for(KIND).get(name)
+        if sha is None:
+            return False
+        self.book.end(KIND, name, sha)
+        for path in (self.root / name / "key", self.root / name / "permit.json"):
+            path.unlink(missing_ok=True)
+        self.refuse(name)
+        return True
 
     def notes(self) -> tuple:
         """-> ([genuine notes of the last hour], how many lines were not genuine)"""
@@ -142,10 +167,6 @@ def explains(notes, pid, names, address="", resolve=lambda _host: ()):
 def confirmed(note, facts) -> bool:
     """Does Windows say that this process is the product, and that it was running when the note was written? `facts`: process_facts.facts(pid)."""
     return facts is not None and note.when >= facts.since - CLOCK and process_facts.belongs_to(facts, note.folder)
-
-
-def _plain(permit: dict) -> bytes:
-    return json.dumps(permit, sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
 def _read(path: Path):

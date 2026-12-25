@@ -28,6 +28,30 @@ def acquire(name: str = DEFAULT_NAME) -> bool:
     return _acquire_posix(name)
 
 
+def running(name: str = DEFAULT_NAME) -> bool:
+    """Is a copy running now? It only looks: nothing is held, so it can never keep one from starting. When it cannot be told, True."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenMutexW.restype, kernel32.OpenMutexW.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        ctypes.set_last_error(0)
+        handle = kernel32.OpenMutexW(0x00100000, False, "Local\\" + name)                 # SYNCHRONIZE: the least there is
+        if handle:
+            kernel32.CloseHandle(handle)
+        return bool(handle) or ctypes.get_last_error() != 2                               # 2: there is none
+    import fcntl
+    try:
+        with open(_lock_file(name), encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def release() -> None:
     """Release everything acquire() holds (used by tests; the OS does this at process exit)."""
     while _held:
@@ -61,11 +85,14 @@ def _acquire_windows(name: str) -> bool:
     return True
 
 
+def _lock_file(name: str) -> str:
+    return os.path.join(tempfile.gettempdir(), name + ".lock")
+
+
 def _acquire_posix(name: str) -> bool:
     import fcntl
 
-    path = os.path.join(tempfile.gettempdir(), name + ".lock")
-    fh = open(path, "w")
+    fh = open(_lock_file(name), "w")
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:

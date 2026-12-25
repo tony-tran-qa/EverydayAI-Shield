@@ -11,19 +11,28 @@ from datetime import datetime
 from pathlib import Path
 
 import approvals
+import review
 import signed_approvals
 import state_file
 from process_utils import run_hidden
 
 BASE_DIR = Path(__file__).resolve().parent
-USE = BASE_DIR / "history" / "approval_use.json"        # written by the check command_approvals: how often each approval was used, and what did not fit
+USE = BASE_DIR / "history" / "approval_use.json"        # written by the check command_approvals: each use of each approval, and what did not fit
+KNOWN = BASE_DIR / "history" / "command_approvals.json"      # that check's list of commands that the owner knows about
 SHOWN = 100                                  # newest approvals listed at once; the log keeps them all
-TO_CHECK, SELF, ALL = "To check", "Self-checked", "All"
-UNDONE_EASILY = {"install", "service"}       # only these can do without the owner's answer. What is published, sent or gone, settings, administrator rights, his activity log, and every kind added later wait for him
-FILTERS = {TO_CHECK: ("", "changed"), SELF: ("self",), "Confirmed": ("confirmed",), "Signed": ("signed",), "Disputed": ("disputed",), ALL: None}      # what the Show: menu offers -> how it stands
+TO_CHECK, ALL = "To check", "All"
+FILTERS = {TO_CHECK: ("", "changed", "differs"), "Confirmed": ("confirmed",), "Signed": ("signed",), "Disputed": ("disputed",), ALL: None}      # what the Show: menu offers -> how a line stands
 DAYS = 30
 TIME_LIMIT = 300
 REPORT_LINE = "Report: "
+
+
+@dataclass(frozen=True)
+class Use:
+    """What Windows' own log says about the use of one approval."""
+    text: str = ""
+    differs: str = ""                        # what it was used for besides, as long as the owner did not say that he knows about it
+    waits: tuple = ()                        # the keys of these commands
 
 
 @dataclass(frozen=True)
@@ -37,13 +46,12 @@ class Entry:
     state: str                               # active until, ended, taken back, the answer was no
     review: str                              # "", "confirmed", "signed", "disputed", or "changed" after it was signed
     digest: str = field(default="", compare=False)      # SHA-256 of the line, so that exactly what is shown is signed
-    use: str = field(default="", compare=False)         # what Shield itself saw: was it used as it was written?
-    settled: bool = field(default=False, compare=False)  # it was, and for a kind of action that can be taken back: the owner is not asked
+    use: Use = field(default=Use(), compare=False)
 
     @property
     def stands(self) -> str:
-        """The owner's answer, or "self" when Shield checked it and does not need one."""
-        return self.review or ("self" if self.settled else "")
+        """Which badge it gets. What does not add up stays in sight, also under a signature: "these are my words" does not say that they were followed."""
+        return "differs" if self.use.differs and self.review not in ("disputed", "changed") else self.review
 
 
 def _time(text):
@@ -73,25 +81,28 @@ def _answer(checked, signed) -> str:
     return checked if checked == "disputed" else signed or checked or ""
 
 
-def used(path=None) -> dict:
-    """{number: (what Windows' own log says about its use, in words; was it used, and each time as written)}. {} when that is not known."""
+def used(path=None, known=None) -> dict:
+    """{number: Use}. {} when that is not known."""
     try:
-        return {str(n): (_use(u), bool(u["used"]) and not u["wrong"]) for n, u in (state_file.read(path or USE, dict) or {}).items()}
-    except (OSError, KeyError, TypeError, AttributeError):
+        done = review.load_known(known or KNOWN)
+        return {str(n): _use([(str(w), str(k), str(s), k in done or bool(ok)) for w, k, s, ok in rows]) for n, rows in (state_file.read(path or USE, dict) or {}).items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, review.ReviewError):
         return {}
 
 
-def _use(u) -> str:
-    if not u["used"]:
-        return "Self-check: no command with this number was seen yet. The log is collected every half hour."
-    times = "once" if u["used"] == 1 else f"{int(u['used'])} times"
-    return f"Self-check: used {times}, last {u['last']}. " + (f"NOT AS WRITTEN: {', '.join(map(str, u['wrong']))}." if u["wrong"] else "Each time after your yes, for this kind of action, and in time.")
+def _use(rows) -> Use:
+    if not rows:
+        return Use("Self-check: no command with this number was seen yet. The log is collected every half hour.")
+    wrong, known = (list(dict.fromkeys(s for _w, _k, s, ok in rows if s and ok is which)) for which in (False, True))
+    text = [f"Self-check: used {'once' if len(rows) == 1 else f'{len(rows)} times'}, last {_shown(max((t for r in rows if (t := _time(r[0]))), default=None))}."]
+    text += [f"NOT AS WRITTEN: {', '.join(wrong)}."] if wrong else []
+    text += [f"You know about: {', '.join(known)}."] if known else []
+    return Use(" ".join(text if wrong or known else [*text, "Each time after your yes, for this kind of action, and in time."]), ", ".join(wrong), tuple(k for _w, k, s, ok in rows if s and not ok))
 
 
-def _settled(row, use) -> tuple:
-    """(what is said about its use, does it need no answer). Shield can tell that an approval was used as it was written, not that the owner said the words: so what cannot be taken back is still shown to him."""
-    text, fits = use or ("", False)
-    return text, fits and bool(row.get("covers")) and set(map(str, row["covers"])) <= UNDONE_EASILY
+def settle(entry: Entry, path=None) -> bool:
+    """The owner knows what this approval was used for besides. The same list as Check and accept on the card Command Approvals, so it is settled in both places. ReviewError when it cannot be written down."""
+    return review.know(path or KNOWN, review.Item(entry.number, "", (), "", events=entry.use.waits), "I know about it (said in the AI Evidence tab)")
 
 
 def entries(rows, now, signed=None, use=None) -> list:
@@ -105,18 +116,13 @@ def entries(rows, now, signed=None, use=None) -> list:
         else:
             given.setdefault(r["id"], r)
     return [Entry(i, _shown(_time(r.get("ts"))), str(r.get("app") or "unknown"), ", ".join(map(str, r.get("covers") or ())) or "nothing",
-                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), _answer(checked.get(i), (signed or {}).get(i)), digests.get(i, ""), *_settled(r, (use or {}).get(i)))
+                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), _answer(checked.get(i), (signed or {}).get(i)), digests.get(i, ""), (use or {}).get(i) or Use())
             for i, r in reversed(given.items())]
 
 
 def matching(found, chosen: str) -> list:
     answers = FILTERS[chosen]
     return [e for e in found if answers is None or e.stands in answers]
-
-
-def to_sign(days, is_open) -> dict:
-    """{number: SHA-256} of the lines that can be signed now: those on an open day, so what is folded and not seen is never signed. Not what is disputed, signed or changed."""
-    return {e.number: e.digest for day, items in days if day in is_open for e in items if e.review in ("", "confirmed") and e.digest}
 
 
 def filter_labels(found) -> dict:
@@ -144,13 +150,13 @@ def summary(found, chosen: str = ALL) -> str:
         return "No numbered approvals yet."
     count = {name: len(matching(found, name)) for name in FILTERS}
     more = f" The newest {SHOWN} of these are listed." if len(matching(found, chosen)) > SHOWN else ""
-    return f"{len(found)} approval(s): {count[TO_CHECK]} to check, {count[SELF]} self-checked, {count['Confirmed']} confirmed, {count['Signed']} signed, {count['Disputed']} disputed.{more}"
+    return f"{len(found)} approval(s): {count[TO_CHECK]} to check, {count['Confirmed']} confirmed, {count['Signed']} signed, {count['Disputed']} disputed.{more}"
 
 
 def empty_text(found, chosen: str) -> str:
     if not found:
         return "When an AI tool writes down a permission you gave it, the line appears here."
-    return "Nothing to check: what needs your answer has it, and the rest was used as it was written. Choose All to see every line." if chosen == TO_CHECK else f"No line here. Choose {ALL} to see every line."
+    return "Nothing to check: every line has your answer, and none was used for something else. Choose All to see every line." if chosen == TO_CHECK else f"No line here. Choose {ALL} to see every line."
 
 
 # ---- the report

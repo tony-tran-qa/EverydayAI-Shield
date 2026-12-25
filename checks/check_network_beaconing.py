@@ -17,6 +17,7 @@ confirms that the connection belongs to it, the connection is known and the card
 import json
 import subprocess
 from collections import Counter
+import connections
 import process_facts
 from process_utils import own_processes, run_hidden
 import ipaddress
@@ -139,7 +140,7 @@ def is_listed(name: str, listed) -> str:
 
 def get_ai_connections(ai_processes: list[str]) -> list[dict]:
     """Get established outbound connections from AI-related processes."""
-    connections = []
+    found = []
     try:
         # Get all established connections with PIDs
         result = run_hidden(
@@ -162,15 +163,10 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
         if not pid_map:                                                    # without it no connection can be tied to a program
             raise RuntimeError("tasklist gave no list of programs")
 
-        for line in result.stdout.splitlines():
-            if "ESTABLISHED" not in line and "CLOSE_WAIT" not in line:
+        for row in connections.rows(result.stdout):
+            if not row.open:
                 continue
-            parts = line.split()
-            if len(parts) < 5:
-                continue
-            local = parts[1]
-            remote = parts[2]
-            pid = parts[-1]
+            local, remote, pid = row.local, row.remote, row.pid
             proc_name = pid_map.get(pid, "unknown")
 
             # Only care about AI-adjacent processes
@@ -184,7 +180,7 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
             remote_ip = remote.rsplit(":", 1)[0].strip("[]")
             remote_port = remote.rsplit(":", 1)[-1]
 
-            connections.append({
+            found.append({
                 "process": proc_name,
                 "pid": pid,
                 "local": local,
@@ -194,9 +190,9 @@ def get_ai_connections(ai_processes: list[str]) -> list[dict]:
             })
 
     except Exception as e:
-        connections.append({"error": str(e)})
+        found.append({"error": str(e)})
 
-    return connections
+    return found
 
 
 def run(config: dict) -> CheckResult:

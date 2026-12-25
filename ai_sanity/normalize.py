@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 MAX_DECODED = 4000          # characters kept from one decoded payload
-MAX_INPUT = 8000            # longest command text looked at (the Record limit is the same)
+MAX_INPUT = 8000            # so much of a command is compared; a Record can hold more (records.TEXT_LIMITS)
 
 # PowerShell aliases that hide a well-known cmdlet. Only names that are never ordinary program names are listed (not curl/wget).
 ALIASES = {"iex": "invoke-expression", "iwr": "invoke-webrequest", "irm": "invoke-restmethod", "ri": "remove-item",

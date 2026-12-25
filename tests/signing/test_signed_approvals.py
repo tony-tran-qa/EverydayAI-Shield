@@ -41,7 +41,7 @@ def pc(tmp_path, monkeypatch):
     for words in ("push it", "send it", "delete it"):
         box.log.give(words, ["push"], "demo", 1)
     monkeypatch.setattr(ck, "_book", lambda: box.book)
-    monkeypatch.setitem(ck._seen, "key", "")
+    monkeypatch.setitem(ck._last, "state", "")
     return box
 
 
@@ -140,6 +140,21 @@ def test_a_book_that_is_not_in_order_signs_nothing(pc):
     assert pc.states() == ({}, [])
 
 
+def test_what_is_signed_is_put_together_in_the_same_way_tomorrow():
+    """The SHA-256 of a line stands in the signature. Another order, or other letters for an é, and everything that is signed would look changed."""
+    row = {"ts": "2026-05-20T12:00:00-04:00", "id": "A-0001", "covers": ["push"], "lasts": "limited", "decision": "approved", "words": "oui, é", "uses": 1, "chain": "not in it"}
+    assert sa.digests([row]) == sa.digests([dict(reversed(row.items())) | {"chain": "another"}]) == {"A-0001": "10c3135070c81ae630f50bb784f6826fc74608d1aafcc0e9f3668a23c8c53057"}
+
+
+def test_the_thread_of_the_window_is_told_when_windows_was_not_asked_yet(pc):
+    pc.book.new_key()
+    pc.sign("A-0001")
+    pc.hello.restart()
+    with pytest.raises(bk.NotAsked):
+        sa.states(pc.log.rows(), pc.book, ask=False)
+    assert pc.states()[0] == {"A-0001": "signed"} == sa.states(pc.log.rows(), pc.book, ask=False)[0]
+
+
 def test_the_book_is_next_to_the_log(tmp_path):
     assert sa.book_of(approvals.ApprovalLog(tmp_path / "x" / "approvals")).folder == tmp_path / "x" / "signatures"
     assert sa.book_of(approvals.ApprovalLog()).folder == bk.default_folder()
@@ -182,13 +197,4 @@ def test_the_page_shows_what_is_signed_and_a_dispute_stands_above_it(pc):
     pc.log.review("A-0002", "disputed")
     found = view.entries(pc.log.rows(), NOW, {**pc.states()[0], "A-0003": "changed"})
     assert [(e.number, e.review) for e in found] == [("A-0003", "changed"), ("A-0002", "disputed"), ("A-0001", "signed")]
-    assert view.summary(found) == "3 approval(s): 1 to check, 0 self-checked, 0 confirmed, 1 signed, 1 disputed." and [e.number for e in view.matching(found, view.TO_CHECK)] == ["A-0003"]
-
-
-def test_only_open_lines_that_can_be_signed_are_offered(pc):
-    pc.log.review("A-0001", "confirmed")
-    pc.log.review("A-0002", "disputed")
-    days = view.by_day(view.entries(pc.log.rows(), NOW))
-    all_ = sa.digests(pc.log.rows())
-    assert view.to_sign(days, {"2026-03-10"}) == {n: all_[n] for n in ("A-0003", "A-0001")} and view.to_sign(days, set()) == {}
-    assert view.to_sign(view.by_day(view.entries(pc.log.rows(), NOW, {"A-0003": "signed", "A-0001": "changed"})), {"2026-03-10"}) == {}
+    assert view.summary(found) == "3 approval(s): 1 to check, 0 confirmed, 1 signed, 1 disputed." and [e.number for e in view.matching(found, view.TO_CHECK)] == ["A-0003"]

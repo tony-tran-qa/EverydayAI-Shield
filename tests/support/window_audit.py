@@ -79,7 +79,7 @@ config = {"scan_interval_seconds": 180, "log_retention_days": 30, "dashboard_vie
                      "env_secrets_exposure": {"enabled": True, "severity": "CRITICAL", "description": "API keys in the environment"},
                      "clipboard_exfil": {"enabled": False, "severity": "MEDIUM", "description": "sensitive text on the clipboard"},
                      "network_beaconing": {"enabled": True, "severity": "LOW", "description": "regular outbound calls"}}}
-shield.TrayIcon = FakeTray; shield.CheckRegistry = FakeRegistry; shield.ScanEngine = FakeEngine
+RealTray = shield.TrayIcon; shield.TrayIcon = FakeTray; shield.CheckRegistry = FakeRegistry; shield.ScanEngine = FakeEngine
 shield.load_config = lambda p: config; shield.setup_logger = lambda *a, **k: logger
 shield.save_config = lambda c, p: saved.append(json.loads(json.dumps(c)))
 shield.History = lambda p: History(os.path.join(tmp, "h.csv"))
@@ -757,20 +757,25 @@ def _():
     finally: messagebox.askyesno = real
     assert len(tk_ask) == 1 and len(log.rows()) == 3
     click(rb(tab.rows, "I didn")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 0 signed, 1 disputed" in tab.summary.cget("text")
-    import evidence_tab as tab_module
-    from tests.support.signing_stand_in import StandIn
+    import beside
     from own_signature.book import Book
-    tab.book = Book(log.folder.parent / "signatures", StandIn()); show("Confirmed"); day = lambda: [w for w in walk(tab.rows) if w.bindings.get("<Return>") and w.winfo_class() == "Frame"]
-    if not names(): day()[0].bindings["<Return>"](ev())
-    sign = lambda: [w for w in walk(app.evidence_frame) if type(w).__name__ == "RoundButton" and w.cget("text").startswith(("Sign these", "Nothing to sign"))][0]
-    real_ok, real_thread = getattr(messagebox, "askokcancel", None), tab_module.threading.Thread
-    messagebox.askokcancel = lambda *a, **k: True
-    tab_module.threading.Thread = lambda target, args, daemon: types.SimpleNamespace(start=target)
+    from own_signature import windows
+    from tests.support.signing_stand_in import StandIn
+    windows.SHARED = StandIn()
+    tab.book = Book(log.folder.parent / "signatures"); tab.book.new_key(); __import__("signed_approvals").sign(log, tab.book, {"A-0002": evidence_view.entries(log.rows(), __import__("datetime").datetime.now().astimezone())[0].digest})
+    show("All"); assert "0 confirmed, 1 signed" in tab.summary.cget("text") and tab.sign_btn.cget("text") == "Signatures..." and tab.sign_btn.cget("state") == "normal"
+    real_used, real_settle, settled = evidence_view.used, evidence_view.settle, []
+    evidence_view.used = lambda: {} if settled else {"A-0002": evidence_view.Use("Self-check: used once. NOT AS WRITTEN: expired.", "expired", ("k",))}
+    evidence_view.settle = lambda e: settled.append(e.number)
     try:
-        assert sign().cget("text") == "Sign these 1..."; click(sign()); assert messagebox.log[-1][1][1] == tab_module.NO_KEY
-        tab.book.new_key(); click(sign()); assert messagebox.log[-1][1][1] == "S-0001: 1 line(s) are signed." and "0 confirmed, 1 signed" in tab.summary.cget("text")
-    finally: messagebox.askokcancel, tab_module.threading.Thread = real_ok, real_thread
-    show("All")
+        show("To check"); assert names() == ["A-0002"] and "1 to check" in tab.summary.cget("text") and any("NOT AS WRITTEN" in t for t in labels(tab.rows))
+        click(rb(tab.rows, "I know about it")[0]); assert settled == ["A-0002"] and names() == [] and "0 to check" in tab.summary.cget("text")
+    finally: evidence_view.used, evidence_view.settle = real_used, real_settle
+    real_thread = beside.threading.Thread
+    tab.book.windows.restart(); tab._asked = False; beside.threading.Thread = lambda target, args, daemon: types.SimpleNamespace(start=target)
+    try: show("All"); assert "0 signed" in tab.summary.cget("text") and tab._asked and tab.book.windows.known(tab.book.keys()[-1])          # asked beside the window, and drawn again after that
+    finally: beside.threading.Thread = real_thread
+    tab.refresh(); assert "1 signed" in tab.summary.cget("text")
     made = []; old = evidence_view.make_report
     evidence_view.make_report = lambda folder: made.append(folder) or evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))
     try:
@@ -784,6 +789,78 @@ def _():
     tab._finished(evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))); assert "Saved: C:/r.html" in tab.report_note.cget("text")
     started.clear(); click(rb(app.evidence_frame, "Open report")[0]); assert started == ["C:/r.html"]
     app._select_tab("Dashboard")
+
+@check("Sign window: all that waits in one list, the pressed card first; ticks, a no, taking back; one PIN for what is ticked; then a new scan")
+def _():
+    import beside, sign_window
+    from own_signature import windows
+    from own_signature.book import Book
+    from own_signature.lines import Part
+    from tests.support.signing_stand_in import StandIn
+    windows.SHARED = pc = StandIn(); waits, done, wrong = {"one": ["a", "b"], "two": ["c"]}, [], []
+    home = os.environ.get("USERPROFILE"); os.environ["USERPROFILE"] = __import__("tempfile").mkdtemp()                 # a book without a key
+    def made(name, **more):
+        def ask(config):
+            if wrong: raise OSError("x")
+            return [(k, f"{k}: line of {name}\n\nall of {k}") for k in waits[name]]
+        def signed(config, keys, line): waits[name][:] = [k for k in waits[name] if k not in keys]; done.append((name, list(keys))); return []
+        return types.SimpleNamespace(CHECK_ID=name, ACTION="Sign it...", SIGNS=f"Things of {name}", sign_choices=ask, part=lambda c, keys: Part(name, f"{name} {keys}", {k: "a" * 64 for k in keys}), signed=signed,
+                                     waiting=lambda: len(waits[name]), **more)
+    two = made("two", refuse=lambda c, k: waits["two"].remove(k) or f"{k}: gone", in_force=lambda c: [("old", "old one\n\nall of old")] if "old" not in done else [], take_back=lambda c, k: done.append(k) or f"{k}: taken back")
+    checks, real_thread = app.engine.registry._checks, beside.threading.Thread; before = dict(checks); checks.update(one=made("one", confirms=lambda k: k == "a"), two=two)
+    beside.threading.Thread = lambda target, args, daemon: types.SimpleNamespace(start=target)
+    text = lambda w: w.text.get("1.0", "end").strip()
+    box = lambda w, key: next(r.children[0] for r in walk(w.rows) if r.winfo_class() == "Frame" and r.bindings.get("<space>") and r.children[1].cget("text").startswith(key))
+    try:
+        app._run_action("two", two); w = app._sign_window; titles = labels(w.rows)
+        assert w.place.cget("text") == "3 wait for your signature" and titles.index("Things of two") < titles.index("Things of one") < titles.index(sign_window.IN_FORCE) and text(w) == "c: line of two\n\nall of c"
+        app.open_sign_window(); assert app._sign_window is w                                                                       # one window at a time
+        assert w.sign_btn.cget("text") == "Sign the 1 ticked..." and box(w, "a").cget("text") == sign_window.ON and box(w, "b").cget("text") == sign_window.OFF
+        assert w.no_btn.cget("state") == "normal" and w.back_btn.cget("state") == "disabled"
+        box(w, "b").bindings["<Button-1>"](ev()); assert text(w).startswith("b: line") and w.sign_btn.cget("text") == "Sign the 2 ticked..." and w.no_btn.cget("state") == "disabled"
+        box(w, "a").master.bindings["<space>"](ev()); assert w.sign_btn.cget("text") == "Sign the 1 ticked..."
+        box(w, "c").master.bindings["<Return>"](ev()); click(w.no_btn); assert waits["two"] == [] and "c: gone" in w.said.cget("text") and w.sign_btn.cget("text") == "Sign the 1 ticked..."      # what was ticked stays so
+        box(w, "old").master.bindings["<Button-1>"](ev()); assert text(w).startswith("old one") and w.back_btn.cget("state") == "normal"
+        click(w.back_btn); assert "old" in done and sign_window.IN_FORCE not in labels(w.rows)
+        click(w.sign_btn); assert "no key yet" in w.said.cget("text") and waits["one"] == ["a", "b"]
+        Book().new_key(); click(w.sign_btn); assert done[-1] == ("one", ["b"]) and "S-0001" in w.said.cget("text") and w.place.cget("text") == "1 waits for your signature" and pc.asked.count("sign") == 1
+        assert w.sign_btn.cget("text") == "Nothing is ticked" and w.sign_btn.cget("state") == "disabled"
+        w._wheel(types.SimpleNamespace(widget=w.rows, delta=-120)); w._wheel(types.SimpleNamespace(widget=w.text, delta=-120)); assert w.canvas.scrolled == [(1, "units")]
+        wrong.append(1); w.look(); assert "could not be told" in w.said.cget("text") and w.place.cget("text") == "Nothing waits for your signature"
+        runs = app.engine.runs; click(rb(w.win, "Close")[0]); assert not w.win.winfo_exists() and app.engine.runs == runs + 1 and any("Sign with one PIN: 1 thing(s): one b" in line for line in cap.lines)
+        wrong.clear(); app.open_sign_window(); assert app._sign_window is not w; app._sign_window.win.bindings["<Escape>"](ev()); assert app.engine.runs == runs + 1        # nothing was changed, so nothing is scanned
+    finally:
+        checks.clear(); checks.update(before); beside.threading.Thread = real_thread; __import__("shutil").rmtree(os.environ.pop("USERPROFILE"), ignore_errors=True)
+        if home is not None: os.environ["USERPROFILE"] = home
+
+@check("the button of a check that signs asks only when something waits; else it is quiet and shows what was signed")
+def _():
+    m = types.SimpleNamespace(ACTION="Sign my tasks...", waiting=lambda: 1); assert shield.action_steps(m) == [("Sign my tasks...", "now")]
+    m.waiting = lambda: 0; assert shield.action_steps(m) == [("See what I signed...", "look")]
+    m.action = lambda c: ""; assert shield.action_steps(m) == [("Sign my tasks...", "now")]              # its button does something else: always there
+    assert shield.action_steps(types.SimpleNamespace(ACTION="Look")) == [("Look", "now")]
+
+@check("a chat asks: within seconds the window for all signatures opens with it on top, once; not when the check is off; the tray says it")
+def _():
+    import beside
+    from ai_evidence import questions
+    checks, real_thread, real_after, told, shown = app.engine.registry._checks, beside.threading.Thread, tk.Tk.after, [], []; before = dict(checks)
+    q = questions.Questions(); one = lambda scope: q.ask("My chat", ["service"], scope, "why not", 1, 1, "Restart-Service demo")
+    checks["command_approvals"] = types.SimpleNamespace(CHECK_ID="command_approvals", SIGNS="What chats ask you for", sign_choices=lambda c: shown.append(1) or [(i, questions.shown(x)) for i, x in q.waiting().items()], part=None, signed=None, waiting=lambda: 0)
+    beside.threading.Thread = lambda target, args, daemon: types.SimpleNamespace(start=target)
+    later = []; tk.Tk.after = lambda self, ms, f=None, *a: later.append((ms, f)) if ms == shield.QUESTIONS_EVERY_MS else f(*a)
+    fake, real_tell = app.tray, RealTray.tell; app.tray = types.SimpleNamespace(icon=types.SimpleNamespace(notify=lambda text, title: told.append(title)), tell=lambda title, text: real_tell(app.tray, title, text))
+    try:
+        app._look_for_questions(); assert not told and later[-1][0] == 3000
+        one("the demo"); later[-1][1](); w = app._sign_window; assert told == ["A chat asks for your yes"] and w.win.winfo_exists() and "Restart-Service demo" in w.text.get("1.0") and w.sign_btn.cget("text") == "Nothing is ticked"      # what allows something is never ticked by itself
+        looks = len(shown); later[-1][1](); assert len(told) == 1 and len(shown) == looks                                                 # the same question is not told twice
+        one("another"); later[-1][1](); assert app._sign_window is w and len(w.waits) == 2 and len(told) == 2
+        w.busy = "PIN"; one("third"); later[-1][1](); assert len(w.waits) == 2; w.busy = ""; w.close()                                      # not while Windows asks for the PIN
+        app.config.setdefault("checks", {})["command_approvals"] = {"enabled": False}; one("fourth"); later[-1][1](); assert len(told) == 3
+        app.tray.icon = types.SimpleNamespace(notify=lambda *a: 1 / 0); app.tray.tell("a", "b"); app.tray.icon = None; app.tray.tell("a", "b")
+    finally:
+        checks.clear(); checks.update(before); beside.threading.Thread, tk.Tk.after = real_thread, real_after; app.config["checks"].pop("command_approvals", None); app.tray = fake
+        for p in q.root.glob("*.json"): p.unlink()
 
 @check("window: close hides to tray (or quits without tray), tray 'open' shows it again, quit stops the engine")
 def _():

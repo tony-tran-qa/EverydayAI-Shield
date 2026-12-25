@@ -62,6 +62,10 @@ def run(config: dict) -> CheckResult:
     age = nmap_health.latest_age_hours(latest) if latest else None
     due = latest is None or age is None or age >= interval
     started = False
+    if latest is None and (not auto_scan or nmap_health.find_nmap() is None):
+        why = "no scan has run yet, and it does not start by itself (auto_scan)" if nmap_health.find_nmap() else "Nmap is not installed"
+        return CheckResult(check_id=CHECK_ID, status="SKIP", severity=severity, message=f"Optional: {why}",
+                           remediation="It looks at this PC's own ports only. To use it, install Nmap from nmap.org and set checks.nmap_health.auto_scan to true.")
     if due and auto_scan and not nmap_health.scan_running(log_dir):
         try:
             nmap_health.start_background(mode, log_dir)

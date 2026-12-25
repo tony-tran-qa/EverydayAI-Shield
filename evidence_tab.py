@@ -10,19 +10,19 @@ from tkinter import filedialog, messagebox
 import approvals
 import evidence_view as view
 import recovery
+import review
 import signed_approvals
+from beside import beside
 from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_PAGE, FONT_ROW_TITLE, FONT_SECTION, HEADER_CONTROL_H, PAD, badge_colors, button_look
 from gui_widgets import AutoScrollbar, Dropdown, RoundBadge, RoundButton
-from own_signature.book import BookError
+from own_signature.book import NotAsked
 
 NAME = "AI Evidence"
-BADGES = {"": ("TO CHECK", "WARN"), "self": ("SELF-CHECKED", "PASS"), "confirmed": ("CONFIRMED", "PASS"), "signed": ("SIGNED", "PASS"), "disputed": ("DISPUTED", "FAIL"), "changed": ("CHANGED", "FAIL")}
-YES, NO = "I said this", "I didn't say this"
-INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Shield compares it with Windows' own log. A start, a stop or an installation that was used as it was written stands under Self-checked: you are not asked. "
-         "To check holds the rest: what does not add up, and what is hard to take back. Only you know whether you said the words: answer line by line, or sign all open lines at once with your PIN. "
-         "No answer gives a permission or undoes anything.")
-WAITING = "Waiting for Windows..."
-NO_KEY = "You have no signature yet. Make it first: Dashboard, the card Own Signature, Make my signature."
+BADGES = {"": ("TO CHECK", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "signed": ("SIGNED", "PASS"), "disputed": ("DISPUTED", "FAIL"), "changed": ("CHANGED", "FAIL"),
+          "differs": ("DIFFERS", "WARN")}
+YES, NO, KNOW = "I said this", "I didn't say this", "I know about it"
+INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Shield compares it with Windows' own log. Only you know whether you said the words: answer line by line, or sign "
+         "everything that waits at once, with one PIN. A line that was used for something else stays under To check until you say that you know about it. No answer gives a permission or undoes anything.")
 
 
 def _wrap(label):
@@ -31,11 +31,12 @@ def _wrap(label):
 
 
 class EvidenceTab:
-    def __init__(self, root, frame, logger, router, scrollbar_style, log=None, clock=lambda: datetime.now().astimezone(), book=None):
+    def __init__(self, root, frame, logger, router, scrollbar_style, log=None, clock=lambda: datetime.now().astimezone(), book=None, sign=None, others=lambda: 0):
+        """`sign()` opens the window with everything that waits for a signature. `others()`: how much of that is not on this page."""
         self.root, self.frame, self.logger, self._clock = root, frame, logger, clock
         self.log = log or approvals.ApprovalLog()
         self.book = book or signed_approvals.book_of(self.log)
-        self._signing, self._to_sign = {}, {}                         # the answer of Windows, while it is asked; the lines that Sign is about
+        self._sign, self._others, self._asked = sign, others, False    # was Windows asked for the key already?
         self._report, self._busy, self._last_folder = "", False, ""
         self._clicked, self._shown_filter = {}, view.TO_CHECK          # days the owner folded or opened, until Shield closes
         self._build(router, scrollbar_style)
@@ -71,7 +72,7 @@ class EvidenceTab:
                             activeforeground=COLORS["text_primary"], selectcolor=COLORS["text_primary"], bd=0, font=FONT_BODY)
         Dropdown(bar, self.filter, self.menu, list(view.FILTERS), bg=COLORS["bg_input"], fg=COLORS["text_primary"], font=FONT_BODY,
                  border=COLORS["input_border"], height=HEADER_CONTROL_H).pack(side="left", padx=(8, 0))
-        self.sign_btn = self._button(bar, "Sign...", self.sign, "primary")
+        self.sign_btn = self._button(bar, "Sign...", lambda: self._sign(), "primary")
         self.sign_btn.pack(side="left", padx=(12, 0))
         self.summary = self._label(bar, "", bg="bg_toolbar")
         self.summary.pack(side="right")
@@ -97,7 +98,7 @@ class EvidenceTab:
         problem = self.log.problem()
         try:
             rows = [] if problem else self.log.rows()
-            found = view.entries(rows, self._clock(), signed_approvals.states(rows, self.book)[0], view.used())
+            found = view.entries(rows, self._clock(), self._signatures(rows), view.used())
         except OSError as exc:
             problem, found = f"the approvals log cannot be read ({type(exc).__name__})", []
         self.summary.configure(text=f"The approvals cannot be shown: {problem}." if problem else view.summary(found, self.filter.get()),
@@ -108,8 +109,8 @@ class EvidenceTab:
             self._label(self.rows, view.empty_text(found, self.filter.get())).pack(fill="x", padx=PAD, pady=PAD)
         days = view.by_day(shown)
         is_open = view.open_days(days, f"{self._clock():%Y-%m-%d}", self._clicked)
-        self._to_sign = view.to_sign(days, is_open)
-        self._sign_button()
+        n = sum(not e.review for e in found) + self._others()
+        self.sign_btn.configure(text=f"Sign ({n})..." if n else "Signatures...", state="normal" if self._sign else "disabled")
         for day, items in days:
             self._day(day, len(items), day in is_open)
             if day in is_open:
@@ -117,6 +118,16 @@ class EvidenceTab:
                     self._row(entry)
         self.root.update_idletasks()
         self.canvas.yview_moveto(top / max(1, self.rows.winfo_reqheight()))
+
+    def _signatures(self, rows) -> dict:
+        """{number: "signed" or "changed"}. Windows is never asked on the window's thread, it could take long: when nothing is known yet, that is done beside it, once, and the page is drawn again."""
+        try:
+            return signed_approvals.states(rows, self.book, ask=False)[0]
+        except NotAsked:
+            if not self._asked:
+                self._asked = True
+                beside(self.root, self.book.check, lambda _result, _problem: self.refresh())       # with a problem the page shows what is known
+            return {}
 
     def _fill_menu(self, found):
         self.menu.delete(0, "end")
@@ -161,11 +172,13 @@ class EvidenceTab:
         for label, decision, kind in ((NO, "disputed", "danger"), (YES, "confirmed", "primary")):       # packed from the right
             if entry.review != decision and not (entry.review == "signed" and decision == "confirmed"):
                 self._button(head, label, lambda e=entry, d=decision: self.judge(e, d), kind).pack(side="right", padx=(8, 0))
+        if entry.stands == "differs":
+            self._button(head, KNOW, lambda e=entry: self.settle(e)).pack(side="right", padx=(8, 0))
         self._label(head, f"{entry.given}  |  {entry.state}").pack(side="left", padx=(12, 0))
         _wrap(self._label(box, f"\u201c{entry.words}\u201d" if entry.words else "No words were written down.", color="text_body")).pack(fill="x", pady=(4, 0))
         _wrap(self._label(box, f"Covers: {entry.covers}.  For: {entry.scope}.  Written down by: {entry.author}.")).pack(fill="x", pady=(2, 0))
-        if entry.use:
-            _wrap(self._label(box, entry.use, color="text_body" if "NOT AS WRITTEN" in entry.use else "text_muted")).pack(fill="x", pady=(2, 0))
+        if entry.use.text:
+            _wrap(self._label(box, entry.use.text, color="text_body" if entry.use.differs else "text_muted")).pack(fill="x", pady=(2, 0))
         tk.Frame(self.rows, bg=COLORS["divider"], height=1).pack(fill="x")
 
     def judge(self, entry, decision):
@@ -182,49 +195,19 @@ class EvidenceTab:
         self.logger.info(f"AI Evidence: {entry.number} {entry.review or 'to check'} -> {decision}")
         self.refresh()
 
-    # ---- signing
-
-    def _sign_button(self):
-        busy = bool(self._signing)
-        self.sign_btn.configure(text=WAITING if busy else f"Sign these {len(self._to_sign)}..." if self._to_sign else "Nothing to sign", state="normal" if self._to_sign and not busy else "disabled")
-
-    def sign(self):
-        """One PIN for all lines that are open on the page. Windows is asked on another thread, so the window stays alive."""
-        shown = dict(self._to_sign)
-        if self._signing or not shown:
+    def settle(self, entry):
+        """What an approval was used for besides: the owner says that he knows about it."""
+        if not messagebox.askyesno("You know about it?", f"{entry.number} was also used for something else: {entry.use.differs}.\n\nThe command itself is shown on the card Command Approvals (Check and accept) for a day.\n\n"
+                                   "Do you know what it was, and is it fine? It gives no permission: the next one is reported again.", parent=self.root):
             return
         try:
-            if not self.book.keys():
-                messagebox.showinfo(NAME, NO_KEY, parent=self.root)
-                return
-        except BookError as exc:
-            messagebox.showwarning(NAME, f"{exc}.", parent=self.root)
+            view.settle(entry)
+        except review.ReviewError as exc:
+            self.logger.warning(f"AI Evidence: {entry.number} was not settled")
+            messagebox.showwarning(NAME, f"Nothing was written: {exc}", parent=self.root)
             return
-        if not messagebox.askokcancel(NAME, f"You sign {len(shown)} line(s), word for word as this page shows them:\n\n{signed_approvals.spoken(shown)}\n\nIt says: these are my words. "
-                                      "Did you read them? One that is not right: Cancel, and press I didn't say this.\n\nWindows then asks for your PIN, finger or face, once.", parent=self.root):
-            return
-        box = self._signing = {"ready": False}
-        self.logger.info(f"AI Evidence: signing {len(shown)} line(s)")
-
-        def work():
-            try:
-                box["said"] = f"{signed_approvals.sign(self.log, self.book, shown).number}: {len(shown)} line(s) are signed."
-            except Exception as exc:                              # shown below, on the window's thread
-                box["wrong"] = f"{exc}." if isinstance(exc, BookError) else f"It stopped ({type(exc).__name__}). Look at the list: what is signed is shown there."
-            box["ready"] = True
-        threading.Thread(target=work, args=(), daemon=True).start()
-        self._sign_button()
-        self._wait(box)
-
-    def _wait(self, box):
-        if not box["ready"]:
-            self.root.after(200, lambda: self._wait(box))
-            return
-        self._signing = {}
+        self.logger.info(f"AI Evidence: {entry.number}: the owner knows about: {entry.use.differs}")
         self.refresh()
-        text = box.get("said") or box["wrong"]
-        (self.logger.info if "said" in box else self.logger.warning)(f"AI Evidence: {text}")
-        (messagebox.showinfo if "said" in box else messagebox.showwarning)(NAME, text, parent=self.root)
 
     # ---- report
 

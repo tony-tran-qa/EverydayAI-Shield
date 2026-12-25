@@ -9,6 +9,7 @@ import task_facts as tf
 from own_signature import book as bk
 from tests.support import signing_stand_in as hand
 from tests.support import load_check
+from tests.support.signing import ask, press
 
 sp = load_check("suspicious_processes")
 
@@ -104,8 +105,8 @@ def test_a_script_that_names_one_more_is_not_as_signed(drive):
 def test_what_cannot_be_told_is_said(drive, monkeypatch):
     def fail(_n):
         raise OSError
-    for ask in (fail, lambda _n: "no xml", lambda _n: ""):
-        assert tf.look("\\X", ask) == tf.Task("\\X", problem="Windows did not say what it starts")
+    for answer in (fail, lambda _n: "no xml", lambda _n: ""):
+        assert tf.look("\\X", answer) == tf.Task("\\X", problem="Windows did not say what it starts")
     handler = f"{HEAD}<Actions><ComHandler><ClassId>x</ClassId></ComHandler></Actions></Task>"
     assert "does not start a program" in tf.look("\\X", lambda _n: handler).problem and "does not start a program" in tf.look("\\X", lambda _n: f"{HEAD}</Task>").problem
     assert "both" not in tf.look("\\X", lambda _n: xml({"Command": "a.exe"}).replace("</Actions>", "<ComHandler/></Actions>")).problem
@@ -186,20 +187,20 @@ def pc(tmp_path, monkeypatch, drive):
 
 
 def sign(*names):
-    choices = dict(sp.action_choices(CONFIG))
-    return sp.action(CONFIG, list(names or choices))
+    choices = dict(ask(sp, CONFIG))
+    return press(sp, CONFIG, list(names or choices))
 
 
 def test_the_whole_way(pc):
     r = sp.run(CONFIG)
     assert r.status == "PASS" and [d for d in r.details if "Mine" in d] == ["Allowed scheduled task (config): \\MineA", "Allowed scheduled task (config): \\MineB"]
-    choices = sp.action_choices(CONFIG)
+    choices = ask(sp, CONFIG)
     assert [n for n, _q in choices] == ["\\MineA", "\\MineB"] and "by its name and folder only" in choices[0][1] and "c:\\mine\\a.vbs  (changed 2026-" in choices[0][1]
-    assert sp.action(CONFIG, ["\\MineA", "\\MineB"]) == (True, ["S-0001: 2 task(s) signed."])
+    assert press(sp, CONFIG, ["\\MineA", "\\MineB"]) == (True, ["S-0001: These scheduled tasks are mine, with the scripts behind them as they are now: \\MineA, \\MineB."])
     assert pc.hello.asked.count("sign") == 1 and pc.book.check()[0][0].text.endswith(": \\MineA, \\MineB")
     r = sp.run(CONFIG)
     assert r.status == "PASS" and [d for d in r.details if "Mine" in d] == ["2 scheduled task(s) are exactly as you signed them, with every script behind them: \\MineA, \\MineB"]
-    assert sp.action_choices(CONFIG) == []
+    assert ask(sp, CONFIG) == []
 
 
 def test_a_changed_script_is_named_until_it_is_signed_again(pc):
@@ -209,9 +210,9 @@ def test_a_changed_script_is_named_until_it_is_signed_again(pc):
     assert r.status == "WARN" and r.message == "1 scheduled task(s) are not as you signed them" and sp.ACTION in r.remediation
     line, = [d for d in r.details if d.startswith("[~]")]
     assert line.startswith("[~] Not as you signed it: \\MineA: a.vbs (changed 2026-") and not any("Allowed" in d for d in r.details)
-    (name, question), = sp.action_choices(CONFIG)
+    (name, question), = ask(sp, CONFIG)
     assert name == "\\MineA" and "You signed it before. Changed since then: a.vbs" in question
-    assert sp.action(CONFIG, [name])[0] and sp.run(CONFIG).status == "PASS"
+    assert press(sp, CONFIG, [name])[0] and sp.run(CONFIG).status == "PASS"
 
 
 def test_a_changed_script_shows_also_when_the_command_no_longer_looks_risky(pc):
@@ -219,13 +220,13 @@ def test_a_changed_script_shows_also_when_the_command_no_longer_looks_risky(pc):
     pc.tasks[0] = ("\\MineA", "C:\\Mine\\a.vbs")
     r = sp.run(CONFIG)
     assert r.status == "WARN" and any("\\MineA: the task itself" in d for d in r.details)
-    assert [n for n, _q in sp.action_choices({"checks": {}})] == ["\\MineA"]
+    assert [n for n, _q in ask(sp, {"checks": {}})] == ["\\MineA"]
 
 
 def test_what_was_shown_before_the_last_time_cannot_be_signed(pc):
-    sp.action_choices(CONFIG)
+    ask(sp, CONFIG)
     pc.tasks[:] = [BACKUP]
-    assert sp.action_choices(CONFIG) == [] and sp.action(CONFIG, ["\\MineA"]) == (False, ["Nothing was signed."])
+    assert ask(sp, CONFIG) == [] and press(sp, CONFIG, ["\\MineA"]) == (False, ["Nothing was signed: these tasks were not shown."])
 
 
 def test_a_task_with_two_triggers_is_reported_once(pc):
@@ -237,8 +238,8 @@ def test_only_the_signature_makes_a_reported_task_quiet_and_a_change_reports_it_
     plain = {"checks": {}}
     r = sp.run(plain)
     assert r.status == "FAIL" and r.message.startswith("2 ")
-    choices = sp.action_choices(plain)
-    assert "suspicious now" in choices[0][1] and sp.action(plain, ["\\MineA"])[0]
+    choices = ask(sp, plain)
+    assert "suspicious now" in choices[0][1] and press(sp, plain, ["\\MineA"])[0]
     r = sp.run(plain)
     assert r.status == "FAIL" and r.message.startswith("1 ") and "\\MineB" in r.details[-1]
     pc.file("C:\\Mine\\a.vbs", "bad")
@@ -252,15 +253,15 @@ def test_a_book_that_is_not_in_order_makes_nothing_quiet(pc):
     lines.write_bytes(lines.read_bytes().replace(b"MineA", b"MineX"))
     assert sum("Allowed scheduled task" in d for d in sp.run(CONFIG).details) == 2
     (pc.book.folder / bk.KEYS).write_text("{", encoding="utf-8")
-    assert sum("Allowed scheduled task" in d for d in sp.run(CONFIG).details) == 2 and "keys.json" in sp.action(CONFIG, [n for n, _q in sp.action_choices(CONFIG)])[1][0]
+    assert sum("Allowed scheduled task" in d for d in sp.run(CONFIG).details) == 2 and "keys.json" in press(sp, CONFIG, [n for n, _q in ask(sp, CONFIG)])[1][0]
 
 
 def test_nothing_is_signed_when_it_changed_after_it_was_shown(pc):
-    sp.action_choices(CONFIG)
+    ask(sp, CONFIG)
     pc.file("C:\\Mine\\b.vbs", "quick")
-    ok, lines = sp.action(CONFIG, ["\\MineA", "\\MineB"])
+    ok, lines = press(sp, CONFIG, ["\\MineA", "\\MineB"])
     assert not ok and "\\MineB is not as you were shown" in lines[0] and pc.book.check() == ([], [])
-    assert sp.action(CONFIG, ["\\Never shown"]) == (False, ["Nothing was signed."])
+    assert press(sp, CONFIG, ["\\Never shown"]) == (False, ["Nothing was signed: these tasks were not shown."])
 
 
 def test_without_a_key_it_says_where_to_make_one(pc, tmp_path):
@@ -276,32 +277,62 @@ def test_a_task_that_windows_says_nothing_about(pc, monkeypatch):
         raise OSError
     monkeypatch.setattr(tf, "_ask", no)
     r = sp.run(CONFIG)
-    assert r.status == "WARN" and any("\\MineA: Windows did not say" in d for d in r.details) and sp.action_choices(CONFIG) == []
+    assert r.status == "WARN" and any("\\MineA: Windows did not say" in d for d in r.details) and ask(sp, CONFIG) == []
 
 
 def test_it_asks_about_what_is_risky_whatever_its_name_is_and_about_nothing_else(pc):
     pc.tasks += [("\\Microsoft\\Windows\\X", "wscript.exe C:\\Windows\\x.vbs"), ("\\Other", "C:\\Windows\\notepad.exe"), A]
-    assert sorted(n for n, _q in sp.action_choices(CONFIG)) == ["\\Microsoft\\Windows\\X", "\\MineA", "\\MineB"]
+    assert sorted(n for n, _q in ask(sp, CONFIG)) == ["\\Microsoft\\Windows\\X", "\\MineA", "\\MineB"]
 
 
 def test_a_long_list_of_scripts_is_cut_in_the_question(pc):
     for n in range(12):
         pc.file(f"C:\\Mine\\s{n}.ps1", "x")
     pc.file("C:\\Mine\\a.vbs", " ".join(f"C:\\Mine\\s{n}.ps1" for n in range(12)))
-    question = dict(sp.action_choices(CONFIG))["\\MineA"]
+    question = dict(ask(sp, CONFIG))["\\MineA"]
     assert question.count("(changed") == 12 and "\n...\n" in question
     pc.file("C:\\Mine\\a.vbs", " ".join(f"C:\\Mine\\s{n}.ps1" for n in range(11)))
-    question = dict(sp.action_choices(CONFIG))["\\MineA"]
+    question = dict(ask(sp, CONFIG))["\\MineA"]
     assert question.count("(changed") == 12 and "\n...\n" not in question
     pc.tasks[:] = [("\\MineA", "wscript.exe //B C:\\Mine\\ x")]
-    assert "No script is behind it." in dict(sp.action_choices(CONFIG))["\\MineA"]
+    assert "No script is behind it." in dict(ask(sp, CONFIG))["\\MineA"]
 
 
 def test_no_list_of_tasks_no_questions(monkeypatch):
     def boom(*_a, **_k):
         raise OSError
     monkeypatch.setattr("process_utils.run_program", boom)
-    assert sp.action_choices(CONFIG) == []
+    with pytest.raises(OSError):                                                  # the window says that it could not be told (to_sign.collect)
+        ask(sp, CONFIG)
+
+
+# ---- counting, ticking and taking back
+
+def test_how_many_wait_and_which_of_them_only_confirm_your_settings(pc):
+    sp.run(CONFIG)
+    assert sp.waiting() == 2
+    ask(sp, CONFIG)
+    assert sp.confirms("\\MineA")
+    sp.run({"checks": {}})
+    assert sp.waiting() == 2
+    ask(sp, {"checks": {}})
+    assert not sp.confirms("\\MineA")                                              # Shield reports it: a signature would say something new
+    sign()
+    sp.run(CONFIG)
+    assert sp.waiting() == 0
+    pc.file("C:\\Mine\\a.vbs", "another")
+    sp.run(CONFIG)
+    ask(sp, CONFIG)
+    assert sp.waiting() == 1 and not sp.confirms("\\MineA")                        # allowed by your settings, but not as you signed it
+
+
+def test_a_signed_task_can_be_taken_back(pc):
+    assert sp.in_force(CONFIG) == []
+    sign()
+    found = dict(sp.in_force(CONFIG))
+    assert sorted(found) == ["\\MineA", "\\MineB"] and "script(s) behind it" in found["\\MineA"]
+    assert sp.take_back(CONFIG, "\\MineA") == "\\MineA: your signature does not count any more." and sp.take_back(CONFIG, "\\MineA") == "There was nothing to take back."
+    assert list(dict(sp.in_force(CONFIG))) == ["\\MineB"] and [n for n, _q in ask(sp, CONFIG)] == ["\\MineA"]
 
 
 # ---- programs that start with Windows

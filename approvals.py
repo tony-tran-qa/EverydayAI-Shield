@@ -100,11 +100,12 @@ class ApprovalLog:
             "ts": now.isoformat(timespec="seconds"), "app": app, "action": action, "decision": decision, "lasts": lasts, "scope": scope[:TEXT_LIMIT],
             "conditions": conditions[:TEXT_LIMIT], "expires": expires, "asked": asked[:TEXT_LIMIT], "source": source[:TEXT_LIMIT]})
 
-    def give(self, words, covers, scope, hours, *, uses=0, app="AI assistant", decision="approved") -> dict:
+    def give(self, words, covers, scope, hours, *, uses=0, app="AI assistant", decision="approved", more=None) -> dict:
         """Write down what the owner said about one piece of work: his own words, the kinds of action covered, and when it ends.
 
         The one who was allowed to act writes this row, so its strength is "reported": weaker than an answer a program saw itself.
-        `uses` limits how many actions it covers; 0 means as many as the time allows."""
+        `uses` limits how many actions it covers; 0 means as many as the time allows. `more`: the question that he answered in Shield, and the
+        SHA-256 of the one command it is for (ai_evidence/questions.py)."""
         if not (str(words).strip() and str(scope).strip()) or not covers:
             raise ValueError("the owner's words, the scope and what it covers are required")
         if decision not in ("approved", "denied"):
@@ -116,7 +117,7 @@ class ApprovalLog:
         return self._add(lambda rows, now: {
             "ts": now.isoformat(timespec="seconds"), "id": next_id(rows), "app": app, "action": "work", "decision": decision, "lasts": "limited",
             "strength": "reported", "covers": sorted(set(covers)), "scope": scope[:TEXT_LIMIT], "words": words[:TEXT_LIMIT],
-            "expires": (now + timedelta(hours=hours)).isoformat(timespec="seconds"), "uses": int(uses)})
+            "expires": (now + timedelta(hours=hours)).isoformat(timespec="seconds"), "uses": int(uses), **(more or {})})
 
     def take_back(self, approval_id, words="") -> dict:
         """The owner ends a limited approval. What it covered before this moment stays covered."""

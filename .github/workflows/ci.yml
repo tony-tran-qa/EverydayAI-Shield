@@ -46,3 +46,40 @@ jobs:
 
       - name: Run tests
         run: pytest tests/ -v --tb=short
+
+  # A PC that never saw Shield: another user, a folder with a blank, an apostrophe and an é, setup.bat as it is delivered, a first scan.
+  fresh-pc:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Set up as a stranger would
+        shell: pwsh
+        run: |
+          $to = "C:\New User's Shield é"
+          git archive --format=zip -o shield.zip HEAD
+          Expand-Archive shield.zip $to
+          Set-Location $to
+          cmd /c "setup.bat check quiet"; if ($LASTEXITCODE) { exit 1 }
+          cmd /c "setup.bat quiet"; if ($LASTEXITCODE) { exit 1 }
+          cmd /c "setup.bat quiet"; if ($LASTEXITCODE) { exit 1 }
+          $r = Get-ChildItem "$env:LOCALAPPDATA\EverydayAI-Shield\setup\setup_*.json" | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding utf8 | ConvertFrom-Json
+          $bad = @($r.steps | Where-Object { -not $_.ok }) + @($r.first_scan.checks | Where-Object { $_.status -eq "ERROR" })
+          $bad | Format-List
+          if ($bad.Count) { exit 1 }
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-report-${{ matrix.os }}-${{ matrix.python }}
+          path: ~/AppData/Local/EverydayAI-Shield/setup

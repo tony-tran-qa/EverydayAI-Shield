@@ -23,7 +23,8 @@ from pathlib import Path
 import command_targets
 import state_file
 from ai_evidence import linking, said
-from own_signature.book import Book, BookError, digest
+from own_signature.book import Book, BookError
+from own_signature.lines import Part, digest, plain
 
 KIND = "chats"
 MAX_DAYS, MAX_LISTED, NAME = 31, 20, re.compile(r"[\w][\w .()-]{1,38}[\w)]")
@@ -45,18 +46,15 @@ class Permit:
 
     def leaves(self, command: str, needs) -> list:
         """The kinds of action in this command that this permission does not cover."""
-        rest = command_targets.without_stops(command, self.programs) if self.programs else command
-        rest = command_targets.without_deletes(rest, self.delete) if self.delete else rest
-        return linking.needs_of(rest, needs)
+        return linking.needs_of(command_targets.without_deletes(command_targets.without_stops(command, self.programs), self.delete), needs)
 
 
 @dataclass
 class Found:
     name: str
-    request: dict | None = None                       # what it asks for, when that is not what is signed
-    permit: Permit | None = None                      # the newest one, only when it is as it was signed
+    request: dict | None = None                       # what it asks for
+    permit: Permit | None = None                      # the newest one that you signed
     all: list = field(default_factory=list)           # that one and the ones before it, each cut off where the next began or where you took it back
-    changed: bool = False                             # there is a permission that nobody signed as it is now
     problem: str = ""
 
 
@@ -112,21 +110,14 @@ class Chats:
         return state_file.write(self.root / f"{_file(request['name'])}.request.json", request)
 
     def look(self) -> list:
-        """[Found], one for each chat. OSError or BookError when it cannot be told."""
-        if not self.root.is_dir():
-            return []
-        out, times = {}, self._signed()
-        for path in sorted(self.root.glob("*.permit.json")):
-            data = _read(path)
-            name = data["name"] if isinstance(data, dict) and isinstance(data.get("name"), str) else path.name
-            one, sha = out.setdefault(name, Found(name)), digest(_plain(data))
-            if sha in times.get(name, ()) and path.name == f"{_file(name)}.{sha[:8]}.permit.json":
-                one.all.append(self._as_it_ended(_permit(data), path))
-            else:
-                one.changed = True
+        """[Found], one for each chat. OSError or BookError when it cannot be told. What you signed stands in the book itself, so there is no other file that could be changed or lost."""
+        out: dict = {}
+        for name, since, permit in self._signed():
+            one = out.setdefault(name, Found(name))
+            one.all = [replace(p, until=min(p.until, since)) for p in one.all]                    # a newer one takes the place of the one before, whatever became of it
+            one.problem = "" if permit else f"the permission that you signed on {since:%Y-%m-%d %H:%M} is not as you signed it any more, so it does not count"
+            one.all += [permit] if permit else []
         for one in out.values():
-            one.all.sort(key=lambda x: x.since)
-            one.all = [replace(x, until=min(x.until, y.since)) if y else x for x, y in zip(one.all, [*one.all[1:], None])]       # a newer one takes the place of the one before
             one.permit = one.all[-1] if one.all else None
         for path in sorted(self.root.glob("*.request.json")):
             data = _read(path)
@@ -136,48 +127,51 @@ class Chats:
             one.problem, one.request = why, None if why else data
         return list(out.values())
 
-    def _signed(self) -> dict:
-        """{chat: [SHA-256 of each permission that was signed for it]}. {} when the book of signatures is not in order."""
-        signed, wrong = self.book.check()
-        out: dict = {}
-        for line in signed if not wrong else []:
-            for name, sha in line.things.items() if line.kind == KIND else ():
-                out.setdefault(name, []).append(sha)
+    def _signed(self) -> list:
+        """[(chat, when you signed, Permit until you took it back, or None when it is not there as it was signed)], the oldest first. Nothing when the book of signatures is not in order."""
+        ends, out = self.book.ends(), []
+        for line, part in self.book.parts_of(KIND):
+            for name, sha in part.things.items():
+                data = part.data.get(name) or self._from_file(name, sha)
+                permit = _permit(data) if digest(plain(data)) == sha else None
+                end = ends.first(KIND, name, sha, line.when)
+                out.append((name, datetime.fromisoformat(line.when), replace(permit, until=min(permit.until, end)) if permit and end else permit))
         return out
 
-    def _as_it_ended(self, permit: Permit, path: Path) -> Permit:
-        """The same one, until you took it back."""
-        try:
-            return replace(permit, until=min(permit.until, datetime.fromisoformat(path.with_name(path.name.replace(".permit.json", ".ended")).read_text(encoding="ascii").strip())))
-        except FileNotFoundError:
-            return permit
-        except (OSError, ValueError, TypeError):
-            return replace(permit, until=permit.since)
+    def _from_file(self, name: str, sha: str):
+        """Before December 25, 2026 the book held only the SHA-256, and the permission stood in a file next to the requests."""
+        path = self.root / f"{_file(name)}.{sha[:8]}.permit.json"
+        return _read(path) if path.is_file() and not path.with_name(path.name.replace(".permit.json", ".ended")).exists() else None
 
-    def allow(self, requests: list):
-        """You say yes to these requests, as they were shown to you: one PIN for all. -> (Signed, [Permit]). BookError when nothing was allowed."""
+    def part(self, requests: list) -> Part:
+        """You say yes to these requests, as they were shown to you: this is what you sign for them. BookError when a chat asks for something else by now."""
         now, when = {f.name: f.request for f in self.look()}, self._clock().replace(microsecond=0)
         if not requests or any(now.get(r["name"]) != r for r in requests):
             raise BookError("Nothing was signed: a chat asks for something else now. Look at it again")
-        permits = [{**r, "since": when.isoformat(), "until": (when + timedelta(days=r["days"])).isoformat()} for r in requests]
-        signed, _seconds = self.book.sign(KIND, "; ".join(f"{p['name']} may {spoken(p)}, until {p['until'][:16].replace('T', ' ')}" for p in permits), things={p["name"]: digest(_plain(p)) for p in permits})
-        for p in permits:
+        permits = {r["name"]: {**r, "since": when.isoformat(), "until": (when + timedelta(days=r["days"])).isoformat()} for r in requests}
+        return Part(KIND, "; ".join(f"{p['name']} may {spoken(p)}, until {p['until'][:16].replace('T', ' ')}" for p in permits.values()), {n: digest(plain(p)) for n, p in permits.items()}, permits)
+
+    def answered(self, requests: list):
+        """The question is gone after the answer. What was signed counts all the same when that does not work."""
+        for r in requests:
             try:
-                state_file.write(self.root / f"{_file(p['name'])}.{digest(_plain(p))[:8]}.permit.json", p)
-                (self.root / f"{_file(p['name'])}.request.json").unlink(missing_ok=True)
-            except OSError as exc:
-                raise BookError(f"It is signed, but it could not be written down ({type(exc).__name__}). Ask and sign again") from exc
-        return signed, [_permit(p) for p in permits]
+                (self.root / f"{_file(r['name'])}.request.json").unlink()
+            except OSError:
+                pass
+
+    def refuse(self, name: str):
+        """You say no: the question is gone. The chat can ask again."""
+        for one in self.look():
+            if one.name == name and one.request:
+                (self.root / f"{_file(name)}.request.json").unlink()
 
     def end(self, name: str) -> bool:
         """You take it back, from now on. That needs no PIN: less is allowed than before. False when nothing was allowed."""
-        found = False
-        for path in self.root.glob(f"{_file(name)}.*.permit.json"):
-            mark = path.with_name(path.name.replace(".permit.json", ".ended"))
-            if not mark.exists():
-                state_file.save(mark, self._clock().isoformat())
-                found = True
-        return found
+        newest = [sha for _line, part in self.book.parts_of(KIND) for n, sha in part.things.items() if n == name]
+        if not newest or active(self.permits(), name, self._clock()) is None:
+            return False
+        self.book.end(KIND, name, newest[-1])
+        return True
 
     def permits(self) -> dict:
         """{chat: [Permit]}: everything that is signed and as it was signed, each with the time in which it counts. {} when it cannot be told."""
@@ -205,10 +199,6 @@ def spoken(request: dict) -> str:
 
 def _permit(data: dict) -> Permit:
     return Permit(data["name"], tuple(data["delete"]), tuple(data["programs"]), data["why"], datetime.fromisoformat(data["since"]), datetime.fromisoformat(data["until"]))
-
-
-def _plain(data) -> bytes:
-    return json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
 def _read(path: Path):
