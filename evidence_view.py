@@ -12,9 +12,11 @@ from pathlib import Path
 
 import approvals
 import signed_approvals
+import state_file
 from process_utils import run_hidden
 
 BASE_DIR = Path(__file__).resolve().parent
+USE = BASE_DIR / "history" / "approval_use.json"        # written by the check command_approvals: how often each approval was used, and what did not fit
 SHOWN = 100                                  # newest approvals listed at once; the log keeps them all
 TO_CHECK, ALL = "To check", "All"
 FILTERS = {TO_CHECK: ("", "changed"), "Confirmed": ("confirmed",), "Signed": ("signed",), "Disputed": ("disputed",), ALL: None}      # what the Show: menu offers -> the owner's answers
@@ -34,6 +36,7 @@ class Entry:
     state: str                               # active until, ended, taken back, the answer was no
     review: str                              # "", "confirmed", "signed", "disputed", or "changed" after it was signed
     digest: str = field(default="", compare=False)      # SHA-256 of the line, so that exactly what is shown is signed
+    use: str = field(default="", compare=False)         # what Shield itself saw: was it used as it was written?
 
 
 def _time(text):
@@ -63,8 +66,23 @@ def _answer(checked, signed) -> str:
     return checked if checked == "disputed" else signed or checked or ""
 
 
-def entries(rows, now, signed=None) -> list:
-    """Every numbered approval, newest first. `signed`: {number: "signed" or "changed"} (signed_approvals.states)."""
+def used(path=None) -> dict:
+    """{number: what Windows' own log says about its use, in words}. {} when that is not known."""
+    try:
+        return {str(n): _use(u) for n, u in (state_file.read(path or USE, dict) or {}).items()}
+    except (OSError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _use(u) -> str:
+    if not u["used"]:
+        return "Self-check: no command with this number was seen yet. The log is collected every half hour."
+    times = "once" if u["used"] == 1 else f"{int(u['used'])} times"
+    return f"Self-check: used {times}, last {u['last']}. " + (f"NOT AS WRITTEN: {', '.join(map(str, u['wrong']))}." if u["wrong"] else "Each time after your yes, for this kind of action, and in time.")
+
+
+def entries(rows, now, signed=None, use=None) -> list:
+    """Every numbered approval, newest first. `signed`: {number: "signed" or "changed"} (signed_approvals.states). `use`: what used() gives."""
     checked, digests, taken_back, given = approvals.reviews(rows), signed_approvals.digests(rows), {}, {}
     for r in rows:
         if r.get("lasts") != "limited" or not r.get("id"):
@@ -74,7 +92,7 @@ def entries(rows, now, signed=None) -> list:
         else:
             given.setdefault(r["id"], r)
     return [Entry(i, _shown(_time(r.get("ts"))), str(r.get("app") or "unknown"), ", ".join(map(str, r.get("covers") or ())) or "nothing",
-                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), _answer(checked.get(i), (signed or {}).get(i)), digests.get(i, ""))
+                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), _answer(checked.get(i), (signed or {}).get(i)), digests.get(i, ""), (use or {}).get(i, ""))
             for i, r in reversed(given.items())]
 
 

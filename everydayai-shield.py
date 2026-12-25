@@ -1261,7 +1261,7 @@ class EverydayAIShieldApp:
         self.engine.run_now(changed=True)          # re-check at once so the card turns green
 
     def _update_ack_all(self, results):
-        """Show how many checks the button would clear; disabled when nothing is waiting."""
+        """Show how many checks the button would clear; disabled when nothing is waiting, or only a FAIL or ERROR that is still there."""
         todo = ack_all.plan(results, self.engine.registry._checks, self.engine.history)
         if todo:
             self.ack_all_btn.configure(text=f"Ack-All ({len(todo)})", state="normal")
@@ -1276,8 +1276,8 @@ class EverydayAIShieldApp:
             return
         if not messagebox.askyesno(
                 "Acknowledge All",
-                f"Acknowledge these warnings?\n\n{ack_all.describe(todo)}\n\n"
-                "FAIL and ERROR items are not changed. An accepted risk is only marked as seen.",
+                f"Mark all of these as seen?\n\n{ack_all.describe(todo)}\n\n"
+                "A FAIL or ERROR that is still there is never included. An accepted risk is only marked as seen.",
                 parent=self.root):
             self.logger.info("Acknowledge all: cancelled")
             return

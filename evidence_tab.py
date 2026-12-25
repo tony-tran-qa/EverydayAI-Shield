@@ -96,7 +96,7 @@ class EvidenceTab:
         problem = self.log.problem()
         try:
             rows = [] if problem else self.log.rows()
-            found = view.entries(rows, self._clock(), signed_approvals.states(rows, self.book)[0])
+            found = view.entries(rows, self._clock(), signed_approvals.states(rows, self.book)[0], view.used())
         except OSError as exc:
             problem, found = f"the approvals log cannot be read ({type(exc).__name__})", []
         self.summary.configure(text=f"The approvals cannot be shown: {problem}." if problem else view.summary(found, self.filter.get()),
@@ -163,6 +163,8 @@ class EvidenceTab:
         self._label(head, f"{entry.given}  |  {entry.state}").pack(side="left", padx=(12, 0))
         _wrap(self._label(box, f"\u201c{entry.words}\u201d" if entry.words else "No words were written down.", color="text_body")).pack(fill="x", pady=(4, 0))
         _wrap(self._label(box, f"Covers: {entry.covers}.  For: {entry.scope}.  Written down by: {entry.author}.")).pack(fill="x", pady=(2, 0))
+        if entry.use:
+            _wrap(self._label(box, entry.use, color="text_body" if "NOT AS WRITTEN" in entry.use else "text_muted")).pack(fill="x", pady=(2, 0))
         tk.Frame(self.rows, bg=COLORS["divider"], height=1).pack(fill="x")
 
     def judge(self, entry, decision):

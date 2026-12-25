@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import approvals
+import chat_permits
 import config_layers
 from gate.hook import default_folder as gate_folder
 
@@ -43,7 +44,7 @@ def powerful(config) -> tuple:
 
 def build(project, period, *, folder, gate, log, inventory, now, names=None, strong=POWERFUL) -> tuple:
     """-> (answers, fingerprints, measures, days)"""
-    counted = activity.tally(folder, project, period, names)
+    counted = activity.tally(folder, project, period, names, signed_ahead=_signed_ahead())
     asked = prompts.read(gate, project, period)
     counted.work.actions += asked.actions
     topics = {d: Counter(c) for d, c in counted.work.topics.items()}
@@ -80,6 +81,12 @@ def parse(argv, today) -> tuple:
         return Project(Path(args.project).resolve()), Period(args.first or last - timedelta(days=args.days - 1), last), args.out or default_out(), args.name
     except ValueError as exc:
         ap.error(str(exc))
+
+
+def _signed_ahead():
+    """What the owner signed ahead for a chat counts as his signature."""
+    permits, needs = chat_permits.Chats().permits(), linking.load_needs()
+    return lambda command, when: chat_permits.covered(command, when, permits, needs)
 
 
 def main(argv=None) -> int:

@@ -113,6 +113,7 @@ class Action:
 class Collector:
     """Keeps only when, what kind, and which numbers. Never the command."""
     needs: list = field(default_factory=load_needs)
+    signed_ahead: object = None                          # (command, when) -> True for what the owner signed ahead for a chat (chat_permits.py)
     actions: list = field(default_factory=list)
     rules: list = field(default_factory=labels.load)
     kinds: Counter = field(default_factory=Counter)      # what the actions did, by label
@@ -127,8 +128,9 @@ class Collector:
         self.count(labels.kinds_of("PowerShell", {"command": row.command}, self.rules), day)
         kinds = needs_of(row.command, self.needs)
         if kinds:
-            self.actions.append(Action(row.ts, key, kinds, tags_of(row.command), day))
-
+            tags = tags_of(row.command)
+            ahead = self.signed_ahead is not None and not tags and not row.truncated and self.signed_ahead(row.command, row.ts)
+            self.actions.append(Action(row.ts, key, kinds, tags, day, strength="signed" if ahead else ""))
 
     def count(self, found, day: str):
         self.kinds.update(found)

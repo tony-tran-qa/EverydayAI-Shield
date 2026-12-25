@@ -11,7 +11,7 @@ from pathlib import Path
 import state_file
 
 FIELDS = ["id", "check_id", "status", "severity", "message", "detail", "first_seen", "cleared", "reviewed"]
-REVIEWABLE = ("WARN", "WARN-RISK")   # what Ack-All may mark as seen; FAIL and ERROR stay open
+REVIEWABLE = ("WARN", "WARN-RISK")   # what Ack-All may mark as seen at any time; a FAIL or ERROR only when it is over
 TRACKED = ("FAIL", "ERROR", "WARN", "WARN-RISK")   # WARN-RISK: an accepted risk that shows up still gets a Reviewed button
 KEEP_DAYS = 30
 MAX_ROWS = 5000
@@ -20,6 +20,11 @@ STAMP = "%Y-%m-%d %H:%M:%S"
 
 # line prefixes the checks use to mark a problem (None = the result's own status) or a warning
 MARKERS = {"\u26a0": None, "[!]": None, "\u26a1": "WARN", "[~]": "WARN", "[WARN]": "WARN"}
+
+
+def can_be_seen_together(row) -> bool:
+    """May Ack-All mark this row as seen? A warning always; a FAIL or ERROR only after a later look found it gone."""
+    return row["status"] in REVIEWABLE or bool(row["cleared"])
 
 
 def identity(status, text):
@@ -121,15 +126,14 @@ class History:
                     r["reviewed"] = now.strftime(STAMP)
             self._save(now)
 
-    def review_warnings(self, check_id=None, now=None) -> int:
-        """Mark unreviewed WARN and WARN-RISK rows reviewed (one check, or all). FAIL and ERROR rows stay open.
-        Reviewing only marks a finding as seen; it never changes an accepted-risk file. Returns how many."""
+    def review_rows(self, numbers, now=None) -> int:
+        """Mark these rows reviewed, when they are still ones that may be marked together. Reviewing only marks a finding as seen; it never changes an accepted-risk file. Returns how many."""
         now = now or datetime.now()
         with self._lock:
             self.rows = self._load()
             count = 0
             for r in self.rows:
-                if r["status"] in REVIEWABLE and not r["reviewed"] and check_id in (None, r["check_id"]):
+                if r["id"] in numbers and not r["reviewed"] and can_be_seen_together(r):
                     r["reviewed"] = now.strftime(STAMP)
                     count += 1
             if count:

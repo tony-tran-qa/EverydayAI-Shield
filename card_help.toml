@@ -168,7 +168,8 @@ button = "Recognize a product: asks you about each product that wants it, then f
 [command_approvals]
 shows = "Did every command of an AI tool that needed your approval carry one? It compares what Windows logged with your approvals."
 green = "Every such command had a valid approval, or you said that you know about it. Nothing to do."
-yellow = "A command deleted, published, installed or changed something that needs your approval, and carries no valid number. Press Check and accept and read it. If you do not know it, ask the AI tool in the chat it names."
+yellow = "A command deleted, published, installed or changed something that needs your approval, and carries no valid number: press Check and accept and read it. If you do not know it, ask the AI tool in the chat it names. Or a chat asks what it may do without asking each time."
+button = "Sign what a chat may do: a chat can ask to delete inside folders and to stop programs that it names, for some days. After your yes and your PIN such a command is quiet. Everything else, and anything outside these limits, is still reported."
 
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."

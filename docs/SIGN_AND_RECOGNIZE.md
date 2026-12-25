@@ -39,6 +39,23 @@ me.did("web.archive.org", "old copies of a company's site")
 - Give the name of the website, never the full address: an address can hold what you searched for.
 - One permit for one product. Do not share a key.
 
+## The same for a chat of an AI tool
+
+A chat runs commands, not connections, and it has no key of its own. So here you sign the limits, and Shield reads each command against them.
+
+1. **The chat asks:** `python -m chat_permits --name "My chat" --delete C:\\Work\\Demo\\build --program demo-app --days 7 --why "builds the demo"`. This allows nothing.
+2. **You answer on the card Command Approvals**, with **Sign what a chat may do...** and one PIN. The question says how many of the commands that wait now would have been inside.
+3. **From then on a command is quiet** when it names this chat (`# who: My chat | why: ...`), when every delete in it goes to one of the folders, and when every stop is about one of the programs, or about one that the command started itself.
+4. **You can take it back** with the same button, without a PIN, or switch all of it off: `"recognize_signed_chats": false` for `command_approvals`.
+
+What to know about it:
+
+- **The name proves nothing.** Any program can write it. The limits are what counts, so allow no more than you would allow any AI tool on this PC.
+- **Only deleting and stopping can be allowed ahead.** Publishing, installing, settings, sending data, administrator rights and your activity log always need their own yes.
+- **What cannot be told for certain is reported:** a folder that is put together while the command runs, a value that is set twice, a process known only by its number, a command that was stored cut short.
+- **Never covered, also inside a folder:** `.git`, `_backup`, `history`, `approvals`, `signatures`, and the folder itself.
+- It reads text. A link that leads out of a folder is not followed.
+
 ## Where else it can be used
 
 The same note can answer "who did this?" for other checks: a new listening port, a changed file, a new scheduled task, a program that was started. It fits when a check sees something it cannot explain, the product knows that it did it, and the check stays strict without a note.

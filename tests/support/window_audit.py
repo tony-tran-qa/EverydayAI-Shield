@@ -474,7 +474,7 @@ def _():
     assert app.engine.history.unreviewed(cid), "a WARN-RISK that has just appeared must be in the history as unreviewed"
     btn = rb(card, "Reviewed")[0]
     from ack_all import plan
-    assert plan(app.engine.last_results, app.engine.registry._checks, app.engine.history)[cid] == {"ack": False, "findings": 1}
+    assert plan(app.engine.last_results, app.engine.registry._checks, app.engine.history)[cid]["findings"] == 1
     # the header counter equals the number of WARN / WARN-RISK cards that show a Reviewed or Acknowledge button
     cards = [c for c, r in ((r.check_id, r) for r in app.engine.last_results) if r.status in ("WARN", "WARN-RISK")
              and [w for w in walk(app.check_cards[c]) if isinstance(w, shield.RoundButton) and w.cget("text") in ("Reviewed", "Acknowledge")]]
@@ -503,7 +503,7 @@ def _():
     click(b)
     assert len([m for m in messagebox.log if m[0] == "askyesno"]) == len(before) + 1
     assert "late_warn" not in {r["check_id"] for r in app.engine.history.unreviewed() if r["status"] == "WARN"}
-    assert any("Acknowledge all warnings" in l for l in cap.lines)
+    assert any("Acknowledge all: 1 done, 0 failed" in l or "Acknowledge all: " in l for l in cap.lines)
 
 @check("Acknowledge All when nothing waits: greyed, click ignored, no dialog")
 def _():

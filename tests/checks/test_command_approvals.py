@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import pytest
 
 import approvals
+import chat_permits
 import review
 from own_signature import book as bk
 from tests.support import signing_stand_in as hand
@@ -50,7 +51,11 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setattr(ck, "_log", lambda: box.log)
     monkeypatch.setattr(ck, "KNOWN", tmp_path / "history" / "known.json")
     monkeypatch.setattr(ck, "SINCE", tmp_path / "history" / "since.json")
+    monkeypatch.setattr(ck, "USE", tmp_path / "history" / "use.json")
     monkeypatch.setattr(ck, "_cache", {})
+    box.hello = hand.StandIn()
+    box.chats = chat_permits.Chats(tmp_path / "home" / "chats", bk.Book(tmp_path / "home" / "signatures", box.hello, clock=lambda: box.now), clock=lambda: box.now)
+    monkeypatch.setattr(ck, "_chats", lambda: box.chats)
     ck._since(NOON - timedelta(days=9))
     return box
 
@@ -204,3 +209,102 @@ def test_the_days_before_and_after_midnight_are_both_read(pc):
     assert pc.run(14 * 60).message.startswith("2 ")
     pc.ran(DELETE, 60)                                                                             # collected late, into the older file
     assert pc.run(14 * 60).message.startswith("3 ")
+
+
+# ---- what you signed for a chat
+
+ASK = {"name": "My chat", "delete": ["C:\\Work\\Demo"], "programs": ["demo-app"], "days": 7, "why": "builds the demo"}
+INSIDE, OUTSIDE = WHO + "Remove-Item C:\\Work\\Demo\\x -Recurse", WHO + DELETE
+
+
+def test_a_chat_that_asks_is_shown_and_nothing_is_allowed_yet(pc):
+    pc.ran(WHO + "Get-Date")
+    pc.chats.ask(ASK)
+    r = pc.run()
+    assert r.status == "WARN" and r.message == "A chat asks what it may do without asking each time" and "Sign what a chat may do" in r.remediation
+    assert r.details[0] == "[~] My chat would like to delete inside C:\\Work\\Demo and stop demo-app, for 7 day(s). It says why: builds the demo"
+    pc.ran(INSIDE, 1)
+    r = pc.run()
+    assert r.message.startswith("1 command(s)") and any("My chat would like" in d for d in r.details) and "Sign what a chat may do" in r.remediation
+
+
+def test_after_the_signature_such_a_command_is_quiet_and_every_other_one_is_not(pc):
+    pc.chats.book.new_key()
+    pc.ran(INSIDE), pc.ran(OUTSIDE, 1), pc.ran(INSIDE.replace("My chat", "Other"), 2)
+    pc.chats.ask(ASK)
+    pc.now = NOON + timedelta(minutes=30)
+    (name, question), = ck.action_choices({"checks": {"command_approvals": {"activity_dir": str(pc.folder)}}})
+    assert name == "My chat" and "Of its 2 command(s) that wait on this card now, 1 would have been inside" in question and "delete things inside  C:\\Work\\Demo" in question and "stop the program  demo-app" in question
+    ok, lines = ck.action({"checks": {"command_approvals": {"activity_dir": str(pc.folder)}}}, [name])
+    assert ok and lines[0].startswith("S-0001: My chat may delete inside") and lines[1] == "1 command(s) from before are marked as known."
+    pc.ran(INSIDE, 40), pc.ran(WHO + "Stop-Process -Name demo-app", 41), pc.ran(OUTSIDE + " ", 42), pc.ran(INSIDE + " # approval A-0099", 43)
+    r = pc.run()
+    assert r.message.startswith("4 command(s)") and "7 needed your approval; 2 have a valid one (2 inside what you signed for this chat)" in r.details and "1 without one, and you know about it" in r.details
+    assert "My chat may delete inside C:\\Work\\Demo and stop demo-app, until 2026-05-27 12:30" in r.details
+    r = pc.run(at=60 * 24 * 7 + 31)
+    assert any(d.endswith("but that has ended") for d in r.details)
+
+
+def signed(pc):
+    pc.chats.book.new_key()
+    pc.chats.ask(ASK)
+    pc.chats.allow([ASK])
+
+
+def test_it_is_on_unless_you_switch_it_off(pc):
+    signed(pc)
+    pc.ran(INSIDE, 1)
+    assert pc.run().status == "PASS"
+    r = pc.run(recognize_signed_chats=False)
+    assert r.message.startswith("1 command(s)") and "What you signed for chats is switched off now (recognize_signed_chats): it does not count" in r.details
+
+
+def test_you_can_take_it_back_on_the_card(pc):
+    signed(pc)
+    pc.ran(INSIDE, 1)
+    pc.now = NOON + timedelta(minutes=5)
+    (key, question), = ck.action_choices({})
+    assert "End this permission now? It needs no PIN" in question and "My chat may delete inside C:\\Work\\Demo and stop demo-app, until 2026-05-27 12:00" in question
+    assert ck.action({}, [key]) == (True, ["My chat: its permission has ended."]) and ck.action({}, [key]) == (True, ["There was nothing to end."]) and ck.action_choices({}) == []
+    assert pc.run(at=6).status == "PASS"                                         # what ran before stays covered
+    pc.ran(INSIDE, 7)
+    r = pc.run()
+    assert r.message.startswith("1 command(s)") and any(d.endswith("but that has ended") for d in r.details)
+
+
+def test_a_command_that_was_stored_cut_short_is_not_covered(pc):
+    signed(pc)
+    pc.ran(INSIDE, 1, truncated=1)
+    assert pc.run().message.startswith("1 command(s)")
+
+
+def test_a_permission_that_was_changed_is_told(pc):
+    signed(pc)
+    pc.ran(WHO + "Get-Date")
+    path, = pc.chats.root.glob("*.permit.json")
+    path.write_text(path.read_text().replace("Demo", "Demi"))
+    r = pc.run()
+    assert r.status == "WARN" and r.message == "A permission is not the one that you signed" and "does not count" in r.details[0]
+
+
+def test_without_a_request_or_a_signature_the_button_does_nothing(pc):
+    pc.ran(INSIDE)
+    config = {"checks": {"command_approvals": {"activity_dir": str(pc.folder)}}}
+    assert ck.action_choices(config) == [] and ck.action(config, ["My chat"])[0] is False
+    pc.chats.ask(ASK)
+    ck.action_choices(config)
+    ok, lines = ck.action(config, ["My chat"])
+    assert not ok and "Own Signature first" in lines[0]
+
+
+def test_what_each_approval_was_used_for_is_kept_for_the_evidence_tab(pc):
+    good, other, never = pc.yes(["delete"], hours=2), pc.yes(["push"], hours=2), pc.yes(["push"], hours=2)
+    pc.ran(f"{DELETE} # approval {good}", 1), pc.ran(f"{DELETE}  # approval {good}", 9), pc.ran(f"{DELETE}   # approval {other}", 12)
+    pc.run()
+    use = json.loads(ck.USE.read_text())
+    assert use == {good: {"used": 2, "last": "2026-05-20 12:09", "wrong": []}, other: {"used": 1, "last": "2026-05-20 12:12", "wrong": ["does not cover this"]}, never: {"used": 0, "last": "", "wrong": []}}
+    before = ck.USE.stat().st_mtime_ns
+    pc.run()
+    assert ck.USE.stat().st_mtime_ns == before
+    pc.run(at=60 * 30)                                                            # the commands are older than a day now
+    assert json.loads(ck.USE.read_text())[good]["used"] == 2

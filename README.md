@@ -168,9 +168,9 @@ Several research teams reported malware in 2026 that collects the sign-ins of AI
 The **Ack-All** button (far right of the header, next to the status badge, with the number of checks it will clear) replaces pressing Acknowledge or Reviewed on each card. After you confirm the list it shows, it:
 
 - acknowledges every waiting `WARN` on a check that has an Acknowledge button (for example `claude_desktop_update`), and
-- marks the earlier `WARN` findings in `history\findings_history.csv` as reviewed.
+- marks the earlier `WARN` and `WARN-RISK` findings in `history\findings_history.csv` as reviewed, and a `FAIL` or `ERROR` that is over: a later scan found it gone. The question names each of them.
 
-`FAIL`, `ERROR` and `WARN-RISK` are never changed by this button; review those one at a time on their cards. The button is greyed out when nothing is waiting. Each acknowledgement is a line in the Shield log.
+A `FAIL` or `ERROR` that is still there is never changed by this button; review it on its card. The button is greyed out when nothing is waiting. Exactly what the question showed is marked, also when a scan finishes meanwhile. Each acknowledgement is a line in the Shield log.
 
 ## Claude Desktop updates: WARN until you acknowledge
 
@@ -769,6 +769,8 @@ EverydayAI-Shield/
 ├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
 ├── port_owner.py                      # Which program file is behind a process number, also for a service, without administrator rights
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
+├── chat_permits.py                    # What you signed once for a chat of an AI tool: where it may delete, what it may stop, until when
+├── command_targets.py                 # Which folder a command deletes from and which program it stops, read from its text
 ├── state_file.py                      # What the Shield remembers: written whole or not at all, a damaged file is kept
 ├── windows_answer.py                  # One fixed, read-only question to Windows (PowerShell, JSON), asked again when the answer is old
 ├── npm_spec.py                        # Which package a command like npx fetches, and whether its version is fixed

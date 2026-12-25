@@ -42,8 +42,8 @@ def test_accepted_risk_is_remembered_and_can_be_reviewed(tmp_path):
     rows = h.unreviewed("net")
     assert [r["status"] for r in rows] == ["WARN-RISK"]
     assert "accepted risk 1" in summary(rows)
-    assert plan([result("WARN-RISK")], {}, h) == {"net": {"ack": False, "findings": 1}}   # Ack-All counts it like a Reviewed button
-    assert h.review_warnings("net") == 1 and h.unreviewed("net") == []                    # and marks it seen
+    assert plan([result("WARN-RISK")], {}, h) == {"net": {"ack": False, "findings": 1, "over": [], "rows": ["1"]}}   # Ack-All counts it like a Reviewed button
+    assert h.review_rows(["1"]) == 1 and h.unreviewed("net") == []                    # and marks it seen
     h.record([result("WARN-RISK", ["Windows-MCP enabled"])])   # still there next scan: nothing new
     assert h.unreviewed("net") == []
 

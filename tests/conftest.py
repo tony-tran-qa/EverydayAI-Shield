@@ -3,9 +3,12 @@ import gc
 import os
 import socket
 import tempfile
+from pathlib import Path
 
 import pytest
 
+import chat_permits
+import evidence_view
 import process_utils
 
 TOOLS = {"powershell", "pwsh", "schtasks", "reg", "netstat", "tasklist", "netsh", "wmic", "sc", "net", "nmap", "ollama", "node", "npm", "wsl", "winget"}
@@ -63,6 +66,14 @@ def no_network(monkeypatch):
         monkeypatch.setattr(socket, name, guard(name, getattr(socket, name)))
     yield
     assert not asked, "the test asked the network: " + ", ".join(asked[:5])
+
+
+@pytest.fixture(autouse=True)
+def nothing_that_the_owner_signed(monkeypatch, own_temporary_folder):
+    """What the person at this PC allowed a chat, and how it was used, must not decide a test."""
+    nowhere = Path(tempfile.gettempdir()) / "nothing"
+    monkeypatch.setattr(chat_permits, "default_root", lambda env=None: nowhere / "chats")
+    monkeypatch.setattr(evidence_view, "USE", nowhere / "use.json")
 
 
 @pytest.fixture(autouse=True)

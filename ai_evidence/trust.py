@@ -59,7 +59,7 @@ def approval_rows(rows, period, now, signed=None) -> list:
 def approvals_answer(log, period, work, now, prompts=None) -> Answer:
     """`work` holds the actions that needed an approval; this fills in which of them had one."""
     limits = ["Which actions need an approval is decided by fixed rules on the command text (needs.toml). Reading files and running tests need none.",
-              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield (AI Evidence tab). Signed: the owner signed it there with his PIN, finger or face. A disputed one does not count, nor one that was changed after it was signed.",
+              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield (AI Evidence tab). Signed: the owner signed it there with his PIN, finger or face, or signed ahead what this chat may delete and stop. A disputed one does not count, nor one that was changed after it was signed.",
               "A yes or no given inside Claude Code counts only while its answers are recorded (gate/README.md). It is worked out: asked, and then run, is a yes."]
     if prompts and prompts.problem:
         limits.insert(0, prompts.problem)

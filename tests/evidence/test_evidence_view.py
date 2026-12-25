@@ -1,9 +1,11 @@
 """What the AI Evidence tab shows, and how the report is started."""
+import json
 import subprocess
 import sys
 import types
 from datetime import datetime, timedelta
 
+import pytest
 
 import approvals                                            # noqa: E402
 import evidence_view as view                                # noqa: E402
@@ -119,3 +121,23 @@ def test_a_report_that_was_not_made_says_why():
 def test_the_real_command_starts_and_its_reason_comes_back(tmp_path):
     """A folder that does not exist ends the program before it reads any record or setting."""
     assert view.make_report(tmp_path / "gone").lines[0].endswith("the project folder was not found")
+
+
+@pytest.mark.parametrize("use, says", [
+    ({"used": 1, "last": "2026-05-20 12:09", "wrong": []}, "Self-check: used once, last 2026-05-20 12:09. Each time after your yes, for this kind of action, and in time."),
+    ({"used": 3, "last": "L", "wrong": ["expired", "used up"]}, "Self-check: used 3 times, last L. NOT AS WRITTEN: expired, used up."),
+    ({"used": 0, "last": "", "wrong": []}, "Self-check: no command with this number was seen yet. The log is collected every half hour.")])
+def test_what_shield_saw_of_an_approval(tmp_path, use, says):
+    (tmp_path / "use.json").write_text(json.dumps({"A-0001": use}))
+    known = view.used(tmp_path / "use.json")
+    assert known == {"A-0001": says}
+    log, _clock = log_in(tmp_path)
+    log.give("one", ["push"], "p", 1), log.give("two", ["push"], "p", 1)
+    assert [e.use for e in view.entries(log.rows(), T, use=known)] == ["", says]
+
+
+@pytest.mark.parametrize("held", [None, "{", "[]", '{"A-0001": {}}', '{"A-0001": 5}'])
+def test_without_a_readable_note_nothing_is_said(tmp_path, held):
+    if held is not None:
+        (tmp_path / "use.json").write_text(held)
+    assert view.used(tmp_path / "use.json") == {}

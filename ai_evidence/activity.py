@@ -72,8 +72,9 @@ def is_ai(actor: str) -> bool:
     return bool(actor) and actor != "unknown"
 
 
-def tally(folder, project, period, names=None, pattern="ai-activity-*.jsonl") -> Tally:
+def tally(folder, project, period, names=None, pattern="ai-activity-*.jsonl", signed_ahead=None) -> Tally:
     out, tracer = Tally(), origin.Tracer(names)
+    out.work.signed_ahead = signed_ahead
     if not Path(folder).is_dir():
         out.problem = "The AI Activity folder was not found"
         return out

@@ -221,3 +221,12 @@ def test_a_failed_report_gives_the_button_back(tab, monkeypatch, root):         
     t._work("C:/p")
     root.update()
     assert t.report_note.cget("text") == "No report was made (ZeroDivisionError)." and t.make_btn.cget("state") == "normal" and t.open_btn.cget("state") == "disabled"
+
+
+def test_what_shield_saw_itself_stands_under_the_approval(tab, monkeypatch):
+    box = tab.build(1)
+    assert not any("Self-check" in str(w.cget("text")) for w in walk(box.tab.rows) if w.winfo_class() == "Label")
+    monkeypatch.setattr(view, "used", lambda: {"A-0001": "Self-check: used once, last 2026-03-10 09:05. NOT AS WRITTEN: expired."})
+    box.tab.refresh()
+    said = [w for w in walk(box.tab.rows) if w.winfo_class() == "Label" and "Self-check" in str(w.cget("text"))]
+    assert len(said) == 1 and "NOT AS WRITTEN: expired" in said[0].cget("text")

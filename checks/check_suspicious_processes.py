@@ -23,7 +23,9 @@ import ntpath
 import os
 import re
 from collections import Counter
+from datetime import datetime
 
+import chat_permits
 import publishers
 import task_facts
 from ai_evidence import said
@@ -277,6 +279,7 @@ HARD_PAYLOAD = re.compile(
     r"amsi|bypass|reflection\.assembly|virtualalloc",
     re.IGNORECASE,
 )
+HIDDEN_WINDOW = re.compile(r"-w(?:indowstyle)?\s+hidden", re.IGNORECASE)                    # the weakest of these: every tool that works in the background does it
 URL_PAYLOAD = re.compile(r"https?://", re.IGNORECASE)         # a web address alone: suspicious, but not a download cradle by itself
 SUSPICIOUS_PAYLOAD = re.compile(HARD_PAYLOAD.pattern + "|" + URL_PAYLOAD.pattern, re.IGNORECASE)
 
@@ -349,9 +352,16 @@ def get_powershell_command_lines() -> list[str]:
     return [ln for ln in result.stdout.splitlines() if ln.strip()]
 
 
-def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
+def _only_hides_its_window(decoded: str | None, permits: dict) -> str:
+    """The chat that gave this command, when you signed what that chat may do and nothing but a hidden window makes the command suspicious. Else ""."""
+    chat = chat_permits.active(permits, said.who(decoded or ""), datetime.now().astimezone())
+    return chat.name if chat and not SUSPICIOUS_PAYLOAD.search(HIDDEN_WINDOW.sub(" ", decoded)) else ""
+
+
+def check_encoded_powershell(trusted=(), signed_chats=True) -> tuple[list[str], list[str]]:
     issues, details, quiet = [], [], Counter()
     try:
+        permits = chat_permits.Chats().permits() if signed_chats else {}
         for line in find_encoded_commands(get_powershell_command_lines()):
             source = ""
             if line.startswith("parent="):
@@ -362,6 +372,8 @@ def check_encoded_powershell(trusted=()) -> tuple[list[str], list[str]]:
             if suspicious and source and trusted_entry_for(source[7:], decoded, trusted) and not HARD_PAYLOAD.search(decoded):
                 # An accepted tool, and the only thing that made it suspicious is a web address: show it in full, as an accepted risk.
                 details.append(f"{RISK_PREFIX} ({source[7:]}) contains a web address, id {_payload_id(line)}, decoded: {' '.join(decoded.split())[:2000]}")
+            elif suspicious and source and (chat := _only_hides_its_window(decoded, permits)):
+                quiet[f"Encoded PowerShell from {chat}, a chat that you signed for: it only starts a program without a window"] += 1
             elif suspicious:
                 issues.append(f"Suspicious encoded PowerShell command running{started}, id {_payload_id(line)}, decoded: {preview}")
             else:
@@ -383,7 +395,7 @@ def run(config: dict) -> CheckResult:
 
     # Run sub-checks
     trusted = config.get("checks", {}).get(check_id, {}).get("trusted_encoded_parents", [])
-    for fn in [lambda: check_scheduled_tasks(allowed_tasks), check_registry_run_keys, lambda: check_encoded_powershell(trusted)]:
+    for fn in [lambda: check_scheduled_tasks(allowed_tasks), check_registry_run_keys, lambda: check_encoded_powershell(trusted, (config.get("checks", {}).get("command_approvals") or {}).get("recognize_signed_chats", True))]:
         issues, details = fn()
         all_issues.extend(issues)
         all_details.extend(details)
