@@ -273,6 +273,11 @@
       "severity": "HIGH",
       "description": "Tells you when there is a new administrator, a new Windows account, or a new person who may use Remote Desktop. The first scan writes down who is there. Read-only; it reads names, not passwords."
     },
+    "own_signature": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Checks what you signed with your own signature (Windows Hello): every line is still what you signed, and Windows still holds your key. The button makes the key. Everything stays on this PC."
+    },
     "project_undo": {
       "enabled": false,
       "severity": "LOW",

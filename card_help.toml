@@ -151,6 +151,13 @@ shows = "Would your work survive if a program or an AI agent deleted it?"
 green = "It is committed, and nothing has vanished."
 yellow = "Many files are gone, or work was not committed or pushed for days. Get the files back, commit or push. If it is meant to be so, press Acknowledge."
 
+[own_signature]
+shows = "Is everything you signed with your PIN, finger or face still exactly what you signed?"
+green = "Every line in the book is what you signed, and Windows holds your key. Nothing to do."
+yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press the button to make a new one. If you did neither, somebody changed the file."
+red = "A line is not what you signed, or one was taken out. Do not rely on any signature until you know why."
+button = "Make or try my signature: Windows asks for your PIN and signs a line that approves nothing. Give your PIN only when you just pressed a button that says it will be asked."
+
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."
 green = "The card names the changed files that no commit holds. A file that is exactly what you committed or pushed is known and only counted."
