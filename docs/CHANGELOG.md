@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **AI sanity check: ten times faster after the first run.** What was already compared with a pattern is not compared again (`ai_sanity` 0.5.0, `memory.py`). The findings are the same. It is kept in memory only, and holds no text of a command.
 - **Project Undo is much faster when many files are gone.** It started git twice for each of them, in every scan. It asks once for all now (`undo/explain.py`): 17 seconds became 0.9 on the project it was measured with, with the same answers.
 - **Every scan starts fewer programs.** The names of the programs behind the open ports come from one list and not from one call for each port. Who signed a program is asked again only when its file changed (`publishers.py`). npm is asked once where its folder is, and the packages are read from there (`npm_globals.py`).
 - **Packages installed for all projects:** the install scripts of packages with a scope (`@name/tool`) are read too, and all of them are looked at also when there is no MCP config file.

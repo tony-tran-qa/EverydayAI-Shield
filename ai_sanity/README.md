@@ -1,6 +1,6 @@
 # ai_sanity - the AI/LLM sanity-check engine (shared by EverydayAI-Handler and EverydayAI-Shield)
 
-Version 0.4.1 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
+Version 0.5.0 · record contract 1 · signature schema 1 · standard library only (Python 3.11+, needs `tomllib`).
 
 **What it does.** Reads the AI Activity records (what AI tools ran on this PC), runs a set of *signatures* (data files that each describe one
 suspicious pattern, with the source it came from), and reports *findings* that point at a file, line and record id. It never runs, opens
@@ -25,6 +25,7 @@ re-test, then copy it to every app. Never edit an app's copy.
 | `sources.py` | `RecordSource` interface; `DayFileSource` (the `ai-activity-*.jsonl` day files) and `SqliteSource` (the Handler's `activity` table, opened read-only) |
 | `signatures.py` | the signature schema: strict keys, enums, compiled regexes, required fixtures |
 | `rules.py` | rule classes (`pattern`, `threshold`, `sequence`), `RULE_TYPES`, `register_rule_type()` |
+| `memory.py` | which text was already compared with which pattern: a second run in the same program only looks at what is new. In memory only, holds no text |
 | `manifest.py`, `loader.py` | `MANIFEST.sha256` and the loader; a rule file that changed, appeared or vanished is reported |
 | `allowlist.py` | the local allowlist (accepted risks, with a reason) |
 | `sinks.py` | `FindingSink` interface; `MemorySink`, `JsonFileSink` (atomic replace) |
@@ -127,15 +128,17 @@ still reported under `suppressed` with its reason, so accepted risks stay visibl
 ## Footprint and settings
 
 * **Growth:** writes nothing except the one findings file when a `JsonFileSink` is used (atomic replace, at most `max_findings` = 500 per list; a few hundred KB at most, estimate). No log, no rotation needed. The Handler/Shield log the *start and result* of a run in their own app log.
-* **Memory / CPU:** bounded by the source caps (`max_files` 7, `max_rows` 50 000 rows, 8 000 characters of text matched per row). Measured: not yet (needs a run on the PC's real logs, which QT has not approved).
+* **Memory / CPU:** bounded by the source caps (`max_files` 7, `max_rows` 50 000 rows, 8 000 characters of text matched per row). What `memory.py` keeps is bounded by the rows of the last two runs, about 200 bytes for each different command (estimate).
 * **Start / stop:** a run is one synchronous call; the app decides when (button or schedule) and must not start a second run while one is active. No process, network or privilege is used.
-* **Settings and cache cleanup:** nothing here is cached or kept outside the package folder. The allowlist is the user's data and lives in the app's local config area. Simulated cache cleanup: not applicable to this package, not tested in an app yet.
+* **Settings and cache cleanup:** nothing here is kept outside the package folder; the memory of `memory.py` ends with the program. The allowlist is the user's data and lives in the app's local config area. Simulated cache cleanup: not applicable to this package, not tested in an app yet.
 * **Git:** no personal data in the package; fixtures use neutral text.
 * **Not tested:** behaviour with a day file larger than the caps on a real disk; the Shield check running for days inside the real app (rotation of its log, memory over time).
 * **Measured (0.2.0):** one run over 12 day files / 21,023 rows on the owner's PC: see the Shield README for the per-scan cost.
 
 ## Changes
 
+* **0.5.0** (feature, no contract change): a program that stays open remembers which text it compared with which pattern (`memory.py`). The findings are the same; a run after the first one
+  is about ten times faster (15,000 made-up rows: 6.7 s, then 0.7 s). The command line starts fresh each time and gains only from commands that repeat.
 * **0.4.1** (data and schema): signature files carry detection data only; design notes about a signature are kept outside the package.
 * **0.4.0** (feature, no contract change): rule types `lineage`, `boundary`, `claim`; run-time `context`; signature key `fixture_context`; `Outcome.note`.
   New signatures S10 (a shell started by a browser or an Office program), S03 (a delete aimed at a protected folder; needs `protected_roots`, otherwise

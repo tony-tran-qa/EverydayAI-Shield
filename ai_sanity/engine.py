@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from . import AI_SANITY_VERSION, RECORD_CONTRACT, SIGNATURE_SCHEMA
 from .allowlist import Allowlist
+from .memory import SHARED
 from .rules import Finding, build_rule
 from .sinks import FindingSink
 from .sources import RecordSource
@@ -75,6 +76,7 @@ class Engine:
         result = RunResult(started=(now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
                            integrity=list(self.integrity), load_problems=list(self.load_problems),
                            allowlist_problems=list(self.allowlist.problems))
+        SHARED.new_run()
         records = source.records()
         result.rows_read, result.source_problem, result.capped = len(records), source.problem, source.capped
         result.files_read, result.quarantined = source.files_read, len(source.quarantined)

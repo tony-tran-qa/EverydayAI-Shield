@@ -13,6 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from .memory import SHARED
 from .normalize import normalize
 from .records import Record
 from .signatures import Signature
@@ -72,6 +73,7 @@ class Pattern:
         self.all = [re.compile(expand(p), re.S | re.I) for p in spec.get("all", [])]
         self.any = [re.compile(expand(p), re.S | re.I) for p in spec.get("any", [])]
         self.none = [re.compile(expand(p), re.S | re.I) for p in spec.get("none", [])]
+        self.written = tuple(tuple(rx.pattern for rx in group) for group in (self.all, self.any, self.none))      # the same pattern in the next run
 
     @staticmethod
     def check(spec, label: str) -> list:
@@ -96,6 +98,9 @@ class Pattern:
         return out
 
     def matches(self, text: str) -> bool:
+        return SHARED.answer(self.written, text, self.compare)
+
+    def compare(self, text: str) -> bool:
         return (all(rx.search(text) for rx in self.all) and (not self.any or any(rx.search(text) for rx in self.any))
                 and not any(rx.search(text) for rx in self.none))
 
