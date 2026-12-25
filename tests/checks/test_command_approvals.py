@@ -96,7 +96,7 @@ def test_an_approval_for_something_else_does_not_count(pc):
     n = pc.yes(["push"])
     pc.ran(f"# approval {n}\n{DELETE}\ngit push", 5)
     r = pc.run()
-    assert r.details[0] == "[~] 2026-05-20 12:05 Delete a whole folder, Publish to a remote repository: does not cover this. It does not say who gave it"
+    assert r.details[0] == "[~] 2026-05-20 12:05 Delete a whole folder, Publish to a remote repository: does not cover: Delete a whole folder. It does not say who gave it"
 
 
 def test_what_you_know_about_is_not_shown_again_and_the_next_one_is(pc):
@@ -302,7 +302,7 @@ def test_what_each_approval_was_used_for_is_kept_for_the_evidence_tab(pc):
     pc.ran(f"{DELETE} # approval {good}", 1), pc.ran(f"{DELETE}  # approval {good}", 9), pc.ran(f"{DELETE}   # approval {other}", 12)
     pc.run()
     use = json.loads(ck.USE.read_text())
-    assert use == {good: {"used": 2, "last": "2026-05-20 12:09", "wrong": []}, other: {"used": 1, "last": "2026-05-20 12:12", "wrong": ["does not cover this"]}, never: {"used": 0, "last": "", "wrong": []}}
+    assert use == {good: {"used": 2, "last": "2026-05-20 12:09", "wrong": []}, other: {"used": 1, "last": "2026-05-20 12:12", "wrong": ["does not cover: Delete a whole folder"]}, never: {"used": 0, "last": "", "wrong": []}}
     before = ck.USE.stat().st_mtime_ns
     pc.run()
     assert ck.USE.stat().st_mtime_ns == before

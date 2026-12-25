@@ -134,8 +134,11 @@ def look(config: dict) -> tuple:
     permits = _chats().permits() if cfg["recognize_signed_chats"] else {}
     actions = [(c, linking.Action(c.when, c.key, sorted(c.needs), sorted(c.tags), "", strength=BY_PERMIT if not c.tags and _fits(c, permits, needs) else "")) for c in found if c.needs]
     linking.resolve([a for _c, a in actions], given, signed_approvals.states(given, signed_approvals.book_of(log))[0])
+    covers, titles = {r["id"]: set(map(str, r.get("covers") or ())) for r in reversed(given) if r.get("id") and r.get("covers")}, {i: title for i, title, *_rest in needs}
     for c, a in actions:
         c.state, c.strength = a.state, a.strength
+        if c.state == "does not cover this" and (more := c.needs - set().union(*(covers.get(t, set()) for t in c.tags))):
+            c.state = "does not cover: " + ", ".join(titles[n] for n in sorted(more))
     _write_use(found, given)
     return found, problem or (f"the approvals log: {wrong}" if wrong else "")
 

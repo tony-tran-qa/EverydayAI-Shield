@@ -226,7 +226,19 @@ def test_a_failed_report_gives_the_button_back(tab, monkeypatch, root):         
 def test_what_shield_saw_itself_stands_under_the_approval(tab, monkeypatch):
     box = tab.build(1)
     assert not any("Self-check" in str(w.cget("text")) for w in walk(box.tab.rows) if w.winfo_class() == "Label")
-    monkeypatch.setattr(view, "used", lambda: {"A-0001": "Self-check: used once, last 2026-03-10 09:05. NOT AS WRITTEN: expired."})
+    monkeypatch.setattr(view, "used", lambda: {"A-0001": ("Self-check: used once, last 2026-03-10 09:05. NOT AS WRITTEN: expired.", False)})
     box.tab.refresh()
     said = [w for w in walk(box.tab.rows) if w.winfo_class() == "Label" and "Self-check" in str(w.cget("text"))]
     assert len(said) == 1 and "NOT AS WRITTEN: expired" in said[0].cget("text")
+
+
+def test_a_line_that_shield_checked_itself_leaves_the_list_and_has_its_own_badge(tab, monkeypatch):
+    box = tab.build(1)
+    monkeypatch.setattr(view, "UNDONE_EASILY", {"push", "delete", "send", "install", "service"})
+    monkeypatch.setattr(view, "used", lambda: {"A-0001": ("Self-check: used once.", True)})
+    box.tab.refresh()
+    said = lambda: " ".join(str(w.cget("text")) for w in walk(box.tab.rows) if w.winfo_class() == "Label")
+    assert "A-0001" not in said() and "Nothing to check" in said() and "1 self-checked" in box.tab.summary.cget("text")
+    box.tab.filter.set(view.SELF)
+    box.tab._on_filter()
+    assert "A-0001" in said()

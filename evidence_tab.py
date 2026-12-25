@@ -16,10 +16,11 @@ from gui_widgets import AutoScrollbar, Dropdown, RoundBadge, RoundButton
 from own_signature.book import BookError
 
 NAME = "AI Evidence"
-BADGES = {"": ("TO CHECK", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "signed": ("SIGNED", "PASS"), "disputed": ("DISPUTED", "FAIL"), "changed": ("CHANGED", "FAIL")}
+BADGES = {"": ("TO CHECK", "WARN"), "self": ("SELF-CHECKED", "PASS"), "confirmed": ("CONFIRMED", "PASS"), "signed": ("SIGNED", "PASS"), "disputed": ("DISPUTED", "FAIL"), "changed": ("CHANGED", "FAIL")}
 YES, NO = "I said this", "I didn't say this"
-INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Did you say it? Your answer makes the line stronger "
-         "evidence, or takes it out. Sign does it for all open lines at once, with your PIN. You do not have to answer: Shield works the same, and no answer gives a permission or undoes anything.")
+INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Shield compares it with Windows' own log. A start, a stop or an installation that was used as it was written stands under Self-checked: you are not asked. "
+         "To check holds the rest: what does not add up, and what is hard to take back. Only you know whether you said the words: answer line by line, or sign all open lines at once with your PIN. "
+         "No answer gives a permission or undoes anything.")
 WAITING = "Waiting for Windows..."
 NO_KEY = "You have no signature yet. Make it first: Dashboard, the card Own Signature, Make my signature."
 
@@ -153,7 +154,7 @@ class EvidenceTab:
         box.pack(fill="x")
         head = tk.Frame(box, bg=COLORS["bg_content"])
         head.pack(fill="x")
-        text, status = BADGES.get(entry.review, BADGES[""])
+        text, status = BADGES.get(entry.stands, BADGES[""])
         fill, border, color = badge_colors(status)
         RoundBadge(head, text, bg=fill, fg=color, border=border, font=FONT_BTN, height=22, padx=10, min_width=104).pack(side="left")
         self._label(head, entry.number, FONT_ROW_TITLE, "text_primary").pack(side="left", padx=(10, 0))

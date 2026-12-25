@@ -182,7 +182,7 @@ def test_the_page_shows_what_is_signed_and_a_dispute_stands_above_it(pc):
     pc.log.review("A-0002", "disputed")
     found = view.entries(pc.log.rows(), NOW, {**pc.states()[0], "A-0003": "changed"})
     assert [(e.number, e.review) for e in found] == [("A-0003", "changed"), ("A-0002", "disputed"), ("A-0001", "signed")]
-    assert view.summary(found) == "3 approval(s): 1 to check, 0 confirmed, 1 signed, 1 disputed." and [e.number for e in view.matching(found, view.TO_CHECK)] == ["A-0003"]
+    assert view.summary(found) == "3 approval(s): 1 to check, 0 self-checked, 0 confirmed, 1 signed, 1 disputed." and [e.number for e in view.matching(found, view.TO_CHECK)] == ["A-0003"]
 
 
 def test_only_open_lines_that_can_be_signed_are_offered(pc):
