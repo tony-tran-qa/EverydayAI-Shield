@@ -1,5 +1,6 @@
 from datetime import datetime
 
+import history as hist
 from engine import CheckResult
 from history import History, summary
 
@@ -103,3 +104,46 @@ def test_error_does_not_clear_findings(tmp_path):
     h.record([result("FAIL", ["\u26a0 first"])])
     h.record([result("ERROR")])
     assert not h.unreviewed()[0]["cleared"]
+
+
+# ---- how long things stay, and what a review changes
+
+def _row(n, check="a", status="WARN", seen="2026-12-01 10:00:00", reviewed="", cleared=""):
+    return {**dict.fromkeys(hist.FIELDS, ""), "id": str(n), "check_id": check, "status": status, "message": f"m{n}", "first_seen": seen, "reviewed": reviewed, "cleared": cleared}
+
+
+NOW = datetime(2026, 12, 25, 12, 0, 0)
+
+
+def test_only_old_findings_that_you_reviewed_are_dropped(tmp_path, monkeypatch):
+    h = hist.History(tmp_path / "h.csv")
+    old, limit = "2026-11-25 11:59:59", "2026-11-25 12:00:00"                         # 30 days
+    h.rows = [_row(1, seen=old, reviewed="x"), _row(2, seen=old), _row(3, seen=limit, reviewed="x"), _row(4, reviewed="x")]
+    h._save(NOW)
+    assert [r["id"] for r in hist.History(tmp_path / "h.csv").rows] == ["2", "3", "4"]
+    monkeypatch.setattr(hist, "MAX_ROWS", 2)
+    h._save(NOW)
+    assert [r["id"] for r in hist.History(tmp_path / "h.csv").rows] == ["3", "4"]
+
+
+def test_a_review_marks_the_open_findings_of_that_check_only(tmp_path):
+    h = hist.History(tmp_path / "h.csv")
+    h.rows = [_row(1), _row(2, "b"), _row(3, reviewed="2026-12-02 09:00:00"), _row(4, status="FAIL")]
+    h._save(NOW)
+    h.review("a", NOW)
+    assert [r["reviewed"] for r in hist.History(tmp_path / "h.csv").rows] == ["2026-12-25 12:00:00", "", "2026-12-02 09:00:00", "2026-12-25 12:00:00"]
+    assert [r["id"] for r in h.unreviewed()] == ["2"] and h.unreviewed("a") == []
+
+
+def test_a_new_finding_gets_the_next_number(tmp_path):
+    h = hist.History(tmp_path / "h.csv")
+    h.rows = [_row(7, "b"), _row("x", "b")]
+    h._save(NOW)
+    h.record([CheckResult("a", "WARN", "LOW", "one", ["[~] first", "[~] second"])], NOW)
+    assert [r["id"] for r in h.rows] == ["7", "x", "8", "9"]
+
+
+def test_the_text_on_the_card(tmp_path):
+    rows = [_row(1), _row(2, status="FAIL"), _row(3, cleared="2026-12-01 11:30:00"), {**_row(4), "detail": "d4"}]
+    assert hist.summary(rows).splitlines() == ["Since you reviewed: failed 1×, warned 3×", "• 12-01 10:00 (still active): d4", "• 12-01 10:00 (cleared 11:30): m3", "• 12-01 10:00 (still active): m2", "+1 older in history/findings_history.csv"]
+    assert "older" not in hist.summary(rows[:3]) and hist.summary([]) == ""

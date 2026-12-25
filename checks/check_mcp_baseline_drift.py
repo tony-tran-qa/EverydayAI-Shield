@@ -24,10 +24,11 @@ Expectation: each approved server is pinned to a static, exact version
 
 import json
 import os
-import re
 from datetime import datetime
 from pathlib import Path
 
+import state_file
+import npm_spec
 from engine import CheckResult
 from process_utils import could_not_look
 
@@ -35,42 +36,9 @@ CHECK_ID = "mcp_baseline_drift"
 DEFAULT_APPROVED = ["@playwright/mcp"]
 DEFAULT_PROJECT_ROOTS = [r"C:\TNY\A02_TECH_DOCS\TD-02_Claude_Projects"]
 LOOKALIKE_KEYWORD = "playwright"
-LAUNCHERS = ("npx", "bunx")
-EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$")
 INSTALL_HOOKS = ("preinstall", "install", "postinstall")
 BASE_DIR = Path(__file__).resolve().parent.parent
 SCHEMA = 1
-
-
-# --- spec parsing ------------------------------------------------------------
-
-def parse_pkg_spec(spec: str):
-    """'@scope/name@1.2.3' -> ('@scope/name', '1.2.3'); 'name' -> ('name', None)."""
-    spec = (spec or "").strip().strip("'\"")
-    idx = spec.rfind("@")
-    if idx > 0:
-        return spec[:idx].lower(), spec[idx + 1:] or None
-    return spec.lower(), None
-
-
-def is_pinned(spec: str) -> bool:
-    """True only for an exact version. @latest, tags and ranges (^1, ~1.2, >=1, 1.x) are unpinned."""
-    _, version = parse_pkg_spec(spec)
-    return bool(version) and bool(EXACT_VERSION.match(version))
-
-
-def launched_spec(cmd: str, args: list):
-    """Package spec an npx/bunx-style launcher fetches, or None (also handles `cmd /c npx ...`)."""
-    tokens = [os.path.basename(str(cmd))] + [str(a) for a in (args or [])]
-    tokens = [re.sub(r"\.(cmd|exe|bat)$", "", t.lower()) if i == 0 else t for i, t in enumerate(tokens)]
-    for i, tok in enumerate(tokens):
-        base = re.sub(r"\.(cmd|exe|bat)$", "", os.path.basename(tok).lower())
-        if base in LAUNCHERS:
-            for a in tokens[i + 1:]:
-                if not a.startswith("-"):
-                    return a
-            return None
-    return None
 
 
 def expand(p: str) -> Path:
@@ -206,7 +174,7 @@ def resolve_package(name: str, version, project_dir, config: dict):
 
 
 def snapshot(server: dict, spec: str, config: dict) -> dict:
-    name, version = parse_pkg_spec(spec)
+    name, version = npm_spec.parse(spec)
     res = resolve_package(name, version, server["project_dir"], config)
     return {
         "package": name,
@@ -240,10 +208,10 @@ def evaluate(config: dict):
     tracked, fails, warns, skipped = {}, [], [], []
     details = list(notes)
     for s in servers:
-        spec = launched_spec(s["command"], s["args"])
+        spec = npm_spec.launched(s["command"], s["args"], npm_spec.NPM)
         if not spec:
             continue
-        name, _ = parse_pkg_spec(spec)
+        name, _ = npm_spec.parse(spec)
         label = f"{s['key']} ({spec})"
         if name not in approved:
             if LOOKALIKE_KEYWORD in name:
@@ -254,7 +222,7 @@ def evaluate(config: dict):
                              f"({', '.join(sorted(approved))})")
             skipped.append(f"{label}: package not approved")
             continue
-        if not is_pinned(spec):
+        if not npm_spec.is_pinned(spec):
             warns.append(f"Unpinned MCP server {label} - cannot be baselined; pin an exact version")
             skipped.append(f"{label}: not pinned to an exact version")
             continue
@@ -279,9 +247,7 @@ def build_baseline(config: dict):
 
 def write_baseline(config: dict, baseline: dict) -> Path:
     path = baseline_path(config)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(baseline, indent=2, sort_keys=True), encoding="utf-8")
-    return path
+    return state_file.write(path, baseline, indent=2, sort_keys=True)
 
 
 # --- comparing ---------------------------------------------------------------

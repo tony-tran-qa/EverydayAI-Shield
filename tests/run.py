@@ -21,6 +21,7 @@ TESTS = Path(__file__).resolve().parent
 TIMES = TESTS / ".times.json"
 OPENS = re.compile(r"def \w+\([^)]*\broot\b")             # a test that is given the window
 START, LIMIT, MOST = 0.8, 600, 8                       # seconds a pytest needs to begin; seconds until one is ended; how many at once
+SLOW = {"undo/test_git_history.py": 27, "checks/test_project_safety.py": 23, "window/test_configure_tab.py": 8}      # for the first run on a PC: these say it with their work, not with their size
 
 
 def files(wanted) -> list:
@@ -37,7 +38,7 @@ def times() -> dict:
 
 def share(names, known: dict, count: int) -> list:
     """The files in `count` groups that take about the same time. A file that is not known yet counts by its size. Those that open the window stay together: two programs would fight over the focus."""
-    cost = {n: known.get(n) or (TESTS / n).stat().st_size / 20000 for n in names}
+    cost = {n: known.get(n) or SLOW.get(n) or (TESTS / n).stat().st_size / 20000 for n in names}
     alone = [n for n in names if n.startswith("window/") and OPENS.search((TESTS / n).read_text(encoding="utf-8"))]
     groups = [[sum(cost[n] for n in alone), alone]] if alone else []
     groups += [[0.0, []] for _ in range(max(count, 1) - len(groups))]

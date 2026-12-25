@@ -23,9 +23,9 @@ import hashlib
 import json
 import os
 import time
-from datetime import datetime
 from pathlib import Path
 
+import state_file
 from agent_text import ODD, UNSEEN, findings_in, unseen      # noqa: F401  (unseen: used by the tests)
 from engine import CheckResult
 
@@ -108,28 +108,9 @@ def read(path: str) -> tuple:
 
 # ---- what is remembered
 
-def _state_path(cfg: dict) -> Path:
-    path = Path(str(cfg["state_file"]).replace("\\", os.sep))
-    return path if path.is_absolute() else ROOT / path
-
-
 def load_state(path: Path) -> dict | None:
     """None on the first run. A damaged file is kept aside and counts as a first run."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return {"files": {str(k): str(v) for k, v in data["files"].items()}, "acknowledged": [str(i) for i in data["acknowledged"]]}
-    except FileNotFoundError:
-        return None
-    except (ValueError, KeyError, TypeError, AttributeError):
-        os.replace(path, path.with_name(f"{path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
-        return None
-
-
-def save_state(path: Path, state: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    return state_file.read(path, lambda data: {"files": {str(k): str(v) for k, v in data["files"].items()}, "acknowledged": [str(i) for i in data["acknowledged"]]})
 
 
 def _cfg(config: dict) -> dict:
@@ -148,12 +129,12 @@ def look(cfg: dict, home: Path | None = None) -> dict:
             continue
         for number, what, mark in hits:
             problems[f"{path}|{what}|{mark}"] = (f"{shown}, line {number}: {what}", what == UNSEEN)
-    place = _state_path(cfg)
+    place = state_file.place(cfg["state_file"])
     state = load_state(place)
     if state is None:
         state = {"files": now, "acknowledged": []}
         if found:
-            save_state(place, state)
+            state_file.write(place, state)
     before, changes = state["files"], []
     for path in sorted({*before, *now}):
         if path in found and path not in now:
@@ -170,7 +151,7 @@ def acknowledge(config: dict) -> list:
     seen = look(_cfg(config))
     known = set(seen["state"]["acknowledged"])
     cleared = [text for i, (text, hidden) in seen["problems"].items() if i not in known and not hidden] + [text for text, _loud in seen["changes"]]
-    save_state(seen["place"], {"files": {**{p: h for p, h in seen["state"]["files"].items() if p in seen["found"]}, **seen["now"]},
+    state_file.write(seen["place"], {"files": {**{p: h for p, h in seen["state"]["files"].items() if p in seen["found"]}, **seen["now"]},
                                "acknowledged": list(seen["problems"])})
     return cleared
 

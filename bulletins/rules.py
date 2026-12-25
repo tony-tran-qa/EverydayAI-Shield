@@ -12,6 +12,7 @@ import socket
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import state_file
 from . import versions
 
 KINDS = ("windows", "program", "python", "npm", "file", "port", "setting")
@@ -100,10 +101,7 @@ class Store:
 
     def save(self, rules) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name("rules.json.tmp")
-            tmp.write_text(json.dumps({"version": 1, "rules": [asdict(r) for r in rules]}, indent=1, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+            state_file.write(self.path, {"version": 1, "rules": [asdict(r) for r in rules]})
         except OSError as exc:
             raise RuleError(f"rules.json cannot be written ({type(exc).__name__})") from None
 

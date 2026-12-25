@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import agent_text
+import state_file
 
 FIELDS = ("name", "title", "description", "inputSchema", "outputSchema", "annotations")      # what reaches the AI
 SECRET_FILES = re.compile(r"\b(read|open|cat|load|include|attach|pass|send|copy)\b[^\n]{0,120}(\.ssh\b|\bid_rsa\b|\bid_ed25519\b|(?<![\w.])\.env\b|\.aws\b|\bcredentials?\b|\bprivate key|\.claude\.json|\bmcp\.json)", re.I)
@@ -136,10 +137,7 @@ class Store:
 
     def save(self, servers: dict) -> None:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name("tools.json.tmp")
-            tmp.write_text(json.dumps({"version": VERSION, "servers": {k: vars(v) for k, v in servers.items()}}, indent=1, ensure_ascii=False), encoding="utf-8", errors="replace")
-            os.replace(tmp, self.path)
+            state_file.write(self.path, {"version": VERSION, "servers": {k: vars(v) for k, v in servers.items()}})
         except OSError as exc:
             raise PinError(f"tools.json cannot be written ({type(exc).__name__})") from None
 

@@ -30,6 +30,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import state_file
 from engine import CheckResult
 from process_utils import run_hidden
 
@@ -195,28 +196,11 @@ def _cfg(config: dict) -> dict:
 
 
 def state_path(config: dict) -> Path:
-    p = Path(os.path.expandvars(_cfg(config)["state_file"]))
-    return p if p.is_absolute() else ROOT / p
+    return state_file.place(_cfg(config)["state_file"])
 
 
 def load_state(path: Path) -> dict:
-    if not path.is_file():
-        return new_state()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or "seen_version" not in data:
-            raise ValueError("not a state file")
-        return {**new_state(), **data}
-    except (ValueError, OSError):
-        os.replace(path, path.with_name(f"{path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
-        return new_state()
-
-
-def save_state(path: Path, state: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    return state_file.read(path, lambda data: {**new_state(), **data, "seen_version": data["seen_version"]}) or new_state()
 
 
 # --- Reading the machine (small, read-only) ---------------------------------------------
@@ -335,7 +319,7 @@ def run(config: dict, _now=None, _version=None, _lines=None, _targets=None) -> C
     if targets is None:
         state["appx_since"] = since_before    # query failed: ask again from the same point next scan
     if _fingerprint(state) != before:
-        save_state(path, state)
+        state_file.write(path, state)
     log = _logger()
     for c in changes:
         log.info("Claude update tracking: %s", c)
@@ -348,7 +332,7 @@ def acknowledge(config: dict, _now=None) -> list:
     state = load_state(path)
     cleared = acknowledge_state(state, _now or datetime.now())
     if cleared:
-        save_state(path, state)
+        state_file.write(path, state)
     return cleared
 
 

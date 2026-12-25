@@ -16,7 +16,7 @@ QUIET = {"PASS"}
 # These keep files of their own or need Windows, so their own tests hold the same rule.
 OWN_TESTS = {"ai_binary_signatures", "ai_service_block", "claude_desktop_update", "download_gates", "download_guard", "project_safety", "project_undo", "house_rules", "python_packages",
              "security_baseline"}
-STARTS_PROGRAMS = sorted(p.stem[6:] for p in (ROOT / "checks").glob("check_*.py") if re.search("run_hidden|ask_git", p.read_text(encoding="utf-8")))
+STARTS_PROGRAMS = sorted(p.stem[6:] for p in (ROOT / "checks").glob("check_*.py") if re.search("run_hidden|ask_git|windows_answer", p.read_text(encoding="utf-8")))
 HERE = [c for c in STARTS_PROGRAMS if c not in OWN_TESTS]
 NOTHING_NEEDED = {("claude_code_permissions", "error"), ("claude_code_permissions", "nothing"), ("env_secrets_exposure", "error"), ("env_secrets_exposure", "nothing"),
                   ("mcp_package_integrity", "error"), ("mcp_package_integrity", "nothing"), ("mcp_package_integrity", "no answer"), ("mcp_package_integrity", "refused"),

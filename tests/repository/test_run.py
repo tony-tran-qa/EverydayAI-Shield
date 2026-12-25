@@ -18,6 +18,10 @@ def test_every_file_is_in_exactly_one_group_and_the_windows_stay_together():
         assert sum(any(n in ("window/test_configure_tab.py", "window/test_dashboard.py", "window/test_about.py") for n in g) for g in groups) == 1
 
 
+def test_the_known_slow_ones_exist():
+    assert set(run.SLOW) <= set(run.files([]))
+
+
 def test_the_slow_ones_are_spread(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "TESTS", tmp_path)
     names = [f"core/test_{c}.py" for c in "abcd"]
@@ -26,6 +30,8 @@ def test_the_slow_ones_are_spread(tmp_path, monkeypatch):
         (tmp_path / n).write_text("x")
     assert run.share(names, dict(zip(names, (10, 9, 1, 1))), 2) == [["core/test_a.py", "core/test_d.py"], ["core/test_b.py", "core/test_c.py"]]
     assert run.share(names[:1], {}, 5) == [names[:1]] and run.share([], {}, 3) == []
+    monkeypatch.setattr(run, "SLOW", {names[3]: 50})                               # the first run on a PC
+    assert run.share(names, {}, 2) == [[names[3]], names[:3]] and run.share(names, {names[3]: 0.1, names[0]: 60}, 2) == [[names[0]], names[1:]]
     (tmp_path / "window").mkdir()
     for n in "xyz":
         (tmp_path / f"window/test_{n}.py").write_text("def test_a(tab, root): pass" if n != "z" else "def test_a(tmp_path): pass")

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 from datetime import datetime
 import review
+import state_file
 from engine import CheckResult
 from process_utils import could_not_look
 
@@ -71,10 +72,7 @@ def _load() -> dict:
 
 
 def _save(data) -> None:
-    ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ACCEPTED.with_name(ACCEPTED.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, ACCEPTED)
+    state_file.write(ACCEPTED, data)
 
 
 def normalize_name(name: str) -> str:

@@ -24,8 +24,9 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import os
 from pathlib import Path
+
+import state_file
 
 LOCAL_NAME = "config.local.json"
 _MISSING = object()
@@ -121,14 +122,7 @@ def read_json(path: Path):
 
 
 def write_json_atomic(path: Path, data: dict) -> None:
-    """Write beside the target and swap it in, so a crash or a full disk cannot leave a half-written config."""
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    state_file.write(path, data, indent=2, ensure_ascii=True)
 
 
 def read_local(config_path: Path) -> dict:

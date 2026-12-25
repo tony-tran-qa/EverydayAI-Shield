@@ -19,12 +19,11 @@ a * is allowed), synced_folders (more synced folders), state_file.
 from __future__ import annotations
 
 import glob
-import json
 import os
-from datetime import datetime
 from pathlib import Path
 
 import file_access
+import state_file
 from engine import CheckResult
 from file_access import expand
 
@@ -98,27 +97,8 @@ def look(cfg: dict, env=None) -> tuple:
 
 # ---- what you acknowledged
 
-def _state(cfg: dict) -> Path:
-    path = Path(str(cfg["state_file"]).replace("\\", os.sep))
-    return path if path.is_absolute() else ROOT / path
-
-
 def load_state(path: Path) -> list:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))["acknowledged"]
-        return [str(x) for x in data]
-    except FileNotFoundError:
-        return []
-    except (ValueError, KeyError, TypeError):
-        os.replace(path, path.with_name(f"{path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
-        return []
-
-
-def save_state(path: Path, ids: list):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"acknowledged": ids}, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    return state_file.read(path, lambda data: [str(x) for x in data["acknowledged"]]) or []
 
 
 def _cfg(config: dict) -> dict:
@@ -128,10 +108,10 @@ def _cfg(config: dict) -> dict:
 def refresh(cfg: dict) -> tuple:
     """-> (files, problems, unread, acknowledged). An acknowledgement ends when its problem does."""
     files, problems, unread = look(cfg)
-    before = load_state(_state(cfg))
+    before = load_state(state_file.place(cfg["state_file"]))
     known = [i for i in before if i in problems]
     if known != before and not unread:
-        save_state(_state(cfg), known)
+        state_file.write(state_file.place(cfg["state_file"]), {"acknowledged": known})
     return files, problems, unread, known
 
 
@@ -141,7 +121,7 @@ def acknowledge(config: dict) -> list:
     _files, problems, _unread, known = refresh(cfg)
     cleared = [text for i, text in problems.items() if i not in known]
     if cleared:
-        save_state(_state(cfg), list(problems))
+        state_file.write(state_file.place(cfg["state_file"]), {"acknowledged": list(problems)})
     return cleared
 
 

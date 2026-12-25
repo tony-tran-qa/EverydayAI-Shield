@@ -164,7 +164,7 @@ def test_a_damaged_memory_is_kept_aside(box):
 
 def test_a_folder_that_cannot_be_written_is_an_error(box, monkeypatch):
     box.connect(*ALL)
-    monkeypatch.setattr(gh, "save_state", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    monkeypatch.setattr("state_file.write", lambda *a: (_ for _ in ()).throw(PermissionError()))
     r = box.run()
     assert r.status == "ERROR" and "PermissionError" in r.message
 

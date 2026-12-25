@@ -23,18 +23,17 @@ because many legitimate packages use that form.
 """
 
 import json
-import ntpath
 import os
 import shutil
 from process_utils import could_not_look, run_hidden
 import re
 from pathlib import Path
+import npm_spec
 from engine import CheckResult
 
 # Typosquats of AI tooling published by the SANDWORM_MODE npm campaign (Socket, Feb 2026).
 # These are always checked, in addition to config.json "suspicious_npm_packages".
 KNOWN_TYPOSQUATS = ["claud-code", "cloude-code"]
-LAUNCHERS = ("npx", "uvx", "bunx", "pnpm dlx")
 
 # Exact name@version pairs published in the March 30-31, 2026 Axios npm compromise
 # (hijacked maintainer account). plain-crypto-js@4.2.1 is the hidden dependency that
@@ -42,35 +41,9 @@ LAUNCHERS = ("npx", "uvx", "bunx", "pnpm dlx")
 KNOWN_COMPROMISED_VERSIONS = ["axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"]
 
 
-def parse_pkg_spec(spec: str):
-    """'@scope/name@1.2.3' -> ('@scope/name', '1.2.3'); 'name' -> ('name', None)."""
-    spec = (spec or "").strip().strip("'\"")
-    idx = spec.rfind("@")
-    if idx > 0:
-        return spec[:idx].lower(), spec[idx + 1:] or None
-    return spec.lower(), None
-
-
-def launched_package(cmd: str, args: list):
-    """Package spec an npx/uvx-style MCP server fetches from a registry, or None."""
-    base = ntpath.basename(str(cmd)).lower()
-    base = re.sub(r"\.(cmd|exe|bat)$", "", base)
-    if base not in ("npx", "uvx", "bunx"):
-        return None
-    for a in args or []:
-        if isinstance(a, str) and not a.startswith("-"):
-            return a
-    return None
-
-
-def is_pinned(spec: str) -> bool:
-    _, version = parse_pkg_spec(spec)
-    return bool(version) and version.lower() not in ("latest", "next", "*")
-
-
 def is_known_bad(spec: str, bad_names) -> str | None:
     """Exact package-name match (version stripped) against known-bad names."""
-    name, _ = parse_pkg_spec(spec)
+    name, _ = npm_spec.parse(spec)
     for bad in bad_names:
         if name == bad.lower():
             return bad
@@ -179,29 +152,6 @@ def check_package_json(pkg_dir: Path) -> list[str]:
     return flags
 
 
-def extract_mcp_packages(mcp_data: list[dict]) -> list[str]:
-    """Extract npm package names/paths from MCP server configs."""
-    packages = []
-    for entry in mcp_data:
-        data = entry.get("data", {})
-        servers = data.get("mcpServers", {})
-        for server_name, server_cfg in servers.items():
-            cmd = server_cfg.get("command", "")
-            args = server_cfg.get("args", [])
-            # npx-style: npx -y some-package
-            if "npx" in cmd or (args and "npx" in " ".join(args)):
-                full = " ".join([cmd] + args)
-                match = re.search(r'npx\s+(?:-y\s+)?(@?[\w\-/]+)', full)
-                if match:
-                    packages.append(match.group(1))
-            # node path style
-            for arg in args:
-                if arg.endswith(".js") or arg.endswith("index.js"):
-                    pkg_path = Path(arg).parent
-                    packages.append(str(pkg_path))
-    return packages
-
-
 def run(config: dict) -> CheckResult:
     check_id = "mcp_package_integrity"
     severity = config.get("checks", {}).get(check_id, {}).get("severity", "CRITICAL")
@@ -234,12 +184,12 @@ def run(config: dict) -> CheckResult:
         servers = entry["data"].get("mcpServers", {})
         for name, cfg in servers.items():
             cmd = str(cfg.get("command", ""))
-            args = cfg.get("args", [])
-            details.append(f"  Server: {name} → {cmd} {' '.join(args)}")
+            args = [a for a in cfg.get("args") or [] if isinstance(a, str)]
+            spec = npm_spec.launched(cmd, args)
+            details.append(f"  Server: {name} → {spec or cmd or 'a web address'}" + (f" ({len(args)} parameters)" if args and not spec else ""))      # a parameter can be a key: never shown
 
             # Check against known bad package list (exact package name, version stripped)
-            tokens = [cmd] + [a for a in args if isinstance(a, str)]
-            for tok in tokens:
+            for tok in [cmd, *args]:
                 bad = is_known_bad(tok, suspicious_known)
                 if bad:
                     issues.append(f"Known suspicious package '{bad}' in MCP server '{name}'")
@@ -247,10 +197,9 @@ def run(config: dict) -> CheckResult:
 
             # Registry-fetched servers without a pinned version can change under you
             # (rug pull / compromised release). Pin with name@x.y.z.
-            spec = launched_package(cmd, args)
-            if spec and is_compromised(*parse_pkg_spec(spec), compromised):
+            if spec and is_compromised(*npm_spec.parse(spec), compromised):
                 issues.append(f"Known compromised package version '{spec}' in MCP server '{name}'")
-            if spec and not is_pinned(spec):
+            if spec and not npm_spec.is_pinned(spec):
                 unpinned.append(name)
                 details.append(f"  [WARN] {name} runs '{spec}' unpinned - any new release runs on next start")
 

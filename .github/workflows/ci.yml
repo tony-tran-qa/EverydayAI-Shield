@@ -34,8 +34,8 @@ jobs:
           pip install pytest ruff pip-audit
           pip install pystray Pillow pywin32 --quiet
 
-      - name: Lint (syntax errors and undefined names)
-        run: ruff check --select E9,F63,F7,F82 .
+      - name: Lint (mistakes only, see ruff.toml)
+        run: ruff check .
 
       - name: Dependency vulnerability audit
         # Exceptions live in pip-audit-ignore.txt (reason + review-by date); audit_ignore.py passes only the unexpired ones.

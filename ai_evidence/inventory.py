@@ -11,7 +11,7 @@ import re
 import shutil
 from pathlib import Path
 
-from checks.check_mcp_baseline_drift import is_pinned, launched_spec
+import npm_spec
 
 from .model import NOT_SHOWN, PARTLY, SHOWN, Answer
 
@@ -95,11 +95,11 @@ class Inventory:
             cfg = cfg if isinstance(cfg, dict) else {}
             args = cfg.get("args") if isinstance(cfg.get("args"), list) else []
             command = str(cfg.get("command") or "")
-            spec = launched_spec(command, args)
+            spec = npm_spec.launched(command, args)
             if spec and "://" in spec:                     # an address can carry a key
                 runs, version = "package from a web address", "NOT FIXED"
             elif spec:
-                runs, version = spec, "fixed" if is_pinned(spec) else "NOT FIXED"
+                runs, version = spec, "fixed" if npm_spec.is_pinned(spec) else "NOT FIXED"
             elif command:
                 runs, version = ntpath.basename(command), "local program"
             else:

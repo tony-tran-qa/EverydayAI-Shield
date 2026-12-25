@@ -16,7 +16,6 @@ Read-only; the card shows the time, the kind and the name, never the text. What 
 
 Settings (config.json -> checks -> command_approvals): enabled, severity (MEDIUM), activity_dir (default: the one of ai_activity_chain), hours (24).
 """
-import json
 import os
 from collections import Counter
 from dataclasses import dataclass, field
@@ -26,6 +25,7 @@ from pathlib import Path
 import approvals
 import review
 import signed_approvals
+import state_file
 from ai_evidence import linking, said
 from ai_evidence.activity import ACTIONS, SELF_REPORTED, is_ai
 from ai_sanity.sources import DayFileSource
@@ -69,12 +69,10 @@ def _log() -> approvals.ApprovalLog:
 
 def _since(now: datetime) -> datetime:
     """When this check looked for the first time: what was before is not asked about."""
-    try:
-        return datetime.fromisoformat(json.loads(SINCE.read_text(encoding="utf-8"))["since"]).astimezone()
-    except (OSError, ValueError, KeyError, TypeError):
-        SINCE.parent.mkdir(parents=True, exist_ok=True)
-        SINCE.write_text(json.dumps({"since": now.isoformat(timespec="seconds")}), encoding="utf-8")
-        return now
+    first = state_file.read(SINCE, lambda data: datetime.fromisoformat(data["since"]).astimezone())
+    if first is None:
+        state_file.write(SINCE, {"since": now.isoformat(timespec="seconds")})
+    return first or now
 
 
 def commands(rows, needs) -> list:

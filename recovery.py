@@ -17,6 +17,7 @@ from datetime import date
 from html import escape
 from pathlib import Path
 
+import state_file
 from file_access import expand
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -106,11 +107,7 @@ def make(out=None, env=None, today=None, accounts=None) -> Path:
     accounts = load() if accounts is None else accounts
     found = [a for a in accounts if here(a, env)]
     out = Path(out) if out else default_out(env)
-    out.mkdir(parents=True, exist_ok=True)
-    tmp = out / (FILE_NAME + ".tmp")
-    tmp.write_text(page(found, [a for a in accounts if a not in found], today), encoding="utf-8")
-    os.replace(tmp, out / FILE_NAME)
-    return out / FILE_NAME
+    return state_file.save(out / FILE_NAME, page(found, [a for a in accounts if a not in found], today))
 
 
 if __name__ == "__main__":

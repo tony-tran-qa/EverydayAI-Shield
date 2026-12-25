@@ -518,7 +518,6 @@ def _():
 
 @check("scrolling: wheel and keys act on the Dashboard only while the list overflows")
 def _():
-    from tkinter import Misc
     canvas = app._dash_canvas
     canvas._view = (0.0, 1.0); canvas.scrolled = []
     fake_full.ALL_BINDINGS["<MouseWheel>"](ev(delta=-120)); assert canvas.scrolled == []          # everything fits: nothing to scroll
@@ -577,7 +576,6 @@ def _():
     app._select_tab("Dashboard")
 
 # ---- Configure view: checks grouped by severity, Show filter, search (config_view.py)
-import config_view as cview
 def cfg_rows(): return [w for w in walk(app._cfg_inner) if w.winfo_class() == "Checkbutton"]
 def cfg_names(): return [w.cget("text") for w in walk(app._cfg_inner) if w.winfo_class() == "Label" and w.cget("text") in config["checks"]]
 def cfg_headers():
@@ -721,7 +719,7 @@ def _():
     app._show_log_lines(); assert "hello from the test" in app.log_box.content and set(app.log_box.tags) >= {"INFO", "WARNING", "ERROR", "CRITICAL", "DEBUG"}
     assert app.log_box.opts["state"] == "disabled"
     click(rb(app.log_frame, "Clear")[0]); assert app.log_box.content == ""
-    started.clear(); logs = shield.LOG_DIR; had = logs.exists()
+    started.clear()
     click(rb(app.log_frame, "Open Log File")[0])
     assert started or any(m[0] == "showinfo" and "No log file" in m[1][1] for m in messagebox.log)
     app._select_tab("Dashboard")

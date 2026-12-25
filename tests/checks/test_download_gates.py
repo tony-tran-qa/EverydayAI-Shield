@@ -3,8 +3,6 @@ Tests for checks/check_download_gates.py - are the Windows protections that stop
 No PowerShell is run here: the verdict is a pure function of a snapshot, and the collector is given a fake runner.
 """
 
-import json
-from types import SimpleNamespace
 
 import pytest
 from tests.support import load_check
@@ -102,7 +100,6 @@ def test_defender_gates_are_not_enforced_in_a_passive_mode_and_only_listed(mode)
 def test_realtime_off_or_antivirus_off_means_defender_is_not_active():
     assert dg.evaluate(snap(d=defender(realtime=False), p=prefs(maps=0)))[0] == "PASS"
     assert dg.evaluate(snap(d=defender(antivirus=False), p=prefs(maps=0)))[0] == "PASS"
-    assert dg.defender_active({"error": "X"}) is False and dg.defender_active({}) is False and dg.defender_active(None) is False
 
 
 def test_defender_error_is_a_note_not_a_warning():
@@ -153,31 +150,6 @@ def test_a_snapshot_without_windows_data_is_an_error():
     assert dg.evaluate({"defender": defender(), "prefs": prefs()})[0] == "ERROR"
 
 
-def test_parse_ignores_noise_before_the_json_and_bad_json():
-    assert dg.parse('banner\n{"a": 1}') == {"a": 1}
-    assert dg.parse("") is None and dg.parse("no json") is None and dg.parse("{broken") is None and dg.parse("[1, 2]") is None
-
-
-def test_collect_runs_one_fixed_powershell_call_without_the_module_path(monkeypatch):
-    monkeypatch.setenv("PSModulePath", "C:\\pwsh7\\Modules")
-    seen = {}
-
-    def runner(cmd, **kw):
-        seen.update(cmd=cmd, env=kw.get("env"), timeout=kw.get("timeout"))
-        return SimpleNamespace(stdout=json.dumps(snap()))
-
-    got = dg.collect(7, run=runner)
-    assert got["windows"] and seen["cmd"][-1] == dg.SCRIPT and seen["timeout"] == 7
-    assert "PSMODULEPATH" not in {k.upper() for k in seen["env"]}
-
-
-def test_collect_returns_none_when_the_call_fails():
-    def boom(cmd, **kw):
-        raise OSError("blocked")
-    assert dg.collect(1, run=boom) is None
-    assert dg.collect(1, run=lambda cmd, **kw: SimpleNamespace(stdout="not json")) is None
-
-
 def test_the_script_only_reads():
     text = dg.SCRIPT.lower()
     for word in ("set-", "add-mp", "remove-", "new-item", "stop-", "start-", "out-file", "invoke-", "reg add", "write"):
@@ -185,32 +157,12 @@ def test_the_script_only_reads():
     assert "get-mppreference" in text and "get-itemproperty" in text
 
 
-def test_snapshot_is_cached_and_a_zero_age_asks_every_time():
-    dg._cache.update(at=None, snapshot=None)
-    calls = []
-    cfg = dict(dg.DEFAULTS)
-    clock = iter([0, 10, 2000]).__next__
-    collector = lambda t: calls.append(t) or snap()
-    dg.snapshot(cfg, collector, clock); dg.snapshot(cfg, collector, clock); dg.snapshot(cfg, collector, clock)
-    assert len(calls) == 2                                                    # second call at t=10 is cached, third at t=2000 is past 900
-    dg._cache.update(at=None, snapshot=None)
-    calls.clear()
-    cfg0 = {**dg.DEFAULTS, "max_cache_age_seconds": 0}
-    dg.snapshot(cfg0, collector, lambda: 0); dg.snapshot(cfg0, collector, lambda: 0)
-    assert len(calls) == 2
-
-
-def test_a_failed_query_is_not_cached():
-    dg._cache.update(at=None, snapshot=None)
-    assert dg.snapshot(dict(dg.DEFAULTS), lambda t: None, lambda: 0) is None and dg._cache["snapshot"] is None
-
-
 def test_run_maps_results_and_severity_and_skips_off_windows(monkeypatch):
     monkeypatch.setattr(dg, "IS_WINDOWS", True)
-    monkeypatch.setattr(dg, "snapshot", lambda cfg, *a, **k: snap(w=windows(save_zone=1)))
+    monkeypatch.setattr(dg.WINDOWS, "answer", lambda cfg: snap(w=windows(save_zone=1)))
     r = dg.run({"checks": {"download_gates": {"severity": "HIGH"}}})
     assert r.check_id == "download_gates" and r.status == "WARN" and r.severity == "HIGH" and r.remediation
-    monkeypatch.setattr(dg, "snapshot", lambda cfg, *a, **k: None)
+    monkeypatch.setattr(dg.WINDOWS, "answer", lambda cfg: None)
     assert dg.run({}).status == "ERROR" and dg.run({}).severity == "MEDIUM"
     monkeypatch.setattr(dg, "IS_WINDOWS", False)
     assert dg.run({}).status == "SKIP"
@@ -218,5 +170,5 @@ def test_run_maps_results_and_severity_and_skips_off_windows(monkeypatch):
 
 def test_defender_mode_repeats_the_last_answer_and_asks_nothing(monkeypatch):
     for snapshot, expected in ((None, ""), ({}, ""), ({"defender": {"error": "X", "mode": "Normal"}}, ""), ({"defender": {"mode": None}}, ""), ({"defender": {"mode": "Passive Mode"}}, "Passive Mode")):
-        monkeypatch.setitem(dg._cache, "snapshot", snapshot)
+        monkeypatch.setattr(dg.WINDOWS, "last", snapshot)
         assert dg.defender_mode() == expected

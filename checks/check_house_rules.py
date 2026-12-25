@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
+import state_file
 from engine import CheckResult
 from process_utils import could_not_look
 from project_files import ask_git, git_program, project_folders
@@ -170,8 +171,5 @@ def acknowledge(config: dict) -> list:
     """The Acknowledge button: what is on the card now is not told again."""
     found, known = look(config, rules())[0], _known()
     new = [i for i in found if i not in set(known)]
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + ".tmp")
-    tmp.write_text(json.dumps({"seen": (known + new)[-REMEMBERED:]}), encoding="utf-8")
-    os.replace(tmp, STATE)
+    state_file.write(STATE, {"seen": (known + new)[-REMEMBERED:]})
     return [found[i][1] for i in new]

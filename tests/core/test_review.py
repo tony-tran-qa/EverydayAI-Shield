@@ -274,7 +274,7 @@ def test_the_list_of_events_does_not_grow_without_end_and_a_damaged_one_is_kept(
 
     def full(*_a):
         raise OSError("disk full")
-    monkeypatch.setattr(review.os, "replace", full)
+    monkeypatch.setattr("os.replace", full)
     with pytest.raises(review.ReviewError, match="written"):
         review.know(tmp_path / "other.json", review.Item("k", "t", (), "", events=("n",)), "r")
 

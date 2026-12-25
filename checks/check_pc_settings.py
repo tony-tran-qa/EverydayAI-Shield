@@ -18,6 +18,7 @@ import os
 import tomllib
 from pathlib import Path
 
+import state_file
 from bulletins import inventory, rules
 from engine import CheckResult
 from process_utils import could_not_look
@@ -89,8 +90,5 @@ def acknowledge(config: dict) -> list:
     """The Acknowledge button: what is wrong now is quiet until its value changes. One that attackers switch on stays."""
     known, wrong = _known(), look(inventory.Inventory())[0]
     kept = {r.id: f for r, f in wrong if not r.urgent}
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + ".tmp")
-    tmp.write_text(json.dumps(kept, indent=1), encoding="utf-8")
-    os.replace(tmp, STATE)
+    state_file.write(STATE, kept)
     return [r.title for r, f in wrong if r.id in kept and known.get(r.id) != f]

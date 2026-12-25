@@ -345,3 +345,19 @@ class TestAProductSignedForIt:
         assert nb.addresses_of("a.b") == {"2001:db8::1", "1.2.3.4"}
         monkeypatch.setattr(nb.socket, "getaddrinfo", lambda host, port: (_ for _ in ()).throw(OSError()))
         assert nb.addresses_of("a.b") == set()
+
+
+class TestSmallThings:
+    @pytest.mark.parametrize("name, site, listed", [("a.example.com", "example.com", True), ("example.com", "example.com", True), ("badexample.com", "example.com", False), ("example.com", "", False), ("example.com", "example.com/path", False)])
+    def test_which_names_belong_to_a_listed_site(self, name, site, listed):
+        assert (nb.is_listed(name, [site]) == site and bool(site)) is listed
+
+    def test_every_listed_name_of_an_address_is_told_once(self, monkeypatch):
+        cfg = {**CONFIG, "suspicious_domains": ["one.example", "two.example"]}
+        r = run_with(monkeypatch, [conn("5.5.5.5")], config=cfg, asked={"5.5.5.5": {"a.one.example", "b.one.example", "two.example", "fine.example"}})
+        assert r.status == "WARN" and [d.rsplit(" ", 1)[-1] for d in r.details if "looked up as" in d] == ["one.example", "two.example"]
+
+    def test_a_place_that_shield_itself_talks_to_is_marked_only_when_it_is_not_known_anyway(self, monkeypatch):
+        monkeypatch.setattr(nb, "own_processes", lambda: {"10"})
+        assert "    [ok] Shield itself, for a look you started" in run_with(monkeypatch, [conn("5.5.5.5")]).details
+        assert not any("Shield itself" in d for d in run_with(monkeypatch, [conn("5.5.5.5")], {"5.5.5.5": "claude.ai"}).details)

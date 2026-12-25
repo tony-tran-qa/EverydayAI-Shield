@@ -268,21 +268,6 @@ class TestUnpinned:
 
 
 class TestHelpers:
-    @pytest.mark.parametrize("spec,expected", [
-        ("@playwright/mcp@0.0.84", ("@playwright/mcp", "0.0.84")),
-        ("playwright-mcp", ("playwright-mcp", None)),
-        ("", ("", None)),
-    ])
-    def test_parse(self, spec, expected):
-        assert bd.parse_pkg_spec(spec) == expected
-
-    @pytest.mark.parametrize("spec,pinned", [
-        ("a@1.2.3", True), ("a@1.2.3-alpha.4", True), ("a@latest", False),
-        ("a@^1.2.3", False), ("a@1", False), ("a", False),
-    ])
-    def test_is_pinned(self, spec, pinned):
-        assert bd.is_pinned(spec) is pinned
-
     def test_global_mcp_paths_are_scanned(self, env):
         (env.proj / ".mcp.json").unlink()
         cfg_file = env.tmp / "claude_desktop_config.json"
@@ -365,3 +350,68 @@ class TestRepoWiring:
     def test_readme_states_pinned_version_assumption(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         assert "static, exact version" in readme
+
+
+class TestInstallScripts:
+    """A script that runs at the installation is how a stolen package gets hold of a PC."""
+
+    @pytest.mark.parametrize("scripts, runs", [({"postinstall": "x"}, True), ({"preinstall": "x"}, True), ({"install": "x"}, True), ({"test": "x"}, False), ({}, False), (None, False)])
+    def test_which_scripts_run_at_the_installation(self, scripts, runs):
+        assert bd._has_install_hook({"scripts": scripts}) is runs and bd._has_install_hook(None) is False
+
+    def test_the_package_itself_gets_one(self, env):
+        env.approve()
+        packages = lock()
+        packages["packages"][f"node_modules/{PKG}"]["hasInstallScript"] = True
+        env.write_server(lockdata=packages)
+        assert f"{PKG} now has an install script" in text(run(env))
+
+    def test_a_dependency_with_one_is_marked_and_one_without_is_not(self, env):
+        env.approve()
+        env.write_server(lockdata=lock(deps={"playwright": ("1.58.0", "sha512-X", True), "playwright-core": ("1.58.0", "sha512-Y", False)}))
+        said = text(run(env))
+        assert "dependency playwright changed 1.57.0 -> 1.58.0 [has an install script]" in said and "dependency playwright-core changed 1.57.0 -> 1.58.0\n" in said + "\n"
+
+
+class TestWhereAPackageIsLookedUp:
+    def test_folders_from_the_settings_replace_the_usual_ones(self, env, monkeypatch):
+        monkeypatch.setenv("LOCALAPPDATA", str(env.tmp))
+        (env.tmp / "npm-cache/_npx/abc/node_modules").mkdir(parents=True)
+        config = {k: v for k, v in env.config.items() if k != "mcp_install_search_dirs"}
+        usual = bd.search_node_modules(config, None)
+        assert usual[-1] == env.tmp / "npm-cache/_npx/abc/node_modules" and len(usual) == 3
+        assert bd.search_node_modules({**config, "mcp_install_search_dirs": [str(env.tmp / "x")]}, None) == [env.tmp / "x"]
+        assert bd.search_node_modules({**config, "mcp_install_search_dirs": []}, env.proj) == [env.proj / "node_modules"]
+
+    def test_only_what_is_really_installed_with_it_counts_as_a_dependency(self, env):
+        packages = lock()
+        packages["packages"][f"node_modules/{PKG}/node_modules/inner"] = {"version": "1", "integrity": "i"}
+        packages["packages"]["node_modules/only-for-tests"] = {"version": "1", "dev": True}
+        packages["packages"]["node_modules/linked"] = {"link": True}
+        env.write_server(lockdata=packages)
+        found = bd.resolve_package(PKG, "0.0.84", env.proj, env.config)
+        assert sorted(found["dependencies"]) == ["playwright", "playwright-core"] and found["install_script"] is False
+
+    def test_a_package_that_is_nowhere_on_this_pc(self, env):
+        env.write_server()
+        env.approve()
+        (env.proj / "package-lock.json").unlink()
+        r = run(env)
+        assert "no longer resolvable locally" in text(r) and "NOT resolved locally" in text(r)
+        env.approve()
+        env.write_server()
+        r = run(env)
+        assert "baseline has no dependency data" in text(r) and "NOT resolved" not in text(r)
+
+    def test_a_package_that_is_not_approved_is_not_tracked(self, env):
+        env.write_server(args=["-y", "other-tool@1.0.0"])
+        tracked, fails, _warns, _details, skipped = bd.evaluate(env.config)
+        assert tracked == {} and len(fails) == 1 and len(skipped) == 1
+
+    @pytest.mark.parametrize("held", ["[]", '{"schema": 1}', "{"])
+    def test_a_baseline_of_another_shape_is_not_trusted(self, env, held):
+        path = Path(env.config["mcp_baseline_path"])
+        path.parent.mkdir()
+        path.write_text(held)
+        r = run(env)
+        assert r.status == "WARN" and "baseline unreadable or invalid" in text(r)

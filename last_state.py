@@ -5,8 +5,9 @@ They are only shown. No check reads them, and the first complete scan replaces t
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+
+import state_file
 
 VERSION = 1
 FIELDS = ("check_id", "status", "severity", "message", "details", "remediation")
@@ -15,12 +16,8 @@ MAX_BYTES = 5 * 1024 * 1024
 
 def save(path, results, when: str) -> None:
     """Raises OSError when it cannot be written."""
-    path = Path(path)
     rows = [{f: getattr(r, f) for f in FIELDS} | {"details": [str(d) for d in r.details or []]} for r in results]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"version": VERSION, "when": when, "results": rows}, ensure_ascii=False), encoding="utf-8", errors="replace")
-    os.replace(tmp, path)
+    state_file.write(path, {"version": VERSION, "when": when, "results": rows}, indent=None)
 
 
 def load(path, make, known) -> tuple:

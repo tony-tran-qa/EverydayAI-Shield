@@ -48,6 +48,7 @@ import shutil
 import time
 from pathlib import Path
 
+import state_file
 from engine import CheckResult
 from process_utils import run_hidden
 
@@ -319,15 +320,8 @@ def build_baseline(results: list) -> dict:
 
 def write_baseline(config: dict, baseline: dict) -> Path:
     path = baseline_path(config)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
-        try:
-            json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            os.replace(path, path.with_name(path.name + ".bad"))      # a damaged file is kept, never overwritten
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(baseline, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    state_file.read(path, dict)                                     # a damaged file is set aside, never written over
+    state_file.write(path, baseline, indent=2, sort_keys=True)
     LOG.info("ai_binary_signatures: baseline written (%d program(s))", len(baseline["programs"]))
     return path
 

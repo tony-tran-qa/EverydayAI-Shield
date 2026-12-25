@@ -18,42 +18,6 @@ BASE = {
 }
 
 
-class TestParseSpec:
-    @pytest.mark.parametrize("spec,expected", [
-        ("name", ("name", None)),
-        ("name@1.2.3", ("name", "1.2.3")),
-        ("@scope/name", ("@scope/name", None)),
-        ("@scope/name@2.0.0", ("@scope/name", "2.0.0")),
-        ("Name@latest", ("name", "latest")),
-        ("", ("", None)),
-        (None, ("", None)),
-    ])
-    def test_parse(self, spec, expected):
-        assert mp.parse_pkg_spec(spec) == expected
-
-    @pytest.mark.parametrize("spec,pinned", [
-        ("pkg@1.2.3", True), ("@s/pkg@0.1.0", True), ("pkg", False),
-        ("pkg@latest", False), ("pkg@next", False), ("@s/pkg", False),
-    ])
-    def test_is_pinned(self, spec, pinned):
-        assert mp.is_pinned(spec) is pinned
-
-
-class TestLaunchedPackage:
-    def test_npx_with_yes_flag(self):
-        assert mp.launched_package("npx", ["-y", "@mcp/server-fs@1.0.0", "C:\\x"]) == "@mcp/server-fs@1.0.0"
-
-    def test_windows_cmd_launcher(self):
-        assert mp.launched_package("C:\\Program Files\\nodejs\\npx.cmd", ["-y", "srv"]) == "srv"
-
-    def test_uvx(self):
-        assert mp.launched_package("uvx", ["mcp-server-git"]) == "mcp-server-git"
-
-    @pytest.mark.parametrize("cmd", ["node", "python", "C:\\tools\\server.exe", ""])
-    def test_non_registry_launchers_ignored(self, cmd):
-        assert mp.launched_package(cmd, ["index.js"]) is None
-
-
 class TestKnownBad:
     def test_exact_name_matches(self):
         assert mp.is_known_bad("axios-proxy", ["axios-proxy"]) == "axios-proxy"
@@ -150,10 +114,23 @@ class TestRun:
         cfg = machine["write"]({"local": {"command": "node", "args": ["C:\\mcp\\server\\index.js"]}})
         assert mp.run(cfg).status == "PASS"
 
-    def test_corrupt_config_does_not_crash(self, machine):
+    def test_a_config_that_cannot_be_read_is_never_a_pass(self, machine, monkeypatch):
         machine["path"].write_text("{broken")
-        r = mp.run(machine["cfg"])
-        assert r.status == "PASS" and any("Parse error" in d for d in r.details)
+        missed = []
+        monkeypatch.setattr(mp, "could_not_look", missed.append)
+        assert any("Parse error" in d for d in mp.run(machine["cfg"]).details) and missed == ["the MCP servers in claude_desktop_config.json: it cannot be read"]
+
+    @pytest.mark.parametrize("server", [{"command": "cmd", "args": ["/c", "npx", "-y", "{}"]}, {"command": "C:\\Windows\\System32\\cmd.exe", "args": ["/c", "npx -y {}"]}, {"command": "npx.cmd", "args": ["--package={}", "serve"]}])
+    @pytest.mark.parametrize("spec, status", [("axios@1.14.1", "FAIL"), ("axios@^1.14.1", "WARN"), ("axios@1", "WARN"), ("axios@latest", "WARN"), ("axios@1.14.2", "PASS")])
+    def test_the_usual_ways_to_start_a_server_on_windows_are_all_seen(self, machine, server, spec, status):
+        """`cmd /c npx ...` was not recognised once: a compromised version in it passed."""
+        filled = {"command": server["command"], "args": [a.replace("{}", spec) for a in server["args"]]}
+        assert mp.run(machine["write"]({"x": filled})).status == status
+
+    def test_a_parameter_is_never_shown_because_it_can_be_a_key(self, machine):
+        cfg = machine["write"]({"a": {"command": "npx", "args": ["-y", "tool@1.0.0", "--key", "sk-secret"]}, "b": {"command": "node", "args": ["sk-secret", 5]}, "c": {"url": "https://x"}})
+        shown = [d.split(" → ")[1] for d in mp.run(cfg).details if " → " in d]
+        assert shown == ["tool@1.0.0", "node (1 parameters)", "a web address"]
 
     def test_npm_global_typosquat_detected(self, machine, monkeypatch):
         machine["write"]({})

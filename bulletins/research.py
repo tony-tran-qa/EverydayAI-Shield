@@ -5,12 +5,12 @@ No AI is asked. What is found is on at once: it was compared with the version th
 from __future__ import annotations
 
 import json
-import os
 import re
 import tomllib
 from datetime import datetime
 from pathlib import Path
 
+import state_file
 from . import feeds, rules, versions
 
 PRODUCTS = Path(__file__).with_name("products.toml")
@@ -282,9 +282,7 @@ def look(here, folder=None, say=print, by_itself=False, **more) -> dict:
     result = {"when": done.now.isoformat(timespec="seconds"), "complete": before.get("complete", "") if done.missed else done.now.isoformat(timespec="seconds"), "seen": done.seen, "missed": done.missed, "unsure": done.unsure[:200],
               "drafts": sum(r.state == "draft" for r in new), "on": sum(r.state == "on" for r in new),
               "found": len(live := [r for r in new if r.state == "on" and r.id in now]), "urgent": sum(r.urgent for r in live)}
-    tmp = folder / (LAST + ".tmp")
-    tmp.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, folder / LAST)
+    state_file.write(folder / LAST, result)
     return result
 
 

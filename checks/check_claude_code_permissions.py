@@ -331,6 +331,7 @@ def run(config: dict) -> CheckResult:
         scanned += 1
         if managed is None:
             details.append(f"Managed settings could not be read: {source}")
+            could_not_look("settings of Claude Code that cannot be read")
             continue
         details.append(f"Config found (managed): {source}")
         i, w = analyze_settings(managed, f"managed:{source}", "managed", extra_hosts)
@@ -343,11 +344,9 @@ def run(config: dict) -> CheckResult:
         label = f"{scope}:{path}" if scope == "project" else f"{path.name}"
         try:
             cfg = _load_json(path)
-        except json.JSONDecodeError as e:
-            details.append(f"Could not parse {path}: {e}")
-            continue
-        except OSError as e:
+        except (ValueError, OSError) as e:
             details.append(f"Could not read {path}: {e}")
+            could_not_look("settings of Claude Code that cannot be read")
             continue
         details.append(f"Config found ({scope}): {path}")
         i, w = analyze_settings(cfg, label, scope, extra_hosts)

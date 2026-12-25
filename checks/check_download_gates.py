@@ -39,12 +39,10 @@ default five), max_cache_age_seconds (900), query_timeout_seconds (60).
 
 from __future__ import annotations
 
-import json
 import os
-import time
 
+import windows_answer
 from engine import CheckResult
-from process_utils import run_hidden
 
 CHECK_ID = "download_gates"
 DEFAULT_ASR = [
@@ -64,9 +62,7 @@ ASR_NAMES = {
 ASR_MODES = {0: "off", 1: "block", 2: "audit", 5: "not configured", 6: "warn"}
 ASR_ON = (1, 6)                                  # block, warn
 DEFAULTS = {"require_asr": False, "asr_rules": DEFAULT_ASR, "max_cache_age_seconds": 900, "query_timeout_seconds": 60}
-PASSIVE_MODES = ("passive", "edr block")
 IS_WINDOWS = os.name == "nt"                       # a module flag, so tests can switch it without touching os.name
-_cache: dict = {"at": None, "snapshot": None}
 
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -86,16 +82,10 @@ $out.windows = [ordered]@{
   smartscreen_policy = Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableSmartScreen' }
 $out | ConvertTo-Json -Depth 5 -Compress
 """
+WINDOWS = windows_answer.Question(SCRIPT)
 
 
 # ---- pure rules -------------------------------------------------------------------------------------------------------------
-
-def defender_active(d: dict) -> bool:
-    """Defender is the engine that blocks: antivirus on, real-time on, not in a passive mode."""
-    if not d or "error" in d:
-        return False
-    mode = str(d.get("mode", "")).lower()
-    return bool(d.get("antivirus")) and bool(d.get("realtime")) and not any(p in mode for p in PASSIVE_MODES)
 
 
 def _int(value):
@@ -166,7 +156,7 @@ def evaluate(snapshot: dict, require_asr: bool = False, asr_rules=None) -> tuple
     if not isinstance(snapshot.get("windows"), dict):
         return "ERROR", "Windows could not be asked about its download protections", ["no answer"], ""
     defender, prefs = snapshot.get("defender") or {}, snapshot.get("prefs") or {}
-    active = defender_active(defender)
+    active = windows_answer.defender_active(defender)
     warns = windows_gates(snapshot["windows"])
     notes = []
     if active:
@@ -192,43 +182,9 @@ def evaluate(snapshot: dict, require_asr: bool = False, asr_rules=None) -> tuple
     return "PASS", f"Download and attachment protections: {scope}", notes, ""
 
 
-# ---- collecting -------------------------------------------------------------------------------------------------------------
-
-def parse(text: str):
-    start = (text or "").find("{")
-    if start < 0:
-        return None
-    try:
-        data = json.loads(text[start:])
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def collect(timeout: float, run=run_hidden):
-    try:
-        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
-        done = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT], capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
-    except Exception:
-        return None
-    return parse(getattr(done, "stdout", "") or "")
-
-
-def snapshot(cfg: dict, collector=None, clock=time.monotonic):
-    collector = collector or collect
-    now = clock()
-    age = float(cfg["max_cache_age_seconds"])
-    if age > 0 and _cache["snapshot"] is not None and _cache["at"] is not None and 0 <= now - _cache["at"] < age:
-        return _cache["snapshot"]
-    snap = collector(float(cfg["query_timeout_seconds"]))
-    if snap is not None:
-        _cache["at"], _cache["snapshot"] = now, snap
-    return snap
-
-
 def defender_mode() -> str:
     """Defender's running mode from the last answer Windows gave ("Normal", "Passive Mode" ...), or "" when there is none. Starts nothing."""
-    defender = (_cache["snapshot"] or {}).get("defender") or {}
+    defender = (WINDOWS.last or {}).get("defender") or {}
     return "" if "error" in defender else str(defender.get("mode") or "")
 
 
@@ -238,7 +194,7 @@ def run(config: dict) -> CheckResult:
     severity = own.get("severity", "MEDIUM")
     if not IS_WINDOWS:
         return CheckResult(CHECK_ID, "SKIP", severity, "Not Windows: the Windows download protections do not apply")
-    snap = snapshot(cfg)
+    snap = WINDOWS.answer(cfg)
     if snap is None:
         return CheckResult(CHECK_ID, "ERROR", severity, "Windows could not be asked about its download protections (PowerShell gave no usable answer)",
                            ["The query timed out, PowerShell is blocked, or it printed something that is not JSON"])

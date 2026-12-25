@@ -282,3 +282,30 @@ class TestVendorAndProcessRules:
             stdout = "Valid|CN=JetBrains s.r.o.\n"
         monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
         assert lp.get_signer("C:\\x.exe") == ("Valid", "CN=JetBrains s.r.o.")
+
+
+class TestWhichPortsNeedALook:
+    @pytest.mark.parametrize("port, open_to_all, status", [(1024, True, "PASS"), (1025, True, "FAIL"), (1025, False, "PASS"), (49152, False, "PASS"), (49153, False, "WARN"), (49153, True, "FAIL"), (3000, True, "PASS")])
+    def test_the_limits(self, monkeypatch, port, open_to_all, status):
+        r = run_with(monkeypatch, [listener(port, all_interfaces=open_to_all)], procs={"100": "tool.exe"})
+        assert r.status == status and r.details[0] == "Total localhost listeners: 1" and any(d.startswith(f"Port {port} (tool.exe, PID 100)") for d in r.details)
+
+    def test_the_name_of_a_known_ai_port_is_shown_and_only_of_those(self, monkeypatch):
+        details = run_with(monkeypatch, [listener(4040), listener(5555)], procs={"100": "x.exe"}).details
+        assert any(d.startswith("Port 4040 (x.exe, PID 100) [ngrok") for d in details) and "Port 5555 (x.exe, PID 100)" in details
+
+    def test_a_listed_port_is_quiet_also_in_the_high_range(self, monkeypatch):
+        assert run_with(monkeypatch, [listener(50000)], procs={"100": "tool.exe"}, config={**CONFIG, "known_safe_ports": [50000]}).status == "PASS"
+
+    def test_a_program_that_could_not_be_checked_is_said_once(self, monkeypatch):
+        monkeypatch.setattr(lp, "classify_listener", lambda *a, **k: ("unverified", "tool.exe could not be checked"))
+        r = run_with(monkeypatch, [listener(50001, all_interfaces=True)], procs={"100": "tool.exe"})
+        assert r.status == "WARN" and [d for d in r.details if d.startswith("[~]")] == ["[~] tool.exe could not be checked"]
+        monkeypatch.setattr(lp, "classify_listener", lambda *a, **k: ("documented", "known"))
+        r = run_with(monkeypatch, [listener(50001, all_interfaces=True)], procs={"100": "tool.exe"})
+        assert r.status == "PASS" and "[ok] known" in r.details
+
+    @pytest.mark.parametrize("out, code", [("", 0), ("  TCP    127.0.0.1:5000    0.0.0.0:0    LISTENING    7", 1), ("nothing", 0)])
+    def test_no_list_of_ports_is_an_error(self, monkeypatch, out, code):
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=code, stdout=out, stderr=""))
+        assert lp.run(CONFIG).status == "ERROR"

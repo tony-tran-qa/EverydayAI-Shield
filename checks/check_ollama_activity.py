@@ -305,22 +305,10 @@ def run(config: dict) -> CheckResult:
             )
     if available_ver:
         details.append(f"Newer version available: {available_ver}")
-        # Parse minor version distance — flag if 2+ minor versions behind
-        try:
-            def _minor(v):
-                parts = v.lstrip("v").split(".")
-                return int(parts[1]) if len(parts) > 1 else 0
-
-            inst_minor = _minor(installed_ver or "0.0.0")
-            avail_minor = _minor(available_ver)
-            if avail_minor - inst_minor >= 2:
-                warnings.append(
-                    f"Ollama is {avail_minor - inst_minor} minor version(s) behind "
-                    f"({installed_ver} → {available_ver}). "
-                    f"Outdated versions have known GPU driver compatibility issues."
-                )
-        except Exception:
-            pass
+        have, new = _parse_semver(installed_ver), _parse_semver(available_ver)
+        if have and new and (new[0] > have[0] or (new[0] == have[0] and new[1] - have[1] >= 2)):      # nothing is said about a version that is not known
+            behind = "a major version" if new[0] > have[0] else f"{new[1] - have[1]} minor versions"
+            warnings.append(f"Ollama is {behind} behind ({installed_ver} → {available_ver}). Outdated versions have known GPU driver compatibility issues.")
 
     # ── Determine result ──────────────────────────────────────────────────────
     all_details = details + warnings + issues

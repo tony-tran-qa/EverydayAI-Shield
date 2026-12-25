@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
 import logchain
+import state_file
 from ai_sanity.allowlist import ID_RX, SHA1_RX, Allowlist
 
 STATE_SOURCES = ("mcpstate", "chromestate")           # rows that say what is switched on or off; every one has the same text
@@ -135,10 +135,7 @@ def know(path, item: Item, reason: str, today: date | None = None) -> bool:
         return False
     known.update({e: {"reason": reason[:300], "date": (today or date.today()).isoformat()} for e in new})
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps({"known": dict(list(known.items())[-MAX_KNOWN:])}, indent=1, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        state_file.write(path, {"known": dict(list(known.items())[-MAX_KNOWN:])})
     except OSError as exc:
         raise ReviewError(f"The list of events could not be written ({type(exc).__name__}).") from exc
     return True

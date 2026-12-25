@@ -212,3 +212,49 @@ class TestLogDiscovery:
     def test_no_directory(self, monkeypatch, tmp_path):
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "none"))
         assert oa._find_server_log() is None and oa._find_app_log() is None
+
+
+class TestWhatTheCardSays:
+    def test_an_idle_ollama(self, machine):
+        assert oa.run(CONFIG).details == ["ollama.exe is running (serve mode)", "nvidia-smi unavailable — GPU VRAM check skipped", "No Ollama server log found — log scan skipped", "Installed Ollama version: 0.40.15"]
+
+    def test_a_loaded_model_with_its_size(self, machine):
+        machine.update(ps={"models": [{"name": "small", "size_vram": 2 * 1024 * 1024 + 5, "expires_at": "soon"}, "bare"]}, vram=501)
+        details = oa.run(CONFIG).details
+        assert "Model loaded in VRAM: small (2 MiB, expires: soon)" in details and "Model loaded in VRAM: bare (0 MiB, expires: unknown)" in details and "VRAM elevated (501 MiB) — consistent with loaded model" in details
+
+    @pytest.mark.parametrize("vram, model, line", [(500, True, False), (501, True, True)])
+    def test_the_limit_of_idle_memory(self, machine, vram, model, line):
+        machine.update(ps={"models": [{"name": "small"}]}, vram=vram)
+        assert any("VRAM elevated" in d for d in oa.run(CONFIG).details) is line
+        machine.update(ps={"models": []})
+        assert (oa.run(CONFIG).status == "FAIL") is line
+
+    def test_an_odd_answer_is_said(self, machine):
+        machine["ps"] = {"models": "x"}
+        assert "api/ps returned unexpected format" in oa.run(CONFIG).details
+
+    @pytest.mark.parametrize("calls, more", [(10, None), (11, "  ... and 1 more"), (13, "  ... and 3 more")])
+    def test_a_long_list_of_calls_is_cut(self, machine, monkeypatch, tmp_path, calls, more):
+        machine["server_log"] = tmp_path / "server.log"
+        monkeypatch.setattr(oa, "_parse_recent_inference", lambda _log, minutes: [f"call {n} of {minutes}" for n in range(calls)])
+        r = oa.run(CONFIG)
+        assert r.status == "FAIL" and sum("Inference call: call" in d for d in r.details) == 10 and [d for d in r.details if "more" in d] == ([more] if more else [])
+
+    @pytest.mark.parametrize("have, new, says", [("0.20.0", "v0.22.0", "2 minor versions behind (0.20.0 → v0.22.0)"), ("0.20.9", "v0.21.0", None), ("0.40.0", "v1.0.0", "a major version behind"), ("1.0.0", "v0.99.0", None), (None, "v0.40.0", None),
+                                                 ("odd", "v0.40.0", None)])
+    def test_how_far_behind(self, machine, monkeypatch, tmp_path, have, new, says):
+        machine["version"] = have
+        monkeypatch.setattr(oa, "_parse_available_update", lambda _log: new)
+        r = oa.run(CONFIG)
+        assert f"Newer version available: {new}" in r.details and [says in d for d in r.details if "behind" in d] == ([True] if says else [])
+
+    @pytest.mark.parametrize("version, safe", [("0.17.0", False), ("0.17.1", True)])
+    def test_the_first_safe_version(self, machine, version, safe):
+        machine["version"] = version
+        assert (oa.run(CONFIG).status == "PASS") is safe
+
+    def test_a_line_about_an_update_without_a_version_changes_nothing(self, tmp_path):
+        log = tmp_path / "app.log"
+        log.write_text("New update available releases/download/v0.23.2/OllamaSetup.exe\nNew update available soon\n")
+        assert oa._parse_available_update(log) == "v0.23.2" and oa._parse_available_update(None) is None and oa._parse_available_update(tmp_path / "none.log") is None

@@ -282,7 +282,7 @@ def test_no_baseline_file_means_none_and_a_damaged_one_is_reported_and_kept(tmp_
     base, problem = bs.read_baseline(config)
     assert base is None and "could not be read" in problem and (tmp_path / "binary_baseline.json").read_text() == "{ nope"
     bs.write_baseline(config, bs.build_baseline([res(NODE)]))                      # approving replaces it, the damaged copy is kept
-    assert (tmp_path / "binary_baseline.json.bad").read_text() == "{ nope" and bs.read_baseline(config)[1] == ""
+    assert [p.read_text() for p in tmp_path.glob("binary_baseline.json.bad-*")] == ["{ nope"] and bs.read_baseline(config)[1] == ""
 
 
 def test_the_scan_never_writes_the_baseline(tmp_path, monkeypatch):

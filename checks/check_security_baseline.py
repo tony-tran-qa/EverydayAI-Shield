@@ -31,20 +31,16 @@ max_cache_age_seconds (900), query_timeout_seconds (60).
 
 from __future__ import annotations
 
-import json
 import os
-import time
 
+import windows_answer
 from engine import CheckResult
-from process_utils import run_hidden
 
 CHECK_ID = "security_baseline"
 RUN_LAST = True                                       # slow: the quick checks are shown first
 DEFAULTS = {"max_signature_age_days": 3, "max_cache_age_seconds": 900, "query_timeout_seconds": 60}
-PASSIVE_MODES = ("passive", "edr block")           # Defender modes in which another engine (or EDR) is the one that blocks
 REALTIME = {0: "off", 1: "on", 2: "snoozed", 3: "expired"}
 SIGNATURES = {0: "current", 1: "out of date"}
-_cache: dict = {"at": None, "snapshot": None}
 
 # One PowerShell call, JSON out. Every section is its own try/catch so one missing interface does not hide the others.
 SCRIPT = r"""
@@ -62,6 +58,7 @@ try { $out.firewalls = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassN
 } catch { $out.firewalls_error = $_.Exception.GetType().Name }
 $out | ConvertTo-Json -Depth 5 -Compress
 """
+WINDOWS = windows_answer.Question(SCRIPT)
 
 
 # ---- pure rules (no process, no clock): everything the verdict depends on is in the snapshot -------------------------------
@@ -79,13 +76,6 @@ def is_defender(name: str) -> bool:
     return "defender" in (name or "").lower()
 
 
-def defender_active(d: dict) -> bool:
-    """Defender is the engine that blocks: its service runs, antivirus is on, real-time protection is on, and it is not in a passive mode."""
-    if not d or "error" in d:
-        return False
-    mode = str(d.get("mode", "")).lower()
-    return bool(d.get("antivirus")) and bool(d.get("realtime")) and not any(p in mode for p in PASSIVE_MODES)
-
 
 def evaluate(snapshot: dict, max_signature_age_days: int = 3) -> tuple:
     """-> (status, message, details, remediation). `snapshot` is what SCRIPT printed (parsed)."""
@@ -94,7 +84,7 @@ def evaluate(snapshot: dict, max_signature_age_days: int = 3) -> tuple:
     others = [p for p in products if not is_defender(p["name"])]
     firewall = snapshot.get("firewall")
     third_party_on = [p for p in others if p["realtime"] == "on"]
-    d_active = defender_active(defender)
+    d_active = windows_answer.defender_active(defender)
     if not defender or "error" in defender:                                   # Defender's own cmdlet could not be read: use what Security Center says about it
         d_active = any(is_defender(p["name"]) and p["realtime"] == "on" for p in products)
     if "defender" not in snapshot or ("error" in defender and not products and firewall is None):
@@ -136,49 +126,13 @@ def evaluate(snapshot: dict, max_signature_age_days: int = 3) -> tuple:
     return "PASS", f"Protection active: {summary}", [summary], ""
 
 
-# ---- collecting ----------------------------------------------------------------------------------------------------------
-
-def parse(text: str):
-    """The JSON the script printed, or None when there is none (anything before the first '{' is ignored)."""
-    start = (text or "").find("{")
-    if start < 0:
-        return None
-    try:
-        data = json.loads(text[start:])
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def collect(timeout: float, run=run_hidden):
-    """One hidden PowerShell call -> the parsed snapshot, or None. The command text is fixed (SCRIPT); nothing from the PC goes into it."""
-    try:
-        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}      # see check_ai_binary_signatures: PowerShell 7's module path breaks 5.1
-        done = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT], capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
-    except Exception:
-        return None
-    return parse(getattr(done, "stdout", "") or "")
-
-
-def snapshot(cfg: dict, collector=None, clock=time.monotonic):
-    collector = collector or collect
-    now = clock()
-    age = float(cfg["max_cache_age_seconds"])
-    if age > 0 and _cache["snapshot"] is not None and _cache["at"] is not None and 0 <= now - _cache["at"] < age:
-        return _cache["snapshot"]
-    snap = collector(float(cfg["query_timeout_seconds"]))
-    if snap is not None:
-        _cache["at"], _cache["snapshot"] = now, snap
-    return snap
-
-
 def run(config: dict) -> CheckResult:
     own = config.get("checks", {}).get(CHECK_ID, {})
     cfg = {**DEFAULTS, **own}
     severity = own.get("severity", "HIGH")
     if os.name != "nt":
         return CheckResult(CHECK_ID, "SKIP", severity, "Not Windows: the Windows security baseline does not apply")
-    snap = snapshot(cfg)
+    snap = WINDOWS.answer(cfg)
     if snap is None:
         return CheckResult(CHECK_ID, "ERROR", severity, "Windows could not be asked about its protection (PowerShell gave no usable answer)",
                            ["The query timed out, PowerShell is blocked, or it printed something that is not JSON"])

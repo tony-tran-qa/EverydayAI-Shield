@@ -167,7 +167,7 @@ def test_save_is_atomic_and_leaves_no_temp_file(files):
 def test_a_failed_save_leaves_the_old_config_intact(files, monkeypatch):
     def boom(*a, **k):
         raise OSError("disk full")
-    monkeypatch.setattr(cl.os, "replace", boom)
+    monkeypatch.setattr("os.replace", boom)
     with pytest.raises(OSError):
         save_config({"changed": True}, files)
     assert read(files) == BASE

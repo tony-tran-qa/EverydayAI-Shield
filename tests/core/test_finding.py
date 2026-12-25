@@ -24,7 +24,7 @@ def test_findings_taken_from_text_are_the_ones_the_history_records():
     r = result(details=["[!] one", "a note", "[~] two"])
     assert finding.attach(r) is True
     assert [(f.status, f.text, f.severity, f.kind) for f in r.findings] == [("FAIL", "[!] one", "HIGH", ""), ("WARN", "[~] two", "HIGH", "")]
-    assert {(f.status, f.text) for f in r.findings} == set(history.findings(r).values()) and not r.findings[0].has_target
+    assert {(f.status, f.text) for f in r.findings} == set(history.findings(r).values()) and not r.findings[0].target
     quiet = result("PASS")
     assert finding.attach(quiet) and quiet.findings == []
     plain = result()
@@ -34,7 +34,7 @@ def test_findings_taken_from_text_are_the_ones_the_history_records():
 def test_supplied_findings_are_kept_when_they_match_and_replaced_by_the_text_when_they_do_not():
     issues = [finding.Issue("one", "thing", name="1")]
     good = result(details=["[!] one"], findings=finding.from_issues("c", "FAIL", "HIGH", issues, "[!] "))
-    assert finding.attach(good) is True and good.findings[0].target == {"name": "1"} and good.findings[0].has_target
+    assert finding.attach(good) is True and good.findings[0].target == {"name": "1"}
     bad = result(details=["[!] one", "[!] two"], findings=finding.from_issues("c", "FAIL", "HIGH", issues, "[!] "))
     assert finding.attach(bad) is False and [f.text for f in bad.findings] == ["[!] one", "[!] two"]
 
@@ -73,4 +73,4 @@ def test_supplied_text_is_normalised_like_the_history_and_a_kind_without_a_targe
     line = "one   two " + "x" * 400
     [f] = finding.from_issues("c", "FAIL", "HIGH", [finding.Issue(line, "thing")], "[!] ")
     r = result(details=["[!] " + line], findings=[f])
-    assert finding.attach(r) is True and len(f.text) == 300 and f.text.startswith("[!] one two x") and not f.has_target
+    assert finding.attach(r) is True and len(f.text) == 300 and f.text.startswith("[!] one two x") and not f.target

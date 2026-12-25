@@ -39,9 +39,6 @@ class Finding:
         """The same finding keeps its id between scans (changing process ids are ignored, as in the findings history)."""
         return hashlib.sha256("\n".join((self.check_id, *history.identity(self.status, self.text))).encode("utf-8", "replace")).hexdigest()[:12]
 
-    @property
-    def has_target(self) -> bool:
-        return bool(self.kind and self.target)
 
 
 def line_text(line) -> str:

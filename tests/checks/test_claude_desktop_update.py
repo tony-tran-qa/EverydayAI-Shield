@@ -231,3 +231,58 @@ def test_a_quiet_scan_with_attempts_recorded_does_not_rewrite_the_state_file(tmp
     before = (tmp_path / "state.json").stat().st_mtime_ns
     go(c, 10, "1.0.0.0")
     assert (tmp_path / "state.json").stat().st_mtime_ns == before
+
+
+def test_what_is_written_to_the_log(tmp_path):
+    state = chk.new_state()
+    say = lambda minutes, version, lines=0, targets=(): chk.evaluate(state, version, lines, T0 + timedelta(minutes=minutes), 30, list(targets))
+    assert say(0, "1.0.0.0") == ["first run: recorded installed version 1.0.0.0 (no warning)"]
+    assert say(1, "1.0.0.0", 1) == ["update attempt seen (app quit to update) while version is 1.0.0.0"]
+    assert say(2, "1.0.0.0", 0, [ev(2, 855, "2.0.0.0"), ev(2, 855, "2.0.0.0"), ev(3, 658, "2.0.0.0")]) == [f"deployment log: event {n} at 17:0{m}:00 for version 2.0.0.0, installed is 1.0.0.0" for n, m in ((855, 2), (658, 3))]
+    assert say(31, "1.0.0.0") == ["update attempt of 2026-12-17 17:01:00 did not finish in 30 min: warning added (failed)"]
+    assert say(32, "1.0.0.0") == ["install of 2.0.0.0 (first seen 2026-12-17 17:02:00) not complete after 30 min: warning added (failed)"]
+    assert say(33, "2.0.0.0") == ["version changed 1.0.0.0 -> 2.0.0.0: warning added (updated)"] and say(34, "2.0.0.0") == []
+
+
+def test_a_failure_after_an_update_is_a_warning_of_its_own(tmp_path):
+    """The two waiting items are about different versions, so the second failure must not be added to the first."""
+    c = cfg(tmp_path)
+    go(c, 0, "1.0.0.0")
+    go(c, 1, "1.0.0.0", 1)
+    go(c, 40, "1.0.0.0")
+    go(c, 50, "2.0.0.0")
+    go(c, 51, "2.0.0.0", 1)
+    go(c, 90, "2.0.0.0")
+    pending = json.loads((tmp_path / "state.json").read_text())["pending"]
+    assert [(e["kind"], e.get("version") or e["new"]) for e in pending] == [("failed", "1.0.0.0"), ("updated", "2.0.0.0"), ("failed", "2.0.0.0")]
+
+
+@pytest.mark.parametrize("pause, attempts", [(9, 1), (10, 2)])
+def test_a_pause_of_ten_minutes_starts_a_new_attempt(pause, attempts):
+    state = {"tries": {}}
+    for minutes in (0, pause):
+        chk._count_attempt(state, "2.0", T0 + timedelta(minutes=minutes))
+    assert state["tries"]["2.0"]["count"] == attempts and state["tries"]["2.0"]["last"] == (T0 + timedelta(minutes=pause)).strftime(chk.STAMP)
+
+
+def test_attempts_are_counted_since_the_first_one(tmp_path):
+    c = cfg(tmp_path)
+    go(c, 0, "1.0.0.0")
+    go(c, 5, "1.0.0.0", targets=[ev(5, 855, "2.0.0.0")])
+    go(c, 60, "1.0.0.0", targets=[ev(60, 855, "2.0.0.0")])
+    assert json.loads((tmp_path / "state.json").read_text())["tries_since"] == "2026-12-17 17:05:00"
+    assert any("2.0.0.0 x2" in d and d.endswith(", installed)") for d in go(c, 70, "2.0.0.0").details)
+
+
+def test_which_part_of_a_long_log_is_read(tmp_path):
+    log = tmp_path / "app.log"
+    log.write_text("quitAndInstall\n" + "x" * 2 * chk.READ_LIMIT + "\nquitAndInstall\n")
+    state = {"log_offset": 0}
+    assert chk.read_attempt_lines(log, "QUITandinstall", state) == 1 and state["log_offset"] == log.stat().st_size
+
+
+def test_which_events_are_asked_from_windows(monkeypatch):
+    asked = []
+    monkeypatch.setattr("process_utils.run_program", lambda args, **k: asked.append(args[-1]) or __import__("subprocess").CompletedProcess(args, 0, "2026-12-17 17:00:00|855|install Claude_2.0.0.0_x64|more", ""))
+    assert chk.deployment_targets("Claude", "", T0) == [(T0, 855, "2.0.0.0")]
+    assert "Id=855,658,638,603,401,404,678;" in asked[0] and "StartTime=[datetime]'2026-12-17 16:50:00'" in asked[0]

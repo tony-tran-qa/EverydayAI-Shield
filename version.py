@@ -16,14 +16,6 @@ AUTHOR = "Tony Tran"          # shown in the About box
 __version__ = "1.2.1.1"
 
 
-def version_tuple(text: str = __version__) -> tuple:
-    """'1.2.0.0' -> (1, 2, 0, 0). Raises ValueError when the text is not four whole numbers."""
-    parts = text.split(".")
-    if len(parts) != 4 or not all(p.isdigit() for p in parts):
-        raise ValueError(f"version must be MAJOR.MINOR.PATCH.BUILD, got {text!r}")
-    return tuple(int(p) for p in parts)
-
-
 def display() -> str:
     """The short form for the interface: 'EverydayAI-Shield v1.2.0.0'."""
     return f"{APP_NAME} v{__version__}"

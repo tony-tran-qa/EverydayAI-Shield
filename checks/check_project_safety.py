@@ -23,10 +23,10 @@ import os
 import re
 import time
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 
 import project_files
+import state_file
 from engine import CheckResult
 from project_files import SKIP, ask_git, git_program, really_changed, split
 
@@ -114,30 +114,13 @@ def tree(git: str, repo: Path, commit: str) -> set:
 
 # ---- what is remembered
 
-def _state_path(cfg: dict) -> Path:
-    path = Path(str(cfg["state_file"]).replace("\\", os.sep))
-    return path if path.is_absolute() else ROOT / path
-
-
 def load_state(path: Path) -> dict:
     """A damaged file is kept aside and counts as a first run."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+    def shape(data):
         folders = {str(k): {"files": dict(v["files"]), "recent": {p: (int(s), float(t)) for p, (s, t) in v["recent"].items()}, "lost": dict(v["lost"]),
                             "heads": dict(v["heads"])} for k, v in data["folders"].items()}
         return {"folders": folders, "acknowledged": [str(i) for i in data["acknowledged"]]}
-    except FileNotFoundError:
-        return {"folders": {}, "acknowledged": []}
-    except (ValueError, KeyError, TypeError, AttributeError):
-        os.replace(path, path.with_name(f"{path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
-        return {"folders": {}, "acknowledged": []}
-
-
-def save_state(path: Path, state: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state), encoding="utf-8")
-    os.replace(tmp, path)
+    return state_file.read(path, shape) or {"folders": {}, "acknowledged": []}
 
 
 # ---- one folder
@@ -246,7 +229,7 @@ def folders(cfg: dict) -> tuple:
 
 
 def look(cfg: dict, now: float | None = None) -> dict:
-    now, place = time.time() if now is None else now, _state_path(cfg)
+    now, place = time.time() if now is None else now, state_file.place(cfg["state_file"])
     state, git = load_state(place), git_program()
     problems, remember, (listed, notes), failed = {}, {}, folders(cfg), 0
     for folder in listed:
@@ -262,7 +245,7 @@ def look(cfg: dict, now: float | None = None) -> dict:
     known = [i for i in state["acknowledged"] if i in problems or failed]
     after = {"folders": remember, "acknowledged": known}
     if json.dumps(after) != json.dumps(state):
-        save_state(place, after)
+        state_file.write(place, after, indent=None)
     return {"problems": problems, "notes": notes, "state": after, "place": place, "folders": listed, "failed": failed}
 
 
@@ -293,7 +276,7 @@ def acknowledge(config: dict) -> list:
             _kind, folder, repo = i.split("|", 2)
             state["folders"][folder]["heads"].pop(repo, None)
     state["acknowledged"] = [i for i in seen["problems"] if not i.startswith(("lost|", "history|"))]
-    save_state(seen["place"], state)
+    state_file.write(seen["place"], state, indent=None)
     return cleared
 
 

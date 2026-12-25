@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import claude_settings
+import state_file
 from engine import CheckResult
 from gate import chained
 
@@ -154,16 +155,9 @@ _logs: dict = {"key": None, "at": 0.0, "found": {}}
 def load_state(path: Path) -> dict:
     data = _load(path)
     if data is None:
-        os.replace(path, path.with_name(f"{path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
+        state_file.set_aside(path)
         data = {}
     return {key: [str(x) for x in data.get(key) or []] if isinstance(data.get(key), list) else [] for key in ("connected", "acknowledged")}
-
-
-def save_state(path: Path, state: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _cfg(config: dict) -> dict:
@@ -177,7 +171,7 @@ def refresh(cfg: dict) -> tuple:
     found, good = problems(cfg, before["connected"])
     state = {"connected": [e for e in HOOKS if e in before["connected"] or e in good], "acknowledged": [i for i in before["acknowledged"] if i in found]}
     if state != before:
-        save_state(path, state)
+        state_file.write(path, state)
     return state, found, good
 
 
@@ -189,7 +183,7 @@ def acknowledge(config: dict) -> list:
         return []
     cleared = [text for i, text in found.items() if i not in state["acknowledged"]]
     if cleared:
-        save_state(_path(cfg["state_file"]), {**state, "acknowledged": list(found)})
+        state_file.write(_path(cfg["state_file"]), {**state, "acknowledged": list(found)})
     return cleared
 
 

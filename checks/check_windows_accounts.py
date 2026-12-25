@@ -20,6 +20,7 @@ from datetime import date
 from pathlib import Path
 
 import review
+import state_file
 from engine import CheckResult
 
 CHECK_ID = "windows_accounts"
@@ -147,10 +148,7 @@ def load(path=None):
 
 
 def save(known) -> None:
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_name(STATE.name + ".tmp")
-    tmp.write_text(json.dumps({"known": known}, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, STATE)
+    state_file.write(STATE, {"known": known})
 
 
 def _names(found, kind) -> str:

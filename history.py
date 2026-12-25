@@ -2,11 +2,13 @@
 
 One row per finding, written only when something changes. Columns suit a later move to SQLite. Local data, never committed."""
 import csv
-import os
+import io
 import re
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import state_file
 
 FIELDS = ["id", "check_id", "status", "severity", "message", "detail", "first_seen", "cleared", "reviewed"]
 REVIEWABLE = ("WARN", "WARN-RISK")   # what Ack-All may mark as seen; FAIL and ERROR stay open
@@ -63,19 +65,17 @@ class History:
                     raise ValueError("not a history file")
                 return [{k: row.get(k) or "" for k in FIELDS} for row in reader]
         except (ValueError, csv.Error, UnicodeDecodeError):
-            os.replace(self.path, self.path.with_name(f"{self.path.name}.bad-{datetime.now():%Y%m%d-%H%M%S}"))
+            state_file.set_aside(self.path)
             return []
 
     def _save(self, now):
         cutoff = (now - timedelta(days=KEEP_DAYS)).strftime(STAMP)
         self.rows = [r for r in self.rows if not (r["reviewed"] and r["first_seen"] < cutoff)][-MAX_ROWS:]
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        with open(tmp, "w", newline="", encoding="utf-8-sig") as fh:
-            w = csv.DictWriter(fh, fieldnames=FIELDS)
-            w.writeheader()
-            w.writerows(self.rows)
-        os.replace(tmp, self.path)
+        text = io.StringIO(newline="")
+        w = csv.DictWriter(text, fieldnames=FIELDS)
+        w.writeheader()
+        w.writerows(self.rows)
+        state_file.save(self.path, text.getvalue().encode("utf-8-sig", "replace"))
 
     def record(self, results, now=None):
         """Open a row for each new finding; stamp it cleared when it is no longer reported."""

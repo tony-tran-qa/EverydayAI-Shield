@@ -769,6 +769,9 @@ EverydayAI-Shield/
 ├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
 ├── port_owner.py                      # Which program file is behind a process number, also for a service, without administrator rights
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
+├── state_file.py                      # What the Shield remembers: written whole or not at all, a damaged file is kept
+├── windows_answer.py                  # One fixed, read-only question to Windows (PowerShell, JSON), asked again when the answer is old
+├── npm_spec.py                        # Which package a command like npx fetches, and whether its version is fixed
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)
 ├── full_speed.py                      # Asks Windows not to slow Shield down while its window is not visible

@@ -217,3 +217,34 @@ def test_auto_approval_cannot_be_accepted():
     ok, still_open, _ = mie.split_accepted(
         [issue], {issue: mie.date(2999, 1, 1)}, mie.date(2026, 1, 1))
     assert not ok and still_open == [issue]
+
+
+# ---- what is shown and what counts
+
+def test_the_command_the_parameters_and_the_address_are_all_looked_at():
+    for cfg in ({"command": "powershell"}, {"args": ["x", "powershell"]}, {"url": "http://powershell"}, {"command": None, "args": None, "url": None}):
+        assert (mie.matches_high_priv(mie._server_text("n", cfg), ["PowerShell"]) == "PowerShell") is ("powershell" in str(cfg))
+    assert mie.matches_high_priv(mie._server_text("powershell", {}), ["powershell"])
+
+
+def test_empty_entries_in_the_settings_are_no_error(tmp_path):
+    path = tmp_path / "c.json"
+    write(path, {"mcpServers": None, "projects": {"P": None, "Q": {"mcpServers": None, "disabledMcpServers": None}, "R": {"mcpServers": {"notes": None}}}})
+    assert mie.scan_claude_code_config(path, ["powershell"]) == ([], ["Claude Code: 1 MCP server(s) configured across scopes"])
+
+
+def test_a_rule_names_its_server_also_without_a_tool(tmp_path):
+    path = tmp_path / "s.json"
+    write(path, {"permissions": {"allow": ["mcp__powershell", "mcp__notes__powershell", "Bash(powershell)", "mcp__my_powershell__run"]}})
+    assert [i.split("'")[1] for i in mie.scan_claude_code_allow_rules(path, ["powershell"])[0]] == ["mcp__powershell", "mcp__my_powershell__run"]
+
+
+def test_a_file_that_cannot_be_read_is_never_a_pass(tmp_path, monkeypatch):
+    missed = []
+    monkeypatch.setattr(mie, "could_not_look", missed.append)
+    folder = tmp_path / "ext"
+    folder.mkdir()
+    for path in (folder / "a.json", tmp_path / "b.json"):
+        path.write_text("{", encoding="utf-8")
+    mie.scan_desktop_extensions(folder, []), mie.scan_mcp_server_files([str(tmp_path / "b.json")], []), mie.scan_claude_code_config(tmp_path / "b.json", []), mie.scan_claude_code_allow_rules(tmp_path / "b.json", [])
+    assert len(missed) == 4

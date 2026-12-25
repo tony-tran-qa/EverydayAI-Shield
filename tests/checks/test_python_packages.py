@@ -3,9 +3,9 @@ replaced by fakes and temp folders."""
 
 import json
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import state_file
 from tests.support import ROOT, load_check
 
 
@@ -276,13 +276,10 @@ def test_state_round_trip_and_corrupt_file(tmp_path):
     assert cpp.load_state(p) == cpp.new_state()
     s = cpp.new_state()
     cpp.evaluate(s, {"a": "1"}, NOW)
-    cpp.save_state(p, s)
-    assert cpp.load_state(p) == s and not list(p.parent.glob("*.tmp"))
-    p.write_text("{broken", encoding="utf-8")
-    assert cpp.load_state(p) == cpp.new_state()
-    assert not p.exists() and list(p.parent.glob("s.json.bad-*"))                    # kept, never overwritten
+    state_file.write(p, s)
+    assert cpp.load_state(p) == s
     p.write_text('{"something": 1}', encoding="utf-8")
-    assert cpp.load_state(p) == cpp.new_state() and len(list(p.parent.glob("s.json.bad-*"))) == 2
+    assert cpp.load_state(p) == cpp.new_state() and len(list(p.parent.glob("s.json.bad-*"))) == 1
 
 
 def test_state_file_missing_keys_get_defaults(tmp_path):
@@ -535,8 +532,5 @@ def test_only_watched_libraries_are_kept_in_the_state(tmp_path):
 
 
 def test_state_path_resolution():
-    rel = cpp.state_path({"checks": {"python_packages": {"state_file": "history/x.json"}}})
-    assert rel == cpp.ROOT / "history/x.json" and rel.is_absolute()
-    absolute = Path("/data/state.json").resolve()
-    assert cpp.state_path({"checks": {"python_packages": {"state_file": str(absolute)}}}) == absolute
-    assert cpp.state_path({}) == cpp.ROOT / "history\\python_packages_state.json"
+    assert cpp.state_path({"checks": {"python_packages": {"state_file": "history/x.json"}}}) == cpp.ROOT / "history/x.json"
+    assert cpp.state_path({}) == cpp.ROOT / "history" / "python_packages_state.json"

@@ -4,7 +4,6 @@ Tests for version.py - the version number is written in one place and the interf
 
 import re
 
-import pytest
 
 
 import version  # noqa: E402
@@ -13,17 +12,10 @@ from tests.support import ROOT
 
 def test_the_version_is_four_whole_numbers():
     assert re.fullmatch(r"\d+\.\d+\.\d+\.\d+", version.__version__)
-    assert version.version_tuple() == tuple(int(x) for x in version.__version__.split("."))
 
 
 def test_this_release_is_1_2_1_1():
     assert version.__version__ == "1.2.1.1"
-
-
-@pytest.mark.parametrize("bad", ["1.0", "1.2.0", "1.2.0.0.1", "1.2.x.0", "", "v1.2.0.0", "1.2.0.-1"])
-def test_a_version_that_is_not_four_whole_numbers_is_refused(bad):
-    with pytest.raises(ValueError):
-        version.version_tuple(bad)
 
 
 def test_display_names_the_app_and_the_version():

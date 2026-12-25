@@ -178,7 +178,7 @@ def run(config: dict) -> CheckResult:
                     api_key_lines.append(f"Line {number} sets something named like {named}")      # never the line: it holds the key
             token_hits = [t for line in lines[-200:] for t in find_secret_tokens(line)]
             if token_hits:
-                issues.append(f"Credential-format token(s) typed in PowerShell history: "
+                issues.append("Credential-format token(s) typed in PowerShell history: "
                               + ", ".join(sorted({k for k, _ in token_hits})))
             if api_key_lines:
                 issues.append(f"API key patterns found in PowerShell history ({len(api_key_lines)} line(s))")

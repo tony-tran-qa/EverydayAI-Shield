@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import file_access as fa
-from tests.support import ROOT, load_check
+from tests.support import load_check
 
 lf = load_check("ai_login_files")
 
@@ -282,5 +282,5 @@ def test_the_severity_comes_from_the_settings(box):
     assert box.run().severity == "LOW"
 
 
-def test_a_relative_memory_file_stands_in_the_shield_folder():
-    assert lf._state(lf.DEFAULTS) == ROOT / "history" / "ai_login_files.json"
+def test_the_usual_place_of_the_memory_file():
+    assert lf.DEFAULTS["state_file"].replace("\\", "/") == "history/ai_login_files.json"

@@ -1,0 +1,6 @@
+# `ruff check .` in CI: mistakes only, no style. F also finds a test that is never run because another one has its name (F811).
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+"ai_sanity/*" = ["F401"]          # a shared copy: it is not changed here

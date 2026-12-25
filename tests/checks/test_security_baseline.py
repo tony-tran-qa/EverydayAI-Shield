@@ -3,8 +3,6 @@ Tests for checks/check_security_baseline.py - Is something actually protecting t
 function of a snapshot, and the collector is given a fake runner.
 """
 
-import json
-from types import SimpleNamespace
 
 import pytest
 from tests.support import load_check
@@ -129,75 +127,43 @@ def test_every_problem_line_starts_with_a_marker_the_history_understands():
 
 # ---- collecting ----------------------------------------------------------------------------------------------------------------
 
-def test_parse_ignores_noise_before_the_json_and_rejects_junk():
-    assert sb.parse('WARNING: something\n{"defender": {}}') == {"defender": {}}
-    assert sb.parse("") is None and sb.parse("no json") is None and sb.parse("{broken") is None and sb.parse("[1]") is None
-
-
-def test_collect_drops_psmodulepath_even_when_it_is_set(monkeypatch):
-    monkeypatch.setenv("PSModulePath", "C:\\Program Files\\PowerShell\\7\\Modules")
-    seen = {}
-    sb.collect(5, run=lambda args, **kw: seen.update(kw) or SimpleNamespace(stdout="{}"))
-    assert all(k.upper() != "PSMODULEPATH" for k in seen["env"])
-
-
-def test_collect_runs_one_fixed_hidden_command_and_returns_none_when_it_fails():
-    calls = []
-
-    def fake(args, **kw):
-        calls.append((args, kw))
-        return SimpleNamespace(stdout=json.dumps({"defender": {}}), returncode=0)
-    assert sb.collect(12, run=fake) == {"defender": {}}
-    args, kw = calls[0]
-    assert args[:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"] and args[4] is sb.SCRIPT and kw["timeout"] == 12
-    assert all(k.upper() != "PSMODULEPATH" for k in kw["env"])                    # PowerShell 7's module path would break Windows PowerShell 5.1
-
-    def boom(args, **kw):
-        raise TimeoutError
-    assert sb.collect(1, run=boom) is None
-
-
 def test_the_script_only_reads():
     verbs = {w.split("-")[0] for w in sb.SCRIPT.replace("(", " ").replace("|", " ").split() if "-" in w and w[0].isupper()}
     assert verbs <= {"Get", "ForEach", "ConvertTo"}, verbs
     assert "Set-" not in sb.SCRIPT and "Remove-" not in sb.SCRIPT and "Start-" not in sb.SCRIPT and "Invoke-" not in sb.SCRIPT
 
 
-def test_the_answer_is_cached_for_the_cache_age_and_zero_means_always_ask():
-    sb._cache.update(at=None, snapshot=None)
-    calls = []
-    clock = {"t": 100.0}
-    collector = lambda timeout: calls.append(timeout) or {"defender": {}}      # noqa: E731
-    cfg = {**sb.DEFAULTS}
-    sb.snapshot(cfg, collector, lambda: clock["t"]); sb.snapshot(cfg, collector, lambda: 100.0 + 899)
-    assert len(calls) == 1
-    sb.snapshot(cfg, collector, lambda: 100.0 + 900)
-    assert len(calls) == 2
-    cfg0 = {**sb.DEFAULTS, "max_cache_age_seconds": 0}
-    sb.snapshot(cfg0, collector, lambda: 2000.0); sb.snapshot(cfg0, collector, lambda: 2000.0)
-    assert len(calls) == 4
-    sb._cache.update(at=None, snapshot=None)
-
-
-def test_a_failed_query_is_not_cached(monkeypatch):
-    sb._cache.update(at=None, snapshot=None)
-    n = {"c": 0}
-    def collector(timeout):
-        n["c"] += 1
-        return None
-    sb.snapshot({**sb.DEFAULTS}, collector, lambda: 1.0); sb.snapshot({**sb.DEFAULTS}, collector, lambda: 2.0)
-    assert n["c"] == 2
-
-
 def test_run_gives_skip_off_windows_error_without_an_answer_and_a_verdict_with_one(monkeypatch):
     monkeypatch.setattr(sb.os, "name", "posix")
     assert sb.run({}).status == "SKIP"
     monkeypatch.setattr(sb.os, "name", "nt")
-    sb._cache.update(at=None, snapshot=None)
-    monkeypatch.setattr(sb, "collect", lambda timeout, run=None: None)
+    monkeypatch.setattr(sb.WINDOWS, "answer", lambda cfg: None)
     assert sb.run({}).status == "ERROR"
-    monkeypatch.setattr(sb, "collect", lambda timeout, run=None: snap(products=[{"name": "Windows Defender", "state": DEFENDER_ON}]))
-    sb._cache.update(at=None, snapshot=None)
+    monkeypatch.setattr(sb.WINDOWS, "answer", lambda cfg: snap(products=[{"name": "Windows Defender", "state": DEFENDER_ON}]))
     r = sb.run({"checks": {"security_baseline": {"severity": "MEDIUM"}}})
     assert r.status == "PASS" and r.severity == "MEDIUM" and r.check_id == "security_baseline"
-    sb._cache.update(at=None, snapshot=None)
+
+
+# ---- what the words on the card rest on
+
+@pytest.mark.parametrize("change", [{"mode": "Passive Mode"}, {"mode": "SxS Passive Mode"}, {"mode": "EDR Block Mode"}, {"antivirus": False}, {"realtime": False}])
+def test_a_defender_that_does_not_protect_is_described(change):
+    status, _message, details, _r = verdict(snap(defender(**change)))
+    assert status == "FAIL"
+    on = lambda name: "on" if defender(**change)[name] else "off"
+    assert details == [f"[!] Defender: mode {defender(**change)['mode']!r}, real-time {on('realtime')}, antivirus {on('antivirus')}", "[!] Other products: no other product registered"]
+
+
+def test_the_products_that_do_not_protect_are_named():
+    _s, _m, details, _r = verdict(snap(defender(realtime=False), [{"name": "Windows Defender", "state": DEFENDER_OFF}, {"name": "OldAV", "state": 0x43000}]))
+    assert details[1] == "[!] Other products: OldAV (real-time expired)"
+
+
+@pytest.mark.parametrize("firewall, firewalls, words", [
+    (None, None, "firewall state unknown"), (FW_ON, None, "Windows Firewall on in all profiles"), ([{"name": "Public", "enabled": False}], [{"name": "OtherWall", "state": THIRD_PARTY_ON}], "another firewall is on"),
+    ([{"name": "Public", "enabled": False}], [{"name": "Windows Firewall", "state": THIRD_PARTY_ON}], "firewall partly off"), ([{"name": "Public", "enabled": False}], [{"name": "OtherWall", "state": DEFENDER_OFF}], "firewall partly off")])
+def test_what_is_said_about_the_firewall(firewall, firewalls, words):
+    status, _message, details, _r = verdict(snap(firewall=firewall, firewalls=firewalls))
+    assert details[-1].endswith(f"; {words}") and (status == "WARN") is (words == "firewall partly off")
+
+

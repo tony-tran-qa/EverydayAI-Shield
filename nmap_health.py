@@ -40,6 +40,8 @@ from dataclasses import dataclass, asdict
 from datetime import datetime, date
 from pathlib import Path
 
+import state_file
+
 NMAP_CANDIDATES = [r"C:\Program Files (x86)\Nmap\nmap.exe", r"C:\Program Files\Nmap\nmap.exe"]
 DEFAULT_VULSCAN = r"C:\Program Files (x86)\Nmap-scripts\vulscan\vulscan.nse"
 DEFAULT_LOG_DIR = os.path.join(os.path.expanduser("~"), "nmap-health-scan")
@@ -108,22 +110,24 @@ STATE_RE = re.compile(r"State:\s*(LIKELY VULNERABLE|VULNERABLE)", re.I)
 
 
 def parse_state(port, sid, out):
-    """Generic NSE 'State: VULNERABLE' / 'LIKELY VULNERABLE' parser (heartbleed, poodle, slowloris, smb-vuln...)."""
-    states = [m.upper() for m in STATE_RE.findall(out or "")]
-    if not states:
-        return []
-    lines = [l.strip() for l in out.splitlines() if l.strip()]
-    title = sid
-    for i, l in enumerate(lines):
-        if re.search(r"VULNERABLE:?$", l, re.I) and i + 1 < len(lines):
-            title = lines[i + 1]
-            break
-    ids = re.search(r"IDs?:\s*(.+)", out)
-    suffix = f" ({ids.group(1).strip()})" if ids else ""
-    if any(s == "VULNERABLE" for s in states):
-        return [Finding("FAIL", str(port), sid, f"{title}{suffix}", "State: VULNERABLE")]
-    return [Finding("WARN", str(port), sid, f"{title}{suffix} - LIKELY VULNERABLE (heuristic check, not confirmed)",
-                    "State: LIKELY VULNERABLE")]
+    """The weaknesses in an NSE answer ("State: VULNERABLE" or "LIKELY VULNERABLE"), one finding for each: an answer can name several, and also some that this PC does not have.
+    The title is the line above the state, the numbers are in the lines below it."""
+    lines = [text for text in (line.strip(" \t|_") for line in (out or "").splitlines()) if text]
+    states = [i for i, line in enumerate(lines) if re.match(r"State:", line, re.I)]
+    found = []
+    for i, end in zip(states, states[1:] + [len(lines)]):
+        state = STATE_RE.match(lines[i])
+        if not state:
+            continue
+        above = lines[i - 1] if i else ""
+        title = above if above and not re.fullmatch(r"(?:NOT |LIKELY )?VULNERABLE:?", above, re.I) else sid
+        ids = next((m.group(1).strip() for line in lines[i + 1:end] if (m := re.match(r"IDs?:\s*(.+)", line))), "")
+        text = f"{title} ({ids})" if ids else title
+        if state.group(1).upper() == "VULNERABLE":
+            found.append(Finding("FAIL", str(port), sid, text, "State: VULNERABLE"))
+        else:
+            found.append(Finding("WARN", str(port), sid, f"{text} - LIKELY VULNERABLE (heuristic check, not confirmed)", "State: LIKELY VULNERABLE"))
+    return found
 
 
 def parse_ciphers(port, out):
@@ -267,9 +271,7 @@ def load_json(path):
 
 
 def save_json(path, data):
-    tmp = str(path) + ".tmp"
-    Path(tmp).write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
-    os.replace(tmp, path)
+    state_file.write(path, data, indent=2, default=str)
 
 
 # ---------------------------------------------------------------- logging

@@ -32,6 +32,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import state_file
 from engine import CheckResult
 from process_utils import run_hidden
 
@@ -240,36 +241,12 @@ def _cfg(config: dict) -> dict:
     return {**DEFAULTS, **config.get("checks", {}).get(CHECK_ID, {})}
 
 
-def _path(text: str) -> Path:
-    p = Path(os.path.expandvars(text))
-    return p if p.is_absolute() else ROOT / p
-
-
 def state_path(config: dict) -> Path:
-    return _path(_cfg(config)["state_file"])
+    return state_file.place(_cfg(config)["state_file"])
 
 
 def load_state(path: Path) -> dict:
-    if not path.is_file():
-        return new_state()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or "versions" not in data:
-            raise ValueError("not a state file")
-        return {**new_state(), **data}
-    except (ValueError, OSError):
-        stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 0
-        while path.with_name(f"{path.name}.bad-{stamp}" + (f"-{n}" if n else "")).exists():
-            n += 1
-        os.replace(path, path.with_name(f"{path.name}.bad-{stamp}" + (f"-{n}" if n else "")))
-        return new_state()
-
-
-def save_state(path: Path, state: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    return state_file.read(path, lambda data: {**new_state(), **data, "versions": data["versions"]}) or new_state()
 
 
 def installed_versions(names) -> dict:
@@ -286,7 +263,7 @@ def installed_versions(names) -> dict:
 
 def read_requirements(cfg: dict) -> str:
     try:
-        return _path(cfg["requirements_file"]).read_text(encoding="utf-8")
+        return state_file.place(cfg["requirements_file"]).read_text(encoding="utf-8")
     except OSError:
         return ""
 
@@ -301,7 +278,7 @@ def default_runner(argv, timeout):
 
 def ignore_arguments(cfg: dict, today: date) -> tuple:
     """('--ignore-vuln', id, ...) for the unexpired entries of pip-audit-ignore.txt (what CI passes), and a note when the file is unreadable."""
-    path = _path(cfg["ignore_file"])
+    path = state_file.place(cfg["ignore_file"])
     if not path.is_file():
         return [], ""
     try:
@@ -366,7 +343,7 @@ def run(config: dict, _now=None, _installed=None, _requirements=None, _runner=No
         if audit_on:
             problems += _audit_step(cfg, state, names, now, _runner, _locate, _today)
         if _fingerprint(state) != before:
-            save_state(path, state)
+            state_file.write(path, state)
         log = _logger()
         for e in events:
             log.info("Python library change: %s", describe(e))
@@ -399,7 +376,7 @@ def acknowledge(config: dict, _now=None) -> list:
     state = load_state(path)
     cleared = acknowledge_state(state, _now or datetime.now())
     if cleared:
-        save_state(path, state)
+        state_file.write(path, state)
     return cleared
 
 

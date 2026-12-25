@@ -143,3 +143,32 @@ def test_parse_ollama_host(value, expected):
 ])
 def test_host_is_exposed(host, exposed):
     assert oe.host_is_exposed(host) is exposed
+
+
+def test_every_line_that_was_judged_is_shown(monkeypatch):
+    r = run_with(monkeypatch, netstat("  TCP    127.0.0.1:11434        0.0.0.0:0              LISTENING       7", "  TCP    [::1]:11434            [::]:0                 LISTENING",
+                                      "  UDP    0.0.0.0:11434          *:*                                    9", "  TCP    0.0.0.0:11434          1.2.3.4:5              ESTABLISHED     9"), {"user": "localhost"})
+    assert r.status == "PASS" and r.details == ["OLLAMA_HOST [user] = 'localhost' -> host localhost, port 11434", "Listener 127.0.0.1:11434 (PID 7) - loopback only, OK", "Listener [::1]:11434 (PID ?) - loopback only, OK"]
+    r = run_with(monkeypatch, netstat("  TCP    127.0.0.1:1            0.0.0.0:0              LISTENING       7"), {"machine": ":8080"})
+    assert r.status == "FAIL" and "OLLAMA_HOST [machine] = ':8080' -> host (empty = all interfaces), port 8080" in r.details and "Nothing listening on port(s) 8080, 11434" in r.details
+    assert "OLLAMA_HOST not set (Ollama default: 127.0.0.1:11434)" in run_with(monkeypatch, netstat("  TCP    1.1.1.1:1            0.0.0.0:0              LISTENING       7")).details
+
+
+@pytest.mark.parametrize("out, code", [("", 0), ("  TCP  a  b  c", 1), ("Access denied", 0)])
+def test_no_list_of_connections_is_an_error(monkeypatch, out, code):
+    import types
+    monkeypatch.setattr(oe, "read_ollama_host_values", dict)
+    monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=code, stdout=out, stderr=""))
+    assert oe.run(CONFIG).status == "ERROR"
+
+
+def test_the_setting_of_this_program_is_read_even_when_it_is_empty(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "")
+    assert oe.read_ollama_host_values()["process"] == ""
+    monkeypatch.delenv("OLLAMA_HOST")
+    assert "process" not in oe.read_ollama_host_values()
+
+
+@pytest.mark.parametrize("host", ["example.com", "300.1.1.1", "", "0.0.0.0"])
+def test_what_is_not_an_address_of_this_pc_alone_is_not_loopback(host):
+    assert oe.is_loopback(host) is False
