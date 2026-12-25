@@ -145,7 +145,7 @@ When an AI tool acts with your permission, it writes down what you said: a numbe
 
 - **The list** shows the numbered approvals, newest first: number, time, active or ended, your words, what they cover, for which project, and which program wrote them down.
 - **Shield checks what it can by itself.** Under each line stands what Windows' own log says: how often it was used, and whether each time was after your yes, for this kind of action, in time and not too often. When an approval was used for something else, the line says **DIFFERS** and what it was. It stays under To check, also after you signed it, until you press **I know about it** here or accept the command on the card `command_approvals`.
-- **What Shield cannot check:** whether you really said the words. The chat is not on this PC, and an AI tool that writes the line could write anything. Only your answer or your signature makes it stronger.
+- **What Shield cannot check:** whether you really said the words. The chat is not on this PC. Only your answer or your signature makes it stronger.
 - **Fewer lines from the start:** on the card `command_approvals`, **Sign what a chat may do...** covers the deletes and stops of a chat inside the limits you sign. Such a command needs no line here at all.
 - **You do not have to answer.** Shield works the same; a line without an answer simply counts as *reported*, the weakest kind of evidence.
 - **Show:** To check, Confirmed, Signed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.

@@ -50,7 +50,7 @@ A chat runs commands, not connections, and it has no key of its own. So here you
 
 What to know about it:
 
-- **The name proves nothing.** Any program can write it. The limits are what counts, so allow no more than you would allow any AI tool on this PC.
+- **The limits are what counts,** not the name. Allow no more than you would allow any AI tool on this PC.
 - **Only deleting and stopping can be allowed ahead.** Publishing, installing, settings, sending data, administrator rights and your activity log always need their own yes.
 - **What cannot be told for certain is reported:** a folder that is put together while the command runs, a value that is set twice, a process known only by its number, a command that was stored cut short.
 - **Never covered, also inside a folder:** `.git`, `_backup`, `history`, `approvals`, `signatures`, and the folder itself.

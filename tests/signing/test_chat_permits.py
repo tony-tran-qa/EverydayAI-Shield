@@ -116,6 +116,14 @@ def test_an_older_permission_still_counts_and_can_be_taken_back(older):
     assert older.end("My chat") and cp.active(older.permits(), "My chat", older.now + timedelta(minutes=1)) is None
 
 
+def test_an_older_permission_that_was_taken_back_is_ended_and_not_changed(older):
+    """Seen on a real PC on 12-25: the card said that the owner's own signature was not as he left it."""
+    older.file.with_name(older.file.name.replace(".permit.json", ".ended")).write_text((NOON + timedelta(hours=2)).isoformat())
+    one, = older.look()
+    assert one.problem == "" and one.permit.until == NOON + timedelta(hours=2)
+    assert cp.active(older.permits(), "My chat", NOON + timedelta(hours=1)) and cp.active(older.permits(), "My chat", NOON + timedelta(hours=3)) is None     # what ran before stays covered
+
+
 def test_an_older_permission_that_was_taken_back_and_whose_file_is_gone(older):
     older.now += timedelta(minutes=5)
     older.end("My chat")
@@ -125,8 +133,8 @@ def test_an_older_permission_that_was_taken_back_and_whose_file_is_gone(older):
 
 def test_an_older_permission_that_was_taken_back_or_changed_or_lost_does_not_count(older):
     mark = older.file.with_name(older.file.name.replace(".permit.json", ".ended"))
-    mark.write_text(NOON.isoformat())
-    assert older.permits() == {}
+    mark.write_text("?")
+    assert cp.active(older.permits(), "My chat", NOON) is None and older.look()[0].problem == ""          # ended, and nobody can say when
     mark.unlink()
     text = older.file.read_text()
     for wrong in (text.replace("Demo", "Demi"), "{", ""):

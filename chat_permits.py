@@ -17,7 +17,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import command_targets
@@ -132,16 +132,21 @@ class Chats:
         ends, out = self.book.ends(), []
         for line, part in self.book.parts_of(KIND):
             for name, sha in part.things.items():
-                data = part.data.get(name) or self._from_file(name, sha)
+                data, ended = (part.data[name], None) if part.data.get(name) else self._from_file(name, sha)
                 permit = _permit(data) if digest(plain(data)) == sha else None
-                end = ends.first(KIND, name, sha, line.when)
-                out.append((name, datetime.fromisoformat(line.when), replace(permit, until=min(permit.until, end)) if permit and end else permit))
+                for end in filter(None, (ended, ends.first(KIND, name, sha, line.when)) if permit else ()):
+                    permit = replace(permit, until=min(permit.until, end))
+                out.append((name, datetime.fromisoformat(line.when), permit))
         return out
 
-    def _from_file(self, name: str, sha: str):
-        """Before December 25, 2026 the book held only the SHA-256, and the permission stood in a file next to the requests."""
+    def _from_file(self, name: str, sha: str) -> tuple:
+        """-> (permission, when you took it back or None). Before December 25, 2026 the book held only the SHA-256; the permission stood in a file next to the requests, and its end in another one."""
         path = self.root / f"{_file(name)}.{sha[:8]}.permit.json"
-        return _read(path) if path.is_file() and not path.with_name(path.name.replace(".permit.json", ".ended")).exists() else None
+        mark = path.with_name(path.name.replace(".permit.json", ".ended"))
+        try:
+            return (_read(path) if path.is_file() else None), (datetime.fromisoformat(mark.read_text(encoding="ascii").strip()) if mark.exists() else None)
+        except (OSError, ValueError, TypeError):                                                     # it was ended, and nobody can say when: then it never counted
+            return _read(path), datetime.min.replace(tzinfo=timezone.utc)
 
     def part(self, requests: list) -> Part:
         """You say yes to these requests, as they were shown to you: this is what you sign for them. BookError when a chat asks for something else by now."""
