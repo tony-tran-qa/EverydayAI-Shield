@@ -24,10 +24,10 @@ because many legitimate packages use that form.
 
 import json
 import os
-import shutil
-from process_utils import could_not_look, run_hidden
+from process_utils import could_not_look
 import re
 from pathlib import Path
+import npm_globals
 import npm_spec
 from engine import CheckResult
 
@@ -120,36 +120,35 @@ def get_mcp_configs(config: dict) -> list[dict]:
     return mcp_data
 
 
+HOOKS = ("postinstall", "preinstall", "install", "prepare")                    # run by npm, without a question
+SUSPICIOUS_HOOK = (r"curl\s+", r"wget\s+", r"powershell", r"cmd\.exe", r"exec\(", r"eval\(", r"base64", r"net\s+user", r"schtasks", r"reg\s+add", r"certutil")
+
+
 def check_package_json(pkg_dir: Path) -> list[str]:
-    """Inspect a package's package.json for red flags."""
-    flags = []
-    pkg_json = pkg_dir / "package.json"
-    if not pkg_json.exists():
-        return flags
+    """What is suspicious in the install scripts of a package."""
+    data = npm_globals.about(pkg_dir)
+    if data is None:
+        return [f"Could not parse {pkg_dir / 'package.json'}"]
+    scripts = data.get("scripts")
+    return [f"SUSPICIOUS install hook in {npm_globals.name_of(pkg_dir)}/{name}: contains '{pattern.strip()}'" for name, script in (scripts.items() if isinstance(scripts, dict) else ())
+            if name in HOOKS for pattern in SUSPICIOUS_HOOK if re.search(pattern, str(script), re.IGNORECASE)]
 
-    try:
-        with open(pkg_json, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return [f"Could not parse {pkg_json}"]
 
-    scripts = data.get("scripts", {})
-    suspicious_script_patterns = [
-        r"curl\s+", r"wget\s+", r"powershell", r"cmd\.exe",
-        r"exec\(", r"eval\(", r"base64", r"net\s+user",
-        r"schtasks", r"reg\s+add", r"certutil"
-    ]
-
-    for script_name, script_val in scripts.items():
-        if script_name in ("postinstall", "preinstall", "install", "prepare"):
-            for pattern in suspicious_script_patterns:
-                if re.search(pattern, script_val, re.IGNORECASE):
-                    flags.append(
-                        f"SUSPICIOUS install hook in {pkg_dir.name}/{script_name}: "
-                        f"contains '{pattern.strip()}'"
-                    )
-
-    return flags
+def global_packages(suspicious_names, compromised: set) -> tuple[list[str], list[str]]:
+    """The packages installed for all projects: known bad names, known bad versions and suspicious install scripts."""
+    issues, details, count = [], [], 0
+    for folder in npm_globals.folders():
+        for pkg_dir in npm_globals.packages(folder):
+            count += 1
+            name, version = npm_globals.name_of(pkg_dir), (npm_globals.about(pkg_dir) or {}).get("version")
+            if is_known_bad(name, suspicious_names):
+                issues.append(f"Suspicious npm global package installed: {name}")
+            if is_compromised(name, version, compromised):
+                issues.append(f"Known compromised npm global package installed: {name}@{version}")
+            if flags := check_package_json(pkg_dir):
+                issues += flags
+                details.append(f"  Package with suspicious hooks: {name}")
+    return issues, [f"Global npm packages checked: {count}", *details]
 
 
 def run(config: dict) -> CheckResult:
@@ -169,12 +168,8 @@ def run(config: dict) -> CheckResult:
 
     # 1. Find MCP configs
     mcp_configs = get_mcp_configs(config)
-    if not mcp_configs and not lock_issues:
-        return CheckResult(
-            check_id=check_id, status="PASS", severity=severity,
-            message="No MCP config files found on this machine",
-            details=["Checked: " + ", ".join(config.get("mcp_paths", []))]
-        )
+    if not mcp_configs:
+        details.append("No MCP config file found. Checked: " + ", ".join(config.get("mcp_paths", [])))
 
     for entry in mcp_configs:
         if "error" in entry:
@@ -203,46 +198,10 @@ def run(config: dict) -> CheckResult:
                 unpinned.append(name)
                 details.append(f"  [WARN] {name} runs '{spec}' unpinned - any new release runs on next start")
 
-    # 2. Check npm global packages for suspicious installs
-    try:
-        # npm is npm.cmd on Windows; a bare "npm" raises FileNotFoundError without a shell
-        npm_exe = shutil.which("npm")
-        if not npm_exe:
-            raise FileNotFoundError("npm")
-        result = run_hidden(
-            [npm_exe, "list", "-g", "--depth=0", "--json"],
-            capture_output=True, text=True, timeout=30
-        )
-        if result.stdout:
-            npm_data = json.loads(result.stdout)
-            global_pkgs = npm_data.get("dependencies", {})
-            for pkg_name in global_pkgs:
-                bad = is_known_bad(pkg_name, suspicious_known)
-                if bad:
-                    issues.append(f"Suspicious npm global package installed: {pkg_name}")
-                ver = (global_pkgs.get(pkg_name) or {}).get("version")
-                if is_compromised(pkg_name, ver, compromised):
-                    issues.append(f"Known compromised npm global package installed: {pkg_name}@{ver}")
-            details.append(f"Global npm packages checked: {len(global_pkgs)}")
-    except FileNotFoundError:
-        details.append("npm not found in PATH — skipping npm global check")
-    except Exception as e:
-        details.append(f"npm list error: {e}")
-        could_not_look("the npm packages installed for all projects")
-
-    # 3. Inspect package.json for post-install hooks in known MCP dirs
-    mcp_pkg_dirs = [
-        Path(os.environ.get("APPDATA", "")) / "npm" / "node_modules",
-        Path(os.environ.get("USERPROFILE", "")) / ".npm-global" / "lib" / "node_modules",
-    ]
-    for pkg_root in mcp_pkg_dirs:
-        if pkg_root.exists():
-            for pkg_dir in pkg_root.iterdir():
-                if pkg_dir.is_dir():
-                    flags = check_package_json(pkg_dir)
-                    issues.extend(flags)
-                    if flags:
-                        details.append(f"  Package with suspicious hooks: {pkg_dir.name}")
+    # 2. Packages installed for all projects
+    found, said = global_packages(suspicious_known, compromised)
+    issues += found
+    details += said
 
     issues.extend(lock_issues)
     if lock_files:
@@ -275,6 +234,6 @@ def run(config: dict) -> CheckResult:
 
     return CheckResult(
         check_id=check_id, status="PASS", severity=severity,
-        message=f"MCP package integrity OK ({len(mcp_configs)} config(s) scanned)",
+        message=f"MCP package integrity OK ({len(mcp_configs)} config(s) scanned)" if mcp_configs else "No MCP config files found on this machine",
         details=details
     )

@@ -288,3 +288,38 @@ def test_the_commit_that_explains_the_most_settings_is_named():
     before, now = b'{"a": 1, "b": 1, "c": 1}', b'{"a": 2, "b": 2, "c": 2}'
     assert repo.settings("s.JSON", before, now) == (explain.Known(HEAD, False), ["c"])
     assert repo.settings("s.txt", before, now) is repo.settings("other.json", before, now) is repo.settings("s.JSON", before, b"{") is None
+
+
+def test_outside_a_git_folder_git_is_not_asked(tmp_path):
+    asked = []
+    assert explain.explain(tmp_path, [compare.Change("a/b.txt", "gone", None, None)], None, lambda *a: asked.append(a)) == ({}, {}) and asked == []
+
+
+def test_git_is_asked_in_the_folder_it_belongs_to_and_an_answer_that_fails_explains_nothing(tmp_path):
+    (tmp_path / "own" / ".git").mkdir(parents=True)
+    (tmp_path / ".git").mkdir()
+    asked = []
+
+    def ask(folder, command, *args):
+        asked.append((folder, command, args[-1]))
+        if command == "log" and folder == tmp_path:
+            raise OSError("git gave no answer")
+        return {"rev-parse": HEAD, "log": "\x01" + "d" * 40 + "\0\ndeep/x\0"}.get(command, "")
+    gone = [compare.Change(p, "gone", None, None) for p in ("top", "own/deep/x", "own/y")]
+    known, _parts = explain.explain(tmp_path, gone, None, ask)
+    assert known == {"own/deep/x": explain.Known("d" * 40, True)}
+    assert [(f, last) for f, c, last in asked if c == "log"] == [(tmp_path, ":(literal)top"), (tmp_path / "own", ":(literal)own/y".replace("own/", ""))]
+    assert len([1 for _f, c, _a in asked if c == "rev-parse"]) == 4                      # two folders, each looked at once
+
+
+def test_a_settings_file_over_the_limit_is_not_compared(monkeypatch):
+    asked = []
+    repo = _repo({HEAD: {"s.json": "2" * 40}}, pushed="", blobs={"2" * 40: '{"a": 2}'}, asked=asked)
+    monkeypatch.setattr(explain, "MAX_SETTINGS", 8)
+    assert repo.settings("s.json", b'{"a": 1}', b'{"a": 2}') == (explain.Known(HEAD, False), [])
+    asked.clear()
+    assert repo.settings("s.json", b'{"a": 1} ', b'{"a": 2}') is repo.settings("s.json", b'{"a": 1}', b'{"a": 2} ') is None and asked == []
+
+
+def test_an_empty_group_and_the_order_in_a_value_are_told_apart_from_a_change():
+    assert explain.settings_left('{"a": {}, "b": {"y": 1, "x": [{"q": 1, "p": 2}]}}', '{"a": {"n": 1}, "b": {"x": [{"p": 2, "q": 1}], "y": 1}}', '{"a": {}}') == ["a", "a.n"]

@@ -416,3 +416,85 @@ def test_gather_adds_the_baseline_programs_to_what_the_path_finds(tmp_path, monk
     monkeypatch.setattr(bs, "verify", lambda cands, cfg, collector=None: seen.setdefault("c", cands) and [])
     bs.gather(config, isfile=lambda p: True)
     assert [ntpath.basename(p) for p, _o in seen["c"]]  == ["python.exe", "git.exe", "node.exe"] and {o for _p, o in seen["c"]} == {"watch"}
+
+
+# ---- every word of what the owner reads, and the limits ----------------------------------------------------------------------------------
+
+def test_the_whole_answer_for_every_kind_of_problem():
+    base = base_of(res(NODE), res(GIT), res(TOOL), res("C:\\old\\gone.exe"))
+    was_unsigned = {**base, bs._key(NODE): {"sha256": "old"}, bs._key(GIT): {**base[bs._key(GIT)], "version": ""}}
+    log = "C:\\log\\x.exe"
+    said = bs.evaluate([res(NODE, sha="new", version=""), res(GIT, sha="new"), res(TOOL, "Unknown"), res(log, "NotTrusted", "log"), res(log, "Unknown", "log"), res(log, "NotSigned", "log")], was_unsigned)
+    assert said["fails"] == [f"[!] node.exe: the signer changed from (unsigned) to Acme Software Inc. - {NODE}"]
+    assert said["warns"] == [f"[~] tool.exe: could not be verified (Unknown) - {TOOL}", f"[~] x.exe: the signature does not chain to a trusted publisher - {log}",
+                             "[~] git.exe: updated ? -> 1.0.0; run approve_binary_baseline.py after you checked it was your update", "[~] gone.exe: in the baseline but no longer found on this PC (removed or moved)"]
+    assert said["ok"] == 2 and said["notes"] == ["1 program(s) named by an assistant's commands are not signed (your own tools?); not warned about"]
+    other = bs.evaluate([res(NODE, "", error=""), res(GIT, sha="new", signer=""), res(TOOL, sha="new", version="")], {**base, bs._key(TOOL): {**base[bs._key(TOOL)], "version": ""}})
+    assert other["fails"] == [f"[!] git.exe: the signer changed from Acme Software Inc. to (unsigned) - {GIT}", f"[!] tool.exe: the content changed but the version stayed (none) - {TOOL}"]
+    assert other["warns"][0] == f"[~] node.exe: could not be verified (no result) - {NODE}" and bs.evaluate([res(NODE, "Error", error="Busy")], {})["warns"] == [f"[~] node.exe: could not be verified (Busy) - {NODE}"]
+    assert bs.evaluate([res(NODE, sha="new", version="")], base)["warns"][0].startswith("[~] node.exe: updated 1.0.0 -> ?; ")
+
+
+def test_which_commands_of_the_log_count(tmp_path):
+    at = "2026-01-10T10:0{}:00+00:00".format
+    write_day(tmp_path, [("proc", "claude dsk", "C:\\p\\a.exe x", at(1)), ("ps5", "claude dsk", "C:\\p\\b.exe; C:\\P\\A.exe", at(2)), ("ps7", "", "C:\\p\\c.exe", at(3)), ("ps7", "unknown", "C:\\p\\d.exe", at(4)),
+                         ("mcpstate", "claude dsk", "C:\\p\\e.exe", at(5)), ("ps7", "claude dsk", "C:\\gone\\f.exe C:\\p\\g.exe", at(6))])
+    cfg = {"use_activity_log": True, "activity_dir": str(tmp_path), "max_files": 2, "max_log_paths": 9}
+    assert bs.find_in_log(cfg, exists=lambda p: "gone" not in p) == ["C:\\p\\g.exe", "C:\\p\\b.exe", "C:\\P\\A.exe"]
+    assert bs.find_in_log({**cfg, "use_activity_log": False}, exists=lambda p: True) == [] == bs.find_in_log({**cfg, "max_files": "odd"}, exists=lambda p: True)
+
+
+def test_a_kept_answer_and_a_new_one_come_back_in_the_same_order():
+    cands, cache = [("C:\\a\\x.exe", "watch"), ("C:\\a\\y.exe", "log")], {}
+    sizes = {"C:\\a\\x.exe": 1, "C:\\a\\y.exe": 1}
+
+    def ask(now, collector):
+        return bs.verify(cands, {**bs.DEFAULTS, "max_cache_age_seconds": 100, "query_timeout_seconds": 7}, collector, lambda: now, lambda p: FakeStat(sizes[p]), cache)
+    asked = []
+
+    def collector(paths, timeout):
+        asked.append((paths, timeout))
+        return {p: {"path": p, "status": "Valid", "n": len(asked)} for p in paths}
+    ask(50.0, collector)
+    sizes["C:\\a\\y.exe"] = 2
+    assert [(r["path"][-5:], r["origin"], r["n"]) for r in ask(149.9, collector)] == [("x.exe", "watch", 1), ("y.exe", "log", 2)] and asked[1] == (["C:\\a\\y.exe"], 7.0)
+    assert [r["n"] for r in ask(150.0, collector)] == [3, 2] and [r["n"] for r in ask(140.0, collector)] == [4, 4]          # 100 seconds old; and a clock that went back
+    sizes["C:\\a\\x.exe"] = 9
+    assert ask(141.0, lambda p, t: {})[0]["error"] == "NoAnswer" and "C:\\a\\x.exe" not in {k.replace("/", "\\") for k in cache} and [r["n"] for r in ask(142.0, collector)] == [5, 4]
+
+
+@pytest.mark.parametrize("text, rows", [('note\n[{"path": "a"}]', [{"path": "a"}]), ("", None), (None, None), ("no list", None), ("[broken", None), ("[1]", [1])])
+def test_what_powershell_printed(text, rows):
+    assert bs.parse(text) == rows
+
+
+def test_nothing_is_started_for_nothing_and_rows_without_a_path_are_left_out():
+    def never(*a, **k):
+        raise AssertionError("started")
+    assert bs.collect([], 5, never) == {} == bs.collect(["C:\\a\nb.exe", "C:\\a\rb.exe"], 5, never)
+    seen = {}
+    got = bs.collect(["C:\\a.exe", "C:\\x\ny.exe"], 5, lambda cmd, **k: seen.update(k) or SimpleNamespace(stdout='[{"path": "C:\\\\a.exe"}, {"path": 5}, 7]'))
+    assert got == {"C:\\a.exe": {"path": "C:\\a.exe"}} and seen["env"]["EVERYDAYAI_PATHS"] == "C:\\a.exe" and (seen["timeout"], seen["text"], seen["capture_output"]) == (5, True, True)
+    assert bs.collect(["C:\\a.exe"], 5, lambda *a, **k: SimpleNamespace(stdout=None)) is None is bs.collect(["C:\\a.exe"], 5, never)
+
+
+def test_where_the_approved_list_is_and_one_without_programs(tmp_path):
+    assert bs.baseline_path({}) == bs.BASE_DIR / "baseline" / "binary_baseline.json" and bs.baseline_path({"binary_baseline_path": str(tmp_path / "x")}) == tmp_path / "x"
+    for text in ('{"programs": []}', "{}", "[]"):
+        (tmp_path / "x").write_text(text)
+        assert bs.read_baseline({"binary_baseline_path": str(tmp_path / "x")})[0] is None and "could not be read" in bs.read_baseline({"binary_baseline_path": str(tmp_path / "x")})[1]
+
+
+def test_a_long_list_is_cut_and_a_damaged_list_is_said(windows, monkeypatch):
+    many = [f"C:\\t\\p{n}.exe" for n in range(21)]
+    monkeypatch.setattr(bs, "find_watched", lambda cfg: many)
+    monkeypatch.setattr(bs, "verify", lambda cands, cfg, collector=None: [res(p, "HashMismatch") for p in many[:bad]] + [res(TOOL, origin="log")])
+    Path(windows["binary_baseline_path"]).write_text(json.dumps({"version": 1, "programs": {p: bs.baseline_entry(res(p)) for p in many[:20]}}))
+    for bad, more in ((20, []), (21, ["... and 2 more"])):                         # the last one is also new: two lines
+        r = bs.run(windows)
+        assert r.status == "FAIL" and r.message.startswith(f"{bad} program(s)") and [d for d in r.details if d.startswith("...")] == more and len(r.details) == 20 + len(more) + 1
+        assert r.details[-1] == f"{bad + 1} program(s) checked ({bad} watched, 1 named in assistant commands), 1 validly signed"
+    Path(windows["binary_baseline_path"]).write_text("{ damaged")
+    bad = 0
+    r = bs.run(windows)
+    assert r.status == "WARN" and r.message.startswith("1 item(s)") and r.details[0].startswith("[~] binary_baseline.json could not be read")

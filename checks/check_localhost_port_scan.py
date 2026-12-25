@@ -6,10 +6,13 @@ spawned by AI tool processes (MCP servers, Claude Code, etc.)
 Compares active listeners against a known-safe baseline.
 """
 
-from process_utils import run_hidden
+import csv
 import re
+
 import port_owner
+import publishers
 from engine import CheckResult
+from process_utils import could_not_look, run_hidden
 
 
 # Ports that are expected and safe on a developer laptop
@@ -118,19 +121,8 @@ def get_process_path(pid: str):
 
 
 def get_signer(path: str):
-    """(status, subject) of the Authenticode signature, or (None, None) on failure."""
-    try:
-        safe = path.replace("'", "''")
-        r = run_hidden(
-            ["powershell", "-NoProfile", "-Command",
-             f"$s=Get-AuthenticodeSignature -LiteralPath '{safe}'; "
-             "\"$($s.Status)|$($s.SignerCertificate.Subject)\""],
-            capture_output=True, text=True, timeout=15,
-        )
-        status, _, subject = r.stdout.strip().partition("|")
-        return (status or None), (subject or None)
-    except Exception:
-        return None, None
+    """(status, subject) of the signature as Windows checks it, or (None, None). Asked again only when the file changed."""
+    return publishers.signatures([path]).get(path, (None, None))
 
 
 def _in_ranges(port: int, ranges) -> bool:
@@ -173,18 +165,16 @@ def classify_listener(port, proc, pid, vendor_rules, allowed_processes,
     return None, ""
 
 
-def get_process_name(pid: str) -> str:
+def process_names() -> dict:
+    """{process number: program name} of everything that runs, with one call for all."""
     try:
-        result = run_hidden(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
-            capture_output=True, text=True, timeout=5
-        )
-        parts = result.stdout.strip().split(",")
-        if parts:
-            return parts[0].strip('"')
+        said = run_hidden(["tasklist", "/NH", "/FO", "CSV"], capture_output=True, text=True, errors="replace", timeout=15).stdout
+        found = {row[1]: row[0] for row in csv.reader(said.splitlines()) if len(row) > 4}
     except Exception:
-        pass
-    return "unknown"
+        found = {}
+    if not found:                                                              # a running PC always has some
+        could_not_look("the names of the running programs (Windows gave no list)")
+    return found
 
 
 def run(config: dict) -> CheckResult:
@@ -223,13 +213,13 @@ def run(config: dict) -> CheckResult:
         unique.append(listener)
     listeners = unique
 
-    # Enrich with process names
+    names = process_names()
     for listener in listeners:
         if "port" not in listener:
             continue
         port = listener["port"]
         pid = listener.get("pid", "?")
-        proc = get_process_name(pid)
+        proc = names.get(pid, "unknown")
         listener["process"] = proc
 
         label = AI_TOOL_PORTS.get(port, "")

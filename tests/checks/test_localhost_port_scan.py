@@ -23,7 +23,7 @@ def run_with(monkeypatch, listeners, procs=None, config=CONFIG, judged=None):
     """procs maps pid -> process name; unknown pids get 'unknown'."""
     procs = procs or {}
     monkeypatch.setattr(lp, "get_listening_ports", lambda: listeners)
-    monkeypatch.setattr(lp, "get_process_name", lambda pid: procs.get(pid, "unknown"))
+    monkeypatch.setattr(lp, "process_names", lambda: procs)
     monkeypatch.setattr(lp.port_owner, "Owners", lambda: types.SimpleNamespace(judge=lambda name, pid: (judged or {}).get(pid, ("ok", "")), file=lambda pid: ""))
     return lp.run(config)
 
@@ -168,20 +168,23 @@ class TestNetstatParsing:
         assert "error" in lp.get_listening_ports()[0]
 
 
-class TestProcessName:
-    def test_parses_tasklist_csv(self, monkeypatch):
-        class R:
-            stdout = '"node.exe","4488","Console","1","50,000 K"\n'
+class TestProcessNames:
+    def test_one_call_names_every_program(self, monkeypatch):
+        asked = []
+        said = '"node.exe","4488","Console","1","50,000 K"\n"a, b.exe","7","Services","0","1 K"\n\nodd line\n'
+        monkeypatch.setattr("process_utils.run_program", lambda cmd, **k: asked.append(cmd) or types.SimpleNamespace(stdout=said, returncode=0))
+        monkeypatch.setattr(lp, "could_not_look", asked.append)
+        assert lp.process_names() == {"4488": "node.exe", "7": "a, b.exe"} and asked == [["tasklist", "/NH", "/FO", "CSV"]]
 
-        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
-        assert lp.get_process_name("4488") == "node.exe"
+    @pytest.mark.parametrize("answer", ["", "INFO: No tasks are running.", None])
+    def test_no_list_is_said(self, monkeypatch, answer):
+        missed = []
+        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(stdout=answer, returncode=1))
+        monkeypatch.setattr(lp, "could_not_look", missed.append)
+        assert lp.process_names() == {} and len(missed) == 1 and "names of the running programs" in missed[0]
 
-    def test_unknown_on_failure(self, monkeypatch):
-        def boom(*a, **k):
-            raise OSError()
-
-        monkeypatch.setattr("process_utils.run_program", boom)
-        assert lp.get_process_name("1") == "unknown"
+    def test_a_program_that_ended_meanwhile_is_unknown(self, monkeypatch):
+        assert any("Port 5555 (unknown, PID 100)" in d for d in run_with(monkeypatch, [listener(5555)], procs={}).details)
 
 
 class TestVendorAndProcessRules:
@@ -277,11 +280,10 @@ class TestVendorAndProcessRules:
         monkeypatch.setattr("process_utils.run_program", lambda *a, **k: (_ for _ in ()).throw(OSError()))
         assert lp.get_process_path("1") is None
 
-    def test_get_signer_parses_status_and_subject(self, monkeypatch):
-        class R:
-            stdout = "Valid|CN=JetBrains s.r.o.\n"
-        monkeypatch.setattr("process_utils.run_program", lambda *a, **k: R())
-        assert lp.get_signer("C:\\x.exe") == ("Valid", "CN=JetBrains s.r.o.")
+    def test_the_signature_is_asked_once_for_a_file(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr(lp.publishers, "signatures", lambda paths: asked.append(paths) or {"C:\\x.exe": ("Valid", "CN=JetBrains s.r.o.")})
+        assert lp.get_signer("C:\\x.exe") == ("Valid", "CN=JetBrains s.r.o.") and lp.get_signer("C:\\y.exe") == (None, None) and asked == [["C:\\x.exe"], ["C:\\y.exe"]]
 
 
 class TestWhichPortsNeedALook:

@@ -775,6 +775,7 @@ EverydayAI-Shield/
 ├── secret_shapes.py                   # What keys, passwords and card numbers look like: one list for the clipboard and the environment check
 ├── desktop_state.py                   # Is the PC locked, was something copied: asked without starting a program
 ├── windows_answer.py                  # One fixed, read-only question to Windows (PowerShell, JSON), asked again when the answer is old
+├── npm_globals.py                     # The npm packages installed for all projects, read from their folders
 ├── npm_spec.py                        # Which package a command like npx fetches, and whether its version is fixed
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)

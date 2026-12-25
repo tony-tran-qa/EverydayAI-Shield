@@ -10,11 +10,11 @@ from process_utils import run_hidden
 
 KEEP = 6 * 3600
 _CN = re.compile(r"(?:^|,\s*)CN=(\"[^\"]+\"|[^,]+)")
-_known: dict = {}                                     # path -> ((size, changed), looked at, publisher)
+_known: dict = {}                                     # path -> ((size, changed), looked at, (status, signer))
 
 
-def signed_by(paths, verify=None, clock=time.monotonic) -> dict:
-    """{path: publisher} of the programs that have a valid signature. One that is missing here is not signed, or it could not be told."""
+def signatures(paths, verify=None, clock=time.monotonic) -> dict:
+    """{path: (status, signer)} as Windows says it. One that is missing here is not there, or Windows gave no answer."""
     now, state, ask = clock(), {}, []
     for path in dict.fromkeys(paths):
         try:
@@ -28,7 +28,11 @@ def signed_by(paths, verify=None, clock=time.monotonic) -> dict:
     for path in ask:
         _known.pop(path, None)
         if path in answers:                           # no answer is not remembered
-            status, subject = answers[path]
-            name = _CN.search(subject or "")
-            _known[path] = (state[path], now, name[1].strip('"').strip() if status == "Valid" and name else "")
-    return {path: _known[path][2] for path in state if path in _known and _known[path][2]}
+            _known[path] = (state[path], now, answers[path])
+    return {path: _known[path][2] for path in state if path in _known}
+
+
+def signed_by(paths, verify=None, clock=time.monotonic) -> dict:
+    """{path: publisher} of the programs that have a valid signature. One that is missing here is not signed, or it could not be told."""
+    names = {path: _CN.search(signer or "") for path, (status, signer) in signatures(paths, verify, clock).items() if status == "Valid"}
+    return {path: name[1].strip('"').strip() for path, name in names.items() if name}
