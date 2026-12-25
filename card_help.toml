@@ -197,7 +197,7 @@ button = "Check the bulletins now: downloads the public lists and compares them 
 
 [suspicious_processes]
 shows = "Programs and automatic starts that look like harmful software that came through an AI tool."
-green = "Nothing was found. Tasks that you signed and programs with a valid signature of their publisher are only counted. Nothing to do."
+green = "Nothing was found. Tasks that you signed and programs with a valid signature of their publisher are only counted. Under a program without one stands where it comes from: remove it in Settings, Apps, when you do not need it. Nothing to do otherwise."
 orange = "A tool that you accepted ran a hidden-looking command with a web address. Read the text in the details. If you did not ask for it, treat it as red."
 yellow = "A task or a script behind it is not as you signed it: if you changed it, sign it again; if not, find out what did. Or an exception in your settings fits no task any more: take it out."
 red = "A hidden command, a planned task or an automatic start looks harmful. Find out what made it before you remove it, and scan the PC with your antivirus."

@@ -772,6 +772,7 @@ EverydayAI-Shield/
 ├── chat_permits.py                    # What you signed once for a chat of an AI tool: where it may delete, what it may stop, until when
 ├── command_targets.py                 # Which folder a command deletes from and which program it stops, read from its text
 ├── state_file.py                      # What the Shield remembers: written whole or not at all, a damaged file is kept
+├── origins.py                         # Where a program without a signature comes from: what put it here, when, and was it ever opened
 ├── secret_shapes.py                   # What keys, passwords and card numbers look like: one list for the clipboard and the environment check
 ├── desktop_state.py                   # Is the PC locked, was something copied: asked without starting a program
 ├── windows_answer.py                  # One fixed, read-only question to Windows (PowerShell, JSON), asked again when the answer is old

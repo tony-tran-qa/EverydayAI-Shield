@@ -9,6 +9,7 @@ Compares active listeners against a known-safe baseline.
 import csv
 import re
 
+import origins
 import port_owner
 import publishers
 from engine import CheckResult
@@ -213,7 +214,7 @@ def run(config: dict) -> CheckResult:
         unique.append(listener)
     listeners = unique
 
-    names = process_names()
+    names, unexplained = process_names(), []
     for listener in listeners:
         if "port" not in listener:
             continue
@@ -252,6 +253,8 @@ def run(config: dict) -> CheckResult:
                 details.append(f"[ok] {note}")
             elif verdict == "unverified":
                 warnings.append(note)
+            else:
+                unexplained.append(owners.file(pid))
         accounted_for = verdict in ("documented", "process-rule", "unverified")
 
         if (listener.get("all_interfaces") and port not in safe_ports and port > 1024
@@ -271,6 +274,8 @@ def run(config: dict) -> CheckResult:
             if not is_system_proc and not accounted_for:
                 warnings.append(f"Ephemeral-range listener on {port} ({proc}) — review if unexpected")
 
+    for path, about in origins.under(unexplained).items():
+        details += [f"About {path}:", *about]
     details.insert(0, f"Total localhost listeners: {len(listeners)}")
 
     if issues:

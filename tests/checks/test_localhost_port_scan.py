@@ -19,12 +19,17 @@ def listener(port, pid="100", all_interfaces=False):
     return {"port": port, "pid": pid, "all_interfaces": all_interfaces, "addr": addr}
 
 
+UNDER = lp.origins.under
+
+
 def run_with(monkeypatch, listeners, procs=None, config=CONFIG, judged=None):
     """procs maps pid -> process name; unknown pids get 'unknown'."""
     procs = procs or {}
     monkeypatch.setattr(lp, "get_listening_ports", lambda: listeners)
     monkeypatch.setattr(lp, "process_names", lambda: procs)
-    monkeypatch.setattr(lp.port_owner, "Owners", lambda: types.SimpleNamespace(judge=lambda name, pid: (judged or {}).get(pid, ("ok", "")), file=lambda pid: ""))
+    if lp.origins.under is UNDER:
+        monkeypatch.setattr(lp.origins, "under", lambda _paths: {})
+    monkeypatch.setattr(lp.port_owner, "Owners", lambda: types.SimpleNamespace(judge=lambda name, pid: (judged or {}).get(pid, ("ok", "")), file=lambda pid: f"C:\\{pid}.exe"))
     return lp.run(config)
 
 
@@ -311,3 +316,11 @@ class TestWhichPortsNeedALook:
     def test_no_list_of_ports_is_an_error(self, monkeypatch, out, code):
         monkeypatch.setattr("process_utils.run_program", lambda *a, **k: types.SimpleNamespace(returncode=code, stdout=out, stderr=""))
         assert lp.run(CONFIG).status == "ERROR"
+
+
+def test_where_an_unexplained_program_comes_from_is_said_and_only_of_those(monkeypatch):
+    asked = []
+    monkeypatch.setattr(lp.origins, "under", lambda paths: asked.append(list(paths)) or {p: ["      a fact"] for p in paths})
+    r = run_with(monkeypatch, [listener(50001, all_interfaces=True), listener(5555)], procs={"100": "tool.exe"})
+    assert r.status == "FAIL" and asked == [["C:\\100.exe"]] and r.details[r.details.index("About C:\\100.exe:") + 1] == "      a fact"
+    assert not [d for d in run_with(monkeypatch, [listener(5555)], procs={"100": "tool.exe"}).details if d.startswith("About")]

@@ -14,6 +14,7 @@ Looks for:
 A scheduled task of yours can be signed (the button Sign my tasks...): with your PIN, for its command and for the content of every script behind it. It then takes one line for all of them, and
 a WARN names the script when one is changed later. An allowed task in the settings is known only by its name and folder. A program that starts with Windows and has a valid signature of its
 publisher is counted, and named with its publisher; one that only runs something else (a script host) stays in the list.
+Under one without such a signature stands where it comes from (origins.py): who it says made it, what put it here and when, and whether you ever opened it.
 """
 
 import subprocess
@@ -26,6 +27,7 @@ from collections import Counter
 from datetime import datetime
 
 import chat_permits
+import origins
 import publishers
 import task_facts
 from ai_evidence import said
@@ -211,7 +213,8 @@ def _by_publisher(lines: list) -> list[str]:
     programs = {line: program_of(line) for line in lines}
     known = publishers.signed_by([p for p in programs.values() if p])
     count = Counter(known[p] for p in programs.values() if p in known)
-    out = [f"Run key entry: {line.strip()[:80]}" for line, p in programs.items() if p not in known]
+    from_where = origins.under([p for p in programs.values() if p and p not in known])
+    out = [text for line, p in programs.items() if p not in known for text in (f"Run key entry: {line.strip()[:80]}", *from_where.get(p, []))]
     if count:
         out.append(f"{sum(count.values())} program(s) that start with Windows have a valid signature of their publisher: " + ", ".join(f"{who} ({n})" for who, n in count.most_common()))
     return out
@@ -245,6 +248,8 @@ def check_registry_run_keys() -> tuple[list[str], list[str]]:
                             details.append(f"Ollama in startup (expected): {line.strip()[:80]}")
                         else:
                             issues.append(f"AI-related startup entry in {key}: {line.strip()[:80]}")
+                            if about := origins.under([program_of(line)]).get(program_of(line)):
+                                details += [f"About {program_of(line)}:", *about]
                         break
                 else:
                     plain.append(line)

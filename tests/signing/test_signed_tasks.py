@@ -323,7 +323,8 @@ def test_signed_programs_are_counted_and_the_others_listed(monkeypatch):
     lines = ['  One    REG_SZ    "C:\\one.exe"', "  Two    REG_SZ    C:\\two.exe /x", "  Three    REG_SZ    C:\\three.exe", "  Host    REG_SZ    rundll32.exe x.dll"]
     asked = []
     monkeypatch.setattr(publishers, "signed_by", lambda paths: asked.append(paths) or {"C:\\one.exe": "Good Co", "C:\\two.exe": "Good Co"})
-    assert sp._by_publisher(lines) == ["Run key entry: Three    REG_SZ    C:\\three.exe", "Run key entry: Host    REG_SZ    rundll32.exe x.dll",
+    monkeypatch.setattr(sp.origins, "under", lambda paths: {p: [f"      about {p}"] for p in paths})
+    assert sp._by_publisher(lines) == ["Run key entry: Three    REG_SZ    C:\\three.exe", "      about C:\\three.exe", "Run key entry: Host    REG_SZ    rundll32.exe x.dll",
                                        "2 program(s) that start with Windows have a valid signature of their publisher: Good Co (2)"]
     assert asked == [["C:\\one.exe", "C:\\two.exe", "C:\\three.exe"]] and sp._by_publisher([]) == []
 
