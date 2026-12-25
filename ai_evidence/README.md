@@ -40,6 +40,13 @@ In Shield's **AI Evidence** tab the owner checks each one: *signed* (with the PI
 command does not inherit it. Asked and not run is a no, or cancelled. Ran without a question means a setting allowed it, and that is not counted as your approval.
 The yes is worked out from the records; the agent does not state it.
 
+**Who and why.** Two chats of one AI tool look the same to Windows. So each command can say which chat gave it, and why, in one line at its start:
+
+    # who: My chat | why: runs the tests
+
+Windows logs the command with that line, in a log the AI tool does not write. *Said and seen* is a known command. *Seen and not said* is one to look at. The line alone proves nothing: it is
+the AI tool's own word. Work in a vendor's cloud is *only said*, since nothing on this PC can see it; check the files that came from there instead. The page shows the names and never the reason.
+
 **Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
 Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:
 
@@ -64,6 +71,7 @@ questions behind an approval. The scope written in an approval is shown. Read th
 | `model.py` | Answer, period, and how a text is matched to the project |
 | `origin.py` | Who started a record that names no actor, and the taught names |
 | `linking.py`, `needs.toml`, `give.py` | What needs an approval, the match with the approvals log, and the command that writes one down |
+| `said.py` | The line with which a command says who gave it and why |
 | `prompts.py` | What the owner answered in Claude Code |
 | `trend.py` | The history file and the trend |
 | `inventory.py`, `activity.py`, `trust.py` | Questions 1, 2, and 3 and 7 |

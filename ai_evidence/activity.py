@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ai_sanity.records import from_row
 
-from . import linking, moves, origin
+from . import linking, moves, origin, said
 from .model import NOT_SHOWN, PARTLY, SHOWN, Answer, day_list
 
 QUESTION = "What did AI do in this project?"
@@ -36,6 +36,7 @@ class Tally:
     self_reported: int = 0
     cut_short: int = 0                                   # AI rows whose text was cut before it was stored and that did not match
     commands: set = field(default_factory=set)
+    seen: dict = field(default_factory=dict)             # a command Windows logged -> who gave it, in its own words, or ''
     work: linking.Collector = field(default_factory=linking.Collector)           # the actions that need an approval
     actors: Counter = field(default_factory=Counter)
     tools: Counter = field(default_factory=Counter)
@@ -125,6 +126,8 @@ def _count(row, out, project, period, tracer):
     out.commands.add(row.command_sha1 or row.command)
     moves.see(out, row, day.isoformat())
     if row.source != SELF_REPORTED:                      # a report repeats an action Windows logged
+        key = row.command_sha1 or row.command
+        out.seen[key] = out.seen.get(key) or said.who(row.command)
         out.work.see(row, day.isoformat())
 
 
@@ -167,11 +170,15 @@ def answer(t: Tally, gate: Counter, silent=()) -> Answer:
     names = {k.id: k.title for k in t.work.rules}
     limits = ["One action can leave up to three log records (the program start, the script text, the system monitor), so records are not actions.",
               "Only actions whose command or parent names the project folder are counted. Work an AI tool did there without naming the folder is missing.",
-              "Actions inside a vendor's cloud, and file changes made without a command, are not in these logs."]
+              "Actions inside a vendor's cloud leave no record on this PC: only what the AI tool wrote down itself is here. What came from there can be checked as files, not as actions.",
+              "File changes made without a command are not in these logs."]
     if t.problem and not t.files:
         return Answer(2, QUESTION, NOT_SHOWN, f"{t.problem}. EverydayAI-Handler keeps these records; nothing can be shown without them.", limits=limits)
+    by_who = Counter(t.seen.values())
+    silent_commands = by_who.pop("", 0)
     facts = [("Log records by AI tools in this project", t.in_project), ("Different commands in them", len(t.commands)),
              ("Named the folder in full / only by name", f"{t.ai['path']} / {t.ai['name']}"),
+             ("Commands Windows logged / of these, with a line that says who and why", f"{len(t.seen)} / {len(t.seen) - silent_commands}"),
              ("Reported by the AI tool itself, not seen by Windows", t.self_reported),
              ("Records those commands started (found by process number)", t.started), ("Records by other known programs", sum(t.programs.values())),
              ("Unexplained: they name the project, nothing says who started them", t.unknown),
@@ -189,8 +196,8 @@ def answer(t: Tally, gate: Counter, silent=()) -> Answer:
         gaps.append(f"{len(silent)} day(s) have commits but no AI record: {day_list(silent)}. Either no AI tool was used, or it worked in a way these logs do not see.")
     if t.cut_short:
         gaps.append(f"{t.cut_short} long AI command(s) were stored cut short, so a mention of the project may be lost.")
-    tables = [{"title": title, "columns": [column, "Records"], "rows": rows} for title, column, rows in (
-        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("By kind of operation (one action can have several)", "Kind", [(names[k], t.work.kinds[k]) for k in names if t.work.kinds[k]]),
+    tables = [{"title": title, "columns": [column, "Commands" if column == "Who" else "Records"], "rows": rows} for title, column, rows in (
+        ("By AI tool", "Actor", [(LABELS.get(a, a), n) for a, n in t.actors.most_common()]), ("Who gave the command, in its own words", "Who", by_who.most_common(15)), ("By kind of operation (one action can have several)", "Kind", [(names[k], t.work.kinds[k]) for k in names if t.work.kinds[k]]),
         ("By program", "Program", t.tools.most_common(15)), ("Other known programs", "Program", t.programs.most_common()), ("Unexplained, by the program that started them", "Started by", t.unexplained.most_common(15)))
         if rows]
     if not t.in_project:
