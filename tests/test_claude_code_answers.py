@@ -263,7 +263,7 @@ def answer(agent, log, extra=()):
 def test_a_yes_in_claude_code_is_seen(agent, log):
     agent.full("a", 0)
     a = answer(agent, log)
-    assert a.result == SHOWN and dict(a.facts)["Confirmed / seen / reported"] == "0 / 1 / 0" and "1 of 1" in a.summary and not any(f[0].startswith("Asked") for f in a.facts)
+    assert a.result == SHOWN and dict(a.facts)["Signed / confirmed / seen / reported"] == "0 / 0 / 1 / 0" and "1 of 1" in a.summary and not any(f[0].startswith("Asked") for f in a.facts)
     agent.full("b", 10, ran=False)
     agent.full("c", 20, asked=False)
     a = answer(agent, log)
@@ -276,7 +276,7 @@ def test_a_number_from_a_chat_still_works_there(agent, log):
     log.give("yes", ["push"], "s", 1)
     agent.full("a", 5, asked=False, tool_input={"command": "# approval A-0001\ngit push"})
     a = answer(agent, log)
-    assert dict(a.facts)["Confirmed / seen / reported"] == "0 / 0 / 1"
+    assert dict(a.facts)["Signed / confirmed / seen / reported"] == "0 / 0 / 0 / 1"
 
 
 def test_a_seen_yes_does_not_use_up_a_number(agent, log):
@@ -285,7 +285,7 @@ def test_a_seen_yes_does_not_use_up_a_number(agent, log):
     tagged = {"command": "# approval A-0001\ngit push"}
     agent.full("a", 5, tool_input=tagged)
     agent.full("b", 20, asked=False, tool_input=tagged)
-    assert dict(answer(agent, log).facts)["Confirmed / seen / reported"] == "0 / 1 / 1"
+    assert dict(answer(agent, log).facts)["Signed / confirmed / seen / reported"] == "0 / 0 / 1 / 1"
 
 
 def test_the_problem_is_said_first(agent, log):

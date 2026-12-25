@@ -154,9 +154,9 @@ yellow = "Many files are gone, or work was not committed or pushed for days. Get
 [own_signature]
 shows = "Is everything you signed with your PIN, finger or face still exactly what you signed?"
 green = "Every line in the book is what you signed, and Windows holds your key. Nothing to do."
-yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press the button to make a new one. If you did neither, somebody changed the file."
-red = "A line is not what you signed, or one was taken out. Do not rely on any signature until you know why."
-button = "Make or try my signature: Windows asks for your PIN and signs a line that approves nothing. Give your PIN only when you just pressed a button that says it will be asked."
+yellow = "Windows does not have your key any more. After a new PIN or a new Windows that is normal: press Make my signature. If you did neither, somebody changed the file."
+red = "A line is not what you signed, or an approval was changed after you signed it. Do not rely on it until you know why."
+button = "Make my signature: makes your key, once; then it is ticked. Try my signature: signs a line that approves nothing. Windows asks for your PIN each time. Give it only when you just pressed a button that says so."
 
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import approvals
 import logchain
+import signed_approvals
 from gate import chained
 
 from . import linking, prompts
@@ -24,7 +25,7 @@ def _local(text):
         return None
 
 
-def approval_rows(rows, period, now) -> list:
+def approval_rows(rows, period, now, signed=None) -> list:
     """Decisions made up to the end of the period, newest first: (day, program, action, decision, state, scope)."""
     newest, out, checked = set(), [], approvals.reviews(rows)
     for r in reversed(rows):
@@ -35,7 +36,9 @@ def approval_rows(rows, period, now) -> list:
         ends = _local(r.get("expires"))
         if r.get("lasts") == "limited":
             state = "taken back" if r.get("decision") == "revoked" else f"until {ends:%Y-%m-%d %H:%M}" if ends else "no end time"
-            if checked.get(r.get("id")):
+            if (signed or {}).get(r.get("id")) and r.get("decision") != "revoked" and checked.get(r.get("id")) != "disputed":
+                state += ", signed by you" if signed[r["id"]] == "signed" else ", changed after you signed it"
+            elif checked.get(r.get("id")):
                 state += f", {checked[r['id']]} by you"
         elif not standing:
             state = "one session only"
@@ -56,15 +59,17 @@ def approval_rows(rows, period, now) -> list:
 def approvals_answer(log, period, work, now, prompts=None) -> Answer:
     """`work` holds the actions that needed an approval; this fills in which of them had one."""
     limits = ["Which actions need an approval is decided by fixed rules on the command text (needs.toml). Reading files and running tests need none.",
-              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield (AI Evidence tab). A disputed one does not count.",
+              "Reported: the AI tool wrote down what the owner said. Seen: a program saw the answer. Confirmed: the owner confirmed it in Shield (AI Evidence tab). Signed: the owner signed it there with his PIN, finger or face. A disputed one does not count, nor one that was changed after it was signed.",
               "A yes or no given inside Claude Code counts only while its answers are recorded (gate/README.md). It is worked out: asked, and then run, is a yes."]
     if prompts and prompts.problem:
         limits.insert(0, prompts.problem)
     problem, actions, titles = log.problem(), work.actions, {i: t for i, t, *_rest in work.needs}
-    linking.resolve(actions, [] if problem else log.rows())
+    given = [] if problem else log.rows()
+    signed = signed_approvals.states(given, signed_approvals.book_of(log))[0]
+    linking.resolve(actions, given, signed)
     linked = [a for a in actions if not a.state]
     facts = [("Actions that needed an approval", len(actions)), ("Of these, with a valid approval", len(linked)),
-             ("Confirmed / seen / reported", " / ".join(str(sum(a.strength == s for a in linked)) for s in linking.STRENGTHS))]
+             ("Signed / confirmed / seen / reported", " / ".join(str(sum(a.strength == s for a in linked)) for s in linking.STRENGTHS))]
     if prompts and prompts.refused:
         facts.append(("Asked in Claude Code and not run: no, or cancelled", prompts.refused))
     tables = []
@@ -82,7 +87,7 @@ def approvals_answer(log, period, work, now, prompts=None) -> Answer:
         tables.append({"title": "Why the others are not linked", "columns": ["Reason", "Actions"], "rows": reasons.most_common()})
     if problem:
         return Answer(3, Q3, NOT_SHOWN, f"The approvals cannot be relied on: {problem}.", facts, tables, limits)
-    rows = approval_rows(log.rows(), period, now)
+    rows = approval_rows(given, period, now, signed)
     if rows:
         tables.append({"title": "Decisions", "columns": ["Date", "Program", "Action", "Decision", "State", "Scope"], "rows": rows})
     if not actions:

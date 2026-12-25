@@ -854,12 +854,40 @@ def test_what_the_owner_confirmed_is_stronger_and_what_he_disputed_does_not_coun
     assert late.state == "expired"
 
 
+def test_a_signature_is_the_strongest_and_a_line_changed_after_it_does_not_count():
+    second = ok(id="A-0002", covers=["delete"])
+    for reviews, signed, needs, tags, state, strength in (
+            ([review("confirmed")], {"A-0001": "signed"}, ("push",), ("A-0001",), "", "signed"), ([], {"A-0001": "changed"}, ("push",), ("A-0001",), "changed after you signed it", ""),
+            ([review("disputed")], {"A-0001": "signed"}, ("push",), ("A-0001",), "you disputed it", ""),
+            ([review("confirmed", "A-0002")], {"A-0001": "signed"}, ("push", "delete"), ("A-0001", "A-0002"), "", "confirmed")):
+        one = act(1, needs, tags)
+        linking.resolve([one], [ok(), second, *reviews], signed)
+        assert (one.state, one.strength) == (state, strength)
+
+
+def test_the_report_shows_the_signature(log, monkeypatch):
+    log._clock = lambda: at(0)
+    log.give("yes", ["push"], "s", 1)
+    said = {"A-0001": "signed"}
+    monkeypatch.setattr(trust.signed_approvals, "states", lambda rows, book: (said, []) if rows and book.folder == log.folder.parent / "signatures" else ({}, []))
+    a = results(log, act(1))
+    assert a.result == SHOWN and dict(a.facts)["Signed / confirmed / seen / reported"] == "1 / 0 / 0 / 0" and a.tables[-1]["rows"][0][4].endswith(", signed by you")
+    said["A-0001"] = "changed"
+    b = results(log, act(1))
+    assert b.result == NOT_SHOWN and ("changed after you signed it", 1) in b.tables[1]["rows"] and b.tables[-1]["rows"][0][4].endswith(", changed after you signed it")
+    log.take_back("A-0001")
+    assert [r[4] for r in results(log, act(1)).tables[-1]["rows"]][0] == "taken back"
+    said["A-0001"] = "signed"
+    log.review("A-0001", "disputed")
+    assert results(log, act(1)).tables[-1]["rows"][1][4].endswith(", disputed by you")
+
+
 def test_the_report_shows_the_owners_check(log):
     log._clock = lambda: at(0)
     log.give("yes", ["push"], "s", 1)
     log.review("A-0001", "confirmed")
     a = results(log, act(1))
-    assert a.result == SHOWN and dict(a.facts)["Confirmed / seen / reported"] == "1 / 0 / 0"
+    assert a.result == SHOWN and dict(a.facts)["Signed / confirmed / seen / reported"] == "0 / 1 / 0 / 0"
     assert [r[4] for r in a.tables[-1]["rows"]] == [f"until {at(0, 13):%Y-%m-%d %H:%M}, confirmed by you"]
     log.review("A-0001", "disputed")
     b = results(log, act(1))
@@ -883,7 +911,7 @@ def test_whole_way_from_the_owners_words_to_the_report(tmp_path, pc, log):
     answers, _p, measures, days = cli.build(Project(HOME), PERIOD, folder=tmp_path / "act", gate=tmp_path / "g", log=log, inventory=pc(), now=NOW)
     a = answers[2]
     assert a.result == PARTLY and a.summary == "1 of 3 action(s) that needed an approval have a valid one on record."
-    assert dict(a.facts) == {"Actions that needed an approval": 3, "Of these, with a valid approval": 1, "Confirmed / seen / reported": "0 / 0 / 1"}
+    assert dict(a.facts) == {"Actions that needed an approval": 3, "Of these, with a valid approval": 1, "Signed / confirmed / seen / reported": "0 / 0 / 0 / 1"}
     assert a.tables[0]["rows"] == [("Publish to a remote repository", 2, 1), ("Install or upgrade software", 1, 0)]
     assert sorted(a.tables[1]["rows"]) == [("does not cover this", 1), ("no approval number", 1)]
     assert a.tables[2]["rows"] == [("2026-03-10", "AI assistant", "A-0001", "approved", f"until {at(0, 13):%Y-%m-%d %H:%M}", "Demo, main")]

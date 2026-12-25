@@ -78,6 +78,72 @@ def test_confirm_and_dispute(tab):
     assert approvals.reviews(tab.log.rows()) == {"A-0002": "disputed"}
 
 
+@pytest.fixture
+def signing(tab, monkeypatch):
+    from own_signature.book import Book
+    from tests.signing_stand_in import StandIn
+    tab.told, tab.sure, tab.yes, tab.hello, tab.jobs = [], [], True, StandIn(), []
+    monkeypatch.setattr(et.messagebox, "showinfo", lambda *a, **k: tab.told.append(a[1]))
+    monkeypatch.setattr(et.messagebox, "askokcancel", lambda *a, **k: tab.sure.append(a[1]) or tab.yes)
+    monkeypatch.setattr(et.threading, "Thread", lambda target, args, daemon: types.SimpleNamespace(start=lambda: tab.jobs.append(target)))
+    t = tab.build(count=3).tab
+    t.book = Book(tab.log.folder.parent / "signatures", tab.hello, lambda: NOW)
+    return tab
+
+
+def finish(tab, root):                                                              # noqa: F811
+    import time
+    tab.jobs.pop()()
+    end = time.monotonic() + 5
+    while tab.tab._signing and time.monotonic() < end:
+        root.update()
+        time.sleep(0.02)
+
+
+def test_one_button_signs_all_open_lines(signing, root):                            # noqa: F811
+    t = signing.tab
+    assert t.sign_btn.cget("text") == "Sign these 3..."
+    t.sign_btn.invoke()
+    assert signing.told == [et.NO_KEY] and not signing.sure and not signing.jobs
+    t.book.new_key()
+    signing.yes = False
+    t.sign_btn.invoke()
+    assert "A-0001 to A-0003" in signing.sure[0] and not signing.jobs
+    signing.yes = True
+    t.sign_btn.invoke()
+    t.sign()
+    assert len(signing.jobs) == 1 and t.sign_btn.cget("text") == et.WAITING and t.sign_btn.cget("state") == "disabled"
+    finish(signing, root)
+    assert signing.told[-1] == "S-0001: 3 line(s) are signed." and t.sign_btn.cget("text") == "Nothing to sign" and "3 signed" in t.summary.cget("text") and not buttons(t.rows, et.YES)
+    t.filter.set("Signed")
+    t._on_filter()
+    assert len(buttons(t.rows, et.NO)) == 3 and not buttons(t.rows, et.YES) and t.sign_btn.cget("state") == "disabled"
+
+
+def test_a_folded_day_is_not_signed(signing, root):                                 # noqa: F811
+    t = signing.tab
+    day = next(w for w in walk(t.rows) if w.winfo_class() == "Label" and w.cget("text") == "2026-03-10")
+    day.event_generate("<Button-1>")
+    root.update()
+    assert t.sign_btn.cget("text") == "Nothing to sign" and t.sign_btn.cget("state") == "disabled"
+
+
+def test_a_signature_that_did_not_work_is_said(signing, root, monkeypatch):         # noqa: F811
+    t = signing.tab
+    t.book.new_key()
+    signing.hello.seconds = 0.1
+    t.sign_btn.invoke()
+    finish(signing, root)
+    assert "did not ask you" in signing.warned[-1] and t.sign_btn.cget("text") == "Sign these 3..."
+    monkeypatch.setattr(et.signed_approvals, "sign", lambda *a: 1 / 0)
+    t.sign_btn.invoke()
+    finish(signing, root)
+    assert "It stopped (ZeroDivisionError)" in signing.warned[-1]
+    (t.book.folder / "keys.json").write_text("{")
+    t.sign_btn.invoke()
+    assert "keys.json cannot be read" in signing.warned[-1] and not signing.jobs
+
+
 def test_the_page_keeps_its_place(tab, root):                                       # noqa: F811
     t = tab.build(count=12).tab
     t.canvas.yview_moveto(0.5)

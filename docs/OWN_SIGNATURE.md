@@ -2,7 +2,7 @@
 
 A way for you to say "I did this" or "I approved this" that no program can say for you, and to check it later on your own PC, without a company in between.
 
-**State:** built and tested with a stand-in key. It counts as working on a PC after the button **Make or try my signature** on the card `own_signature` said "Your signature works". Nothing in Shield depends on it yet: the table below says what comes next and why.
+**State:** works (tried on a real PC on 2026-12-24). On another PC it counts as working after the button **Make my signature** on the card `own_signature` said "Your signature works". First use: the approvals in the AI Evidence tab. The table below says where else it fits.
 
 ## The question it answers
 
@@ -46,8 +46,8 @@ It fits where all four are true:
 
 | Where | Fits? | What would be signed | What it would add |
 |---|---|---|---|
-| **Undo:** Start from now | yes, first | the list of all files with their hashes | "This is how I left it", also for files that git does not have |
-| **Approvals** (A-0001 ...) written down by an assistant | yes, first | all open ones, once a day, word for word | From "reported" to "these are my words". The biggest gain: today the one who acts also writes the approval |
+| **Undo:** Start from now | yes, next | the list of all files with their hashes | "This is how I left it", also for files that git does not have |
+| **Approvals** (A-0001 ...) written down by an assistant | **done** | all lines open on the page, word for word | From "reported" to "these are my words" |
 | **A check file you add** (`approve_check.py`) | yes | the SHA-256 of the file | It runs with your rights at every scan |
 | **Accepted** extensions, ports, accounts, MCP servers and tools | yes | the list after a change | An entry that you did not make shows |
 | **Settings that switch protection off** | yes | the changed settings | The same |
@@ -61,8 +61,9 @@ It fits where all four are true:
 
 ```python
 from own_signature.book import Book, digest_of
-signed, seconds = Book().sign("undo_start", "My project Demo as it is now, 412 files", digest_of({path: sha256}))
-Book().signed_for("undo_start", digest_of(now))        # the signature for exactly this, or None
+signed, seconds = Book().sign("undo_start", "My project Demo as it is now, 412 files", things={path: sha256})
+Book().things_for("undo_start")                        # {path: SHA-256} of all that is signed; {} when the book is not in order
+Book().signed_for("undo_start", digest_of(now))        # the signature for exactly this list, or None
 ```
 
 Show the text and the thing in Shield's own window first. Treat "None" as "not signed", never as an error to pass over. Do not make a program wait for a signature that can be asked at the end of the day.

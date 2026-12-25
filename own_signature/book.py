@@ -5,6 +5,7 @@
 
 Each text names the thing (a SHA-256), says in plain words what you approve, has a number and a time, and holds the SHA-256 of the line before it. So a line cannot be changed, put in
 between, or taken out of the middle without it showing. Every line is checked with the public key before anybody relies on it.
+One line can be about many things: it then holds the name and the SHA-256 of each, so that later every single one can be told apart.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import os
 import re
 import secrets
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -41,6 +42,7 @@ class Signed:
     text: str
     subject: str
     key: str
+    things: dict = field(default_factory=dict)         # {name: SHA-256} when it is about many
 
 
 def default_folder(env=None) -> Path:
@@ -123,9 +125,11 @@ class Book:
 
     # ---- signing
 
-    def sign(self, kind: str, text: str, subject: str) -> tuple:
-        """Windows asks for your PIN and signs this text about this thing. -> (Signed, seconds it took). It is written down only when the signature is right."""
-        if not SHA.fullmatch(subject) or not text.strip() or not kind.strip():
+    def sign(self, kind: str, text: str, subject: str = "", things: dict | None = None) -> tuple:
+        """Windows asks for your PIN and signs this text about this thing, or about these: {name: SHA-256}. -> (Signed, seconds it took).
+        It is written down only when the signature is right and Windows took the time to ask."""
+        subject = digest_of(things) if things else subject
+        if not SHA.fullmatch(subject) or not text.strip() or not kind.strip() or not all(SHA.fullmatch(v) for v in (things or {}).values()):
             raise ValueError("a signature needs a kind, a text and the SHA-256 of the thing")
         with _lock:
             keys = self.keys()
@@ -136,13 +140,15 @@ class Book:
                 raise BookError("Nothing was signed: " + wrong[0])
             key = keys[-1]
             said = json.dumps({"number": f"S-{len(signed) + 1:04}", "when": self._clock().isoformat(timespec="seconds"), "kind": kind, "text": text[:TEXT_LIMIT], "subject": subject,
-                               "key": fingerprint(key["public"]), "before": self._last()}, ensure_ascii=False)
+                               "key": fingerprint(key["public"]), "before": self._last(), **({"things": things} if things else {})}, ensure_ascii=False)
             try:
                 answer = self._hello.sign(key["name"], HEAD + said.encode("utf-8"))
             except HelloError as exc:
                 raise BookError(str(exc)) from exc
             if not is_signed(key["public"], HEAD + said.encode("utf-8"), answer.signature):
                 raise BookError("Windows gave a signature that does not fit your key. It was not written down")
+            if answer.seconds < TOO_QUICK:
+                raise BookError(f"Windows signed in {answer.seconds:.1f} seconds, too quick for a PIN. So it did not ask you, and it proves nothing. It was not written down")
             line = json.dumps({"said": said, "signature": answer.signature}, ensure_ascii=False)
             self._write(LINES, self._bytes() + line.encode("utf-8") + b"\n")
             return _signed(said), answer.seconds
@@ -162,6 +168,8 @@ class Book:
                     wrong.append(f"line {n} is not what you signed")
                 elif said["before"] != before or said["number"] != f"S-{n:04}":
                     wrong.append(f"line {n} ({said['number']}) does not follow the line before it: something was taken out or moved")
+                elif said.get("things") and said["subject"] != digest_of(said["things"]):
+                    wrong.append(f"line {n} ({said['number']}) names other things than it was signed for")
                 else:
                     out.append(_signed(row["said"]))
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -173,6 +181,11 @@ class Book:
         """The newest signature for exactly this thing, or None. None as well when the book is not in order: then it proves nothing."""
         signed, wrong = self.check()
         return None if wrong else next((s for s in reversed(signed) if (s.kind, s.subject) == (kind, subject)), None)
+
+    def things_for(self, kind: str) -> dict:
+        """{name: SHA-256} of everything you signed one by one or together under this kind; the newest signature of each counts. {} when the book is not in order."""
+        signed, wrong = self.check()
+        return {} if wrong else {name: sha for s in signed if s.kind == kind for name, sha in s.things.items()}
 
     # ---- files
 
@@ -204,4 +217,4 @@ class Book:
 
 def _signed(text: str) -> Signed:
     said = json.loads(text)
-    return Signed(*(str(said[k]) for k in ("number", "when", "kind", "text", "subject", "key")))
+    return Signed(*(str(said[k]) for k in ("number", "when", "kind", "text", "subject", "key")), {str(k): str(v) for k, v in (said.get("things") or {}).items()})

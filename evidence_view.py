@@ -6,17 +6,18 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 import approvals
+import signed_approvals
 from process_utils import run_hidden
 
 BASE_DIR = Path(__file__).resolve().parent
 SHOWN = 100                                  # newest approvals listed at once; the log keeps them all
 TO_CHECK, ALL = "To check", "All"
-FILTERS = {TO_CHECK: "", "Confirmed": "confirmed", "Disputed": "disputed", ALL: None}      # what the Show: menu offers -> the owner's answer
+FILTERS = {TO_CHECK: ("", "changed"), "Confirmed": ("confirmed",), "Signed": ("signed",), "Disputed": ("disputed",), ALL: None}      # what the Show: menu offers -> the owner's answers
 DAYS = 30
 TIME_LIMIT = 300
 REPORT_LINE = "Report: "
@@ -31,7 +32,8 @@ class Entry:
     scope: str
     words: str
     state: str                               # active until, ended, taken back, the answer was no
-    review: str                              # "", "confirmed" or "disputed"
+    review: str                              # "", "confirmed", "signed", "disputed", or "changed" after it was signed
+    digest: str = field(default="", compare=False)      # SHA-256 of the line, so that exactly what is shown is signed
 
 
 def _time(text):
@@ -56,9 +58,14 @@ def _state(row, taken_back, now) -> str:
     return f"{'active until' if now <= ends else 'ended'} {_shown(ends)}"
 
 
-def entries(rows, now) -> list:
-    """Every numbered approval, newest first."""
-    checked, taken_back, given = approvals.reviews(rows), {}, {}
+def _answer(checked, signed) -> str:
+    """"I didn't say this" stands above a signature; a signature above "I said this"."""
+    return checked if checked == "disputed" else signed or checked or ""
+
+
+def entries(rows, now, signed=None) -> list:
+    """Every numbered approval, newest first. `signed`: {number: "signed" or "changed"} (signed_approvals.states)."""
+    checked, digests, taken_back, given = approvals.reviews(rows), signed_approvals.digests(rows), {}, {}
     for r in rows:
         if r.get("lasts") != "limited" or not r.get("id"):
             continue
@@ -67,13 +74,18 @@ def entries(rows, now) -> list:
         else:
             given.setdefault(r["id"], r)
     return [Entry(i, _shown(_time(r.get("ts"))), str(r.get("app") or "unknown"), ", ".join(map(str, r.get("covers") or ())) or "nothing",
-                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), checked.get(i) or "")
+                  str(r.get("scope") or ""), str(r.get("words") or ""), _state(r, taken_back, now), _answer(checked.get(i), (signed or {}).get(i)), digests.get(i, ""))
             for i, r in reversed(given.items())]
 
 
 def matching(found, chosen: str) -> list:
-    answer = FILTERS[chosen]
-    return [e for e in found if answer is None or e.review == answer]
+    answers = FILTERS[chosen]
+    return [e for e in found if answers is None or e.review in answers]
+
+
+def to_sign(days, is_open) -> dict:
+    """{number: SHA-256} of the lines that can be signed now: those on an open day, so what is folded and not seen is never signed. Not what is disputed, signed or changed."""
+    return {e.number: e.digest for day, items in days if day in is_open for e in items if e.review in ("", "confirmed") and e.digest}
 
 
 def filter_labels(found) -> dict:
@@ -99,9 +111,9 @@ def open_days(days, today: str, clicked: dict) -> set:
 def summary(found, chosen: str = ALL) -> str:
     if not found:
         return "No numbered approvals yet."
-    count = {s: sum(e.review == s for e in found) for s in ("", *approvals.REVIEWS)}
+    count = {name: len(matching(found, name)) for name in FILTERS}
     more = f" The newest {SHOWN} of these are listed." if len(matching(found, chosen)) > SHOWN else ""
-    return f"{len(found)} approval(s): {count['']} to check, {count['confirmed']} confirmed, {count['disputed']} disputed.{more}"
+    return f"{len(found)} approval(s): {count[TO_CHECK]} to check, {count['Confirmed']} confirmed, {count['Signed']} signed, {count['Disputed']} disputed.{more}"
 
 
 def empty_text(found, chosen: str) -> str:

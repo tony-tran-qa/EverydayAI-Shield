@@ -10,14 +10,18 @@ from tkinter import filedialog, messagebox
 import approvals
 import evidence_view as view
 import recovery
+import signed_approvals
 from gui_theme import COLORS, FONT_BODY, FONT_BTN, FONT_PAGE, FONT_ROW_TITLE, FONT_SECTION, HEADER_CONTROL_H, PAD, badge_colors, button_look
 from gui_widgets import AutoScrollbar, Dropdown, RoundBadge, RoundButton
+from own_signature.book import BookError
 
 NAME = "AI Evidence"
-BADGES = {"": ("TO CHECK", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "disputed": ("DISPUTED", "FAIL")}
+BADGES = {"": ("TO CHECK", "WARN"), "confirmed": ("CONFIRMED", "PASS"), "signed": ("SIGNED", "PASS"), "disputed": ("DISPUTED", "FAIL"), "changed": ("CHANGED", "FAIL")}
 YES, NO = "I said this", "I didn't say this"
 INTRO = ("Each line is a receipt that an AI tool wrote: what you said, and what that allowed it to do. Did you say it? Your answer makes the line stronger "
-         "evidence, or takes it out. You do not have to answer: Shield works the same, and no answer gives a permission or undoes anything.")
+         "evidence, or takes it out. Sign does it for all open lines at once, with your PIN. You do not have to answer: Shield works the same, and no answer gives a permission or undoes anything.")
+WAITING = "Waiting for Windows..."
+NO_KEY = "You have no signature yet. Make it first: Dashboard, the card Own Signature, Make my signature."
 
 
 def _wrap(label):
@@ -26,9 +30,11 @@ def _wrap(label):
 
 
 class EvidenceTab:
-    def __init__(self, root, frame, logger, router, scrollbar_style, log=None, clock=lambda: datetime.now().astimezone()):
+    def __init__(self, root, frame, logger, router, scrollbar_style, log=None, clock=lambda: datetime.now().astimezone(), book=None):
         self.root, self.frame, self.logger, self._clock = root, frame, logger, clock
         self.log = log or approvals.ApprovalLog()
+        self.book = book or signed_approvals.book_of(self.log)
+        self._signing, self._to_sign = {}, {}                         # the answer of Windows, while it is asked; the lines that Sign is about
         self._report, self._busy, self._last_folder = "", False, ""
         self._clicked, self._shown_filter = {}, view.TO_CHECK          # days the owner folded or opened, until Shield closes
         self._build(router, scrollbar_style)
@@ -64,6 +70,8 @@ class EvidenceTab:
                             activeforeground=COLORS["text_primary"], selectcolor=COLORS["text_primary"], bd=0, font=FONT_BODY)
         Dropdown(bar, self.filter, self.menu, list(view.FILTERS), bg=COLORS["bg_input"], fg=COLORS["text_primary"], font=FONT_BODY,
                  border=COLORS["input_border"], height=HEADER_CONTROL_H).pack(side="left", padx=(8, 0))
+        self.sign_btn = self._button(bar, "Sign...", self.sign, "primary")
+        self.sign_btn.pack(side="left", padx=(12, 0))
         self.summary = self._label(bar, "", bg="bg_toolbar")
         self.summary.pack(side="right")
         tk.Frame(self.frame, bg=COLORS["divider"], height=1).pack(fill="x")
@@ -87,7 +95,8 @@ class EvidenceTab:
             w.destroy()
         problem = self.log.problem()
         try:
-            found = [] if problem else view.entries(self.log.rows(), self._clock())
+            rows = [] if problem else self.log.rows()
+            found = view.entries(rows, self._clock(), signed_approvals.states(rows, self.book)[0])
         except OSError as exc:
             problem, found = f"the approvals log cannot be read ({type(exc).__name__})", []
         self.summary.configure(text=f"The approvals cannot be shown: {problem}." if problem else view.summary(found, self.filter.get()),
@@ -98,6 +107,8 @@ class EvidenceTab:
             self._label(self.rows, view.empty_text(found, self.filter.get())).pack(fill="x", padx=PAD, pady=PAD)
         days = view.by_day(shown)
         is_open = view.open_days(days, f"{self._clock():%Y-%m-%d}", self._clicked)
+        self._to_sign = view.to_sign(days, is_open)
+        self._sign_button()
         for day, items in days:
             self._day(day, len(items), day in is_open)
             if day in is_open:
@@ -147,7 +158,7 @@ class EvidenceTab:
         RoundBadge(head, text, bg=fill, fg=color, border=border, font=FONT_BTN, height=22, padx=10, min_width=104).pack(side="left")
         self._label(head, entry.number, FONT_ROW_TITLE, "text_primary").pack(side="left", padx=(10, 0))
         for label, decision, kind in ((NO, "disputed", "danger"), (YES, "confirmed", "primary")):       # packed from the right
-            if entry.review != decision:
+            if entry.review != decision and not (entry.review == "signed" and decision == "confirmed"):
                 self._button(head, label, lambda e=entry, d=decision: self.judge(e, d), kind).pack(side="right", padx=(8, 0))
         self._label(head, f"{entry.given}  |  {entry.state}").pack(side="left", padx=(12, 0))
         _wrap(self._label(box, f"\u201c{entry.words}\u201d" if entry.words else "No words were written down.", color="text_body")).pack(fill="x", pady=(4, 0))
@@ -167,6 +178,50 @@ class EvidenceTab:
             return
         self.logger.info(f"AI Evidence: {entry.number} {entry.review or 'to check'} -> {decision}")
         self.refresh()
+
+    # ---- signing
+
+    def _sign_button(self):
+        busy = bool(self._signing)
+        self.sign_btn.configure(text=WAITING if busy else f"Sign these {len(self._to_sign)}..." if self._to_sign else "Nothing to sign", state="normal" if self._to_sign and not busy else "disabled")
+
+    def sign(self):
+        """One PIN for all lines that are open on the page. Windows is asked on another thread, so the window stays alive."""
+        shown = dict(self._to_sign)
+        if self._signing or not shown:
+            return
+        try:
+            if not self.book.keys():
+                messagebox.showinfo(NAME, NO_KEY, parent=self.root)
+                return
+        except BookError as exc:
+            messagebox.showwarning(NAME, f"{exc}.", parent=self.root)
+            return
+        if not messagebox.askokcancel(NAME, f"You sign {len(shown)} line(s), word for word as this page shows them:\n\n{signed_approvals.spoken(shown)}\n\nIt says: these are my words. "
+                                      "Did you read them? One that is not right: Cancel, and press I didn't say this.\n\nWindows then asks for your PIN, finger or face, once.", parent=self.root):
+            return
+        box = self._signing = {"ready": False}
+        self.logger.info(f"AI Evidence: signing {len(shown)} line(s)")
+
+        def work():
+            try:
+                box["said"] = f"{signed_approvals.sign(self.log, self.book, shown).number}: {len(shown)} line(s) are signed."
+            except Exception as exc:                              # shown below, on the window's thread
+                box["wrong"] = f"{exc}." if isinstance(exc, BookError) else f"It stopped ({type(exc).__name__}). Look at the list: what is signed is shown there."
+            box["ready"] = True
+        threading.Thread(target=work, args=(), daemon=True).start()
+        self._sign_button()
+        self._wait(box)
+
+    def _wait(self, box):
+        if not box["ready"]:
+            self.root.after(200, lambda: self._wait(box))
+            return
+        self._signing = {}
+        self.refresh()
+        text = box.get("said") or box["wrong"]
+        (self.logger.info if "said" in box else self.logger.warning)(f"AI Evidence: {text}")
+        (messagebox.showinfo if "said" in box else messagebox.showwarning)(NAME, text, parent=self.root)
 
     # ---- report
 

@@ -19,7 +19,7 @@ from gate import kinds as labels
 RULES = Path(__file__).with_name("needs.toml")
 SAME_ACTION = timedelta(seconds=10)         # the program start, the script text and the system monitor each log one action
 TOPICS = ("security", "privacy")
-STRENGTHS = ("confirmed", "seen", "reported")
+STRENGTHS = ("signed", "confirmed", "seen", "reported")
 _START = r"(?:^|[;&|({]\s*|\n\s*)"
 _TAG = re.compile(r"(?m)#[ \t]*approval[ \t]+((?:A-\d{4,}[ ,]*)+)")
 _NUMBER = re.compile(r"A-\d{4,}")
@@ -121,8 +121,9 @@ def _why_not(row, action, used) -> str:
     return ""
 
 
-def resolve(actions, rows):
-    """Fill in state and strength of every action, from the rows of an intact approvals log."""
+def resolve(actions, rows, signed=None):
+    """Fill in state and strength of every action, from the rows of an intact approvals log. `signed`: {number: "signed" or "changed"} (signed_approvals.states)."""
+    signed = signed or {}
     given = {r["id"]: r for r in reversed(rows) if r.get("lasts") == "limited" and r.get("id")}       # the first row with a number is the approval
     ended = {r["id"]: _time(r.get("ts")) for r in reversed(rows) if r.get("lasts") == "limited" and r.get("decision") == "revoked"}
     checked, used = approvals.reviews(rows), Counter()
@@ -140,6 +141,8 @@ def resolve(actions, rows):
                 why = "taken back"
             if not why and checked.get(tag) == "disputed":
                 why = "you disputed it"
+            if not why and signed.get(tag) == "changed":
+                why = "changed after you signed it"
             if why:
                 problems.append(why)
             else:
@@ -151,6 +154,6 @@ def resolve(actions, rows):
             continue
         first = {tags[0] for tags in covered.values()}
         used.update(first)
-        found = ("confirmed" if checked.get(t) == "confirmed" else good[t].get("strength") for t in first)
+        found = ("signed" if signed.get(t) == "signed" else "confirmed" if checked.get(t) == "confirmed" else good[t].get("strength") for t in first)
         ranks = [STRENGTHS.index(s) if s in STRENGTHS else len(STRENGTHS) - 1 for s in found]
         action.state, action.strength = "", STRENGTHS[max(ranks)]                      # as strong as the weakest approval it rests on

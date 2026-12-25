@@ -40,7 +40,7 @@ def test_every_numbered_approval_newest_first_with_its_state_and_check(tmp_path)
         ("A-0002", "active until 2026-03-10 11:00", "confirmed"), ("A-0001", "ended 2026-03-10 10:00", "disputed")]
     assert found[3] == view.Entry("A-0001", "2026-03-10 09:00", "AI assistant", "delete, push", "p", "one", "ended 2026-03-10 10:00", "disputed")
     assert found[2].author == "Tool"
-    assert view.summary(found) == "4 approval(s): 2 to check, 1 confirmed, 1 disputed."
+    assert view.summary(found) == "4 approval(s): 2 to check, 1 confirmed, 0 signed, 1 disputed."
 
 
 def test_the_last_moment_still_counts():
@@ -70,8 +70,8 @@ FOUND = [entry("A-0005", "2026-03-10 11:00"), entry("A-0004", "2026-03-10 09:00"
 
 
 def test_the_filter_counts_every_line():
-    assert [[e.number[-1] for e in view.matching(FOUND, f)] for f in view.FILTERS] == [["5", "2", "1"], ["4"], ["3"], ["5", "4", "3", "2", "1"]]
-    assert list(view.filter_labels(FOUND).values()) == ["To check (3)", "Confirmed (1)", "Disputed (1)", "All (5)"] and next(iter(view.FILTERS)) == view.TO_CHECK
+    assert [[e.number[-1] for e in view.matching(FOUND, f)] for f in view.FILTERS] == [["5", "2", "1"], ["4"], [], ["3"], ["5", "4", "3", "2", "1"]]
+    assert list(view.filter_labels(FOUND).values()) == ["To check (3)", "Confirmed (1)", "Signed (0)", "Disputed (1)", "All (5)"] and next(iter(view.FILTERS)) == view.TO_CHECK
 
 
 def test_days_and_which_are_open():

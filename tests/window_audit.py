@@ -758,7 +758,21 @@ def _():
     try: click(rb(tab.rows, "I didn")[1])
     finally: messagebox.askyesno = real
     assert len(tk_ask) == 1 and len(log.rows()) == 3
-    click(rb(tab.rows, "I didn")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 1 disputed" in tab.summary.cget("text")
+    click(rb(tab.rows, "I didn")[1]); assert log.rows()[-1]["decision"] == "disputed" and "1 confirmed, 0 signed, 1 disputed" in tab.summary.cget("text")
+    import evidence_tab as tab_module
+    from tests.signing_stand_in import StandIn
+    from own_signature.book import Book
+    tab.book = Book(log.folder.parent / "signatures", StandIn()); show("Confirmed"); day = lambda: [w for w in walk(tab.rows) if w.bindings.get("<Return>") and w.winfo_class() == "Frame"]
+    if not names(): day()[0].bindings["<Return>"](ev())
+    sign = lambda: [w for w in walk(app.evidence_frame) if type(w).__name__ == "RoundButton" and w.cget("text").startswith(("Sign these", "Nothing to sign"))][0]
+    real_ok, real_thread = getattr(messagebox, "askokcancel", None), tab_module.threading.Thread
+    messagebox.askokcancel = lambda *a, **k: True
+    tab_module.threading.Thread = lambda target, args, daemon: types.SimpleNamespace(start=target)
+    try:
+        assert sign().cget("text") == "Sign these 1..."; click(sign()); assert messagebox.log[-1][1][1] == tab_module.NO_KEY
+        tab.book.new_key(); click(sign()); assert messagebox.log[-1][1][1] == "S-0001: 1 line(s) are signed." and "0 confirmed, 1 signed" in tab.summary.cget("text")
+    finally: messagebox.askokcancel, tab_module.threading.Thread = real_ok, real_thread
+    show("All")
     made = []; old = evidence_view.make_report
     evidence_view.make_report = lambda folder: made.append(folder) or evidence_view.Outcome("C:/r.html", ("1. Which? SHOWN",))
     try:

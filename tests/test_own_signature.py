@@ -443,6 +443,24 @@ def test_the_card_when_windows_or_the_file_gives_no_answer(card, book, hello, mo
     assert card.action({}) == (False, ["S-0001 is signed, written down and checked.", "But it was not found again in the book."])
 
 
+def test_the_buttons_show_what_is_done_and_only_one_can_be_pressed(card, book, hello):
+    make, later = [("Make my signature", "now"), ("Try my signature", "later")], [("Signature made", "done"), ("Try my signature", "now")]
+    assert ck.action_steps() == make and "twice" in ck.action_question() and "PIN" in ck.action_question()
+    card.action({})
+    asked = list(hello.asked)
+    assert ck.action_steps() == later and "once" in ck.action_question() and "taskbar" in ck.action_question()
+    card.run({})
+    assert ck.action_steps() == later and hello.asked == asked + ["state"]                  # the buttons never ask Windows
+    hello.held.clear()
+    ck._seen["at"] = -1e9
+    assert card.run({}).status == "WARN" and ck.action_steps() == make                      # the key is gone: making one is the next step again
+    hello.next = 1
+    card.action({})
+    assert ck.action_steps() == later
+    (book.folder / bk.KEYS).write_text("{", encoding="utf-8")
+    assert ck.action_steps() == make
+
+
 def test_the_card_uses_the_book_of_this_user(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    assert ck._book().folder == tmp_path / "EverydayAI" / "signatures" and ck.run({}).status == "SKIP" and isinstance(ck.ACTION, str) and "PIN" in ck.ACTION_QUESTION
+    assert ck._book().folder == tmp_path / "EverydayAI" / "signatures" and ck.run({}).status == "SKIP"

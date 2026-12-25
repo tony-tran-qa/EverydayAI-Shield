@@ -142,8 +142,9 @@ When an AI tool acts with your permission, it writes down what you said: a numbe
 
 - **The list** shows the numbered approvals, newest first: number, time, active or ended, your words, what they cover, for which project, and which program wrote them down.
 - **You do not have to answer.** Shield works the same; a line without an answer simply counts as *reported*, the weakest kind of evidence.
-- **Show:** To check, Confirmed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.
-- **I said this** confirms the line. In the AI Evidence Report it then counts as *confirmed*, the strongest kind.
+- **Show:** To check, Confirmed, Signed, Disputed or All, each with its count. The page opens on **To check**, so a line you answered leaves the list. Lines are grouped by day: today is open, older days are folded, and a click opens or folds one.
+- **I said this** confirms the line. In the AI Evidence Report it then counts as *confirmed*.
+- **Sign these ...** signs all lines that are open on the page at once: Windows asks for your PIN, finger or face one time. It says "these are my words", for exactly the lines you see; a folded day is left out. They then count as *signed*, the strongest kind. When such a line is changed later, it says CHANGED, the card `own_signature` turns red, and it does not count any more. It needs a key first: **Make my signature** on the card `own_signature` (see [Your own signature](docs/OWN_SIGNATURE.md)).
 - **I didn't say this** (asks first) disputes it: you did not say it, or you meant something else. Actions that rest on it are then shown as not approved. It does not undo what was done. You can change your answer; the newest one counts.
 - **Make report...** asks for a project folder and makes the AI Evidence Report for the last 30 days (see `ai_evidence/README.md`). **Open report** shows it. It runs only when you press the button, stays on this PC and changes nothing in the project.
 - **Recovery sheet** makes and opens one page to print: what to do, in the right order, when the sign-in of an AI tool may be stolen. See [Recovery sheet](#recovery-sheet-if-an-ai-login-may-be-stolen).
@@ -287,7 +288,7 @@ It is **off** until you switch it on in the Configure tab, because it keeps copi
 2. Afterwards press **Look at the changes**. One page per file: the lines before (`-`) and now (`+`), and between which two scans it changed.
 3. **It is fine**, or **Put it back**.
 
-- **Known changes are not listed one by one:** a file that is now, byte for byte, what you pushed or what your last commit holds is explained by your git history. The card counts those with the commit, and names only the rest. The window shows the rest first. This says what the content is, not who typed it.
+- **Known changes are not listed one by one:** a file that is now, byte for byte, what you pushed or what your last commit holds is explained by your git history. The card counts those with the commit, and names only the rest. In a settings file (`.json`), which often holds values of your own, every changed setting is compared by itself, and only the names of those that no commit holds are shown. The window shows the rest first. This says what the content is, not who typed it.
 - **Folders:** the same as for `project_safety` (its `folders` and `skip_folders`).
 - **Every scan** compares sizes and times and reads only files that are new or changed.
 - **Nothing is put back by itself.** A file is put back only while it still is what the page showed; if you worked on it since, it is left alone. What it held is kept first, so putting back can be undone too. A new file is moved to the undo folder, never deleted.
@@ -743,6 +744,7 @@ EverydayAI-Shield/
 ├── agent_text.py            # Hidden or odd text that is meant for an AI (instruction files, tool descriptions)
 ├── gui_gc.py                # Memory clean-up on the window's own thread only
 ├── gui_log.py               # Queue between the log and the Live Log tab (a log line never touches the window from another thread)
+├── signed_approvals.py      # Your signature under the approvals an AI tool wrote down
 ├── evidence_tab.py          # The AI Evidence tab: check approvals, make the evidence report
 ├── evidence_view.py         # What that tab shows and how it starts the report (no window code)
 ├── recovery.py              # The recovery sheet: what to do when an AI login may be stolen (accounts and steps in recovery.toml)

@@ -11,7 +11,8 @@ Nothing is put back by itself. A file is put back only while it still is what yo
 undo folder, never deleted. A name that can hold keys or passwords, and a file over 5 MB, is only listed. What git ignores is left out.
 
 PASS  - it looked. The card counts the changes that your git history does not explain: a file that is byte for byte what you pushed, or what your last commit
-        holds, is known (undo/explain.py). Those come last in the window and can be put back as well.
+        holds, is known (undo/explain.py). In a settings file (.json) every changed setting is compared by itself, and the card names those that no commit holds.
+        What is known comes last in the window and can be put back as well.
 ERROR - a folder could not be looked at or its copies could not be written.
 SKIP  - no folder to look at.
 
@@ -31,7 +32,7 @@ from undo.store import Store, UndoError
 CHECK_ID = "project_undo"
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {"severity": "LOW", "keep_days": 30, "keep_mb": 300}
-SHOWN, PAGES = 40, 200
+SHOWN, PAGES, NAMED = 40, 200, 3
 REVIEW_ALWAYS = "Look at the changes..."                                      # the button is there on a green card too
 ACTION = "Start from now"
 ACTION_QUESTION = ("Take your project folders as they are now as the new starting point?\n\nChanges made before this moment are then not shown any more. "
@@ -63,10 +64,10 @@ def _ignored_in(git: str):
     return ask
 
 
-def _explained(store, folder, found) -> dict:
-    """{path: which commit holds exactly this}"""
+def _explained(store, folder, found) -> tuple:
+    """-> ({path: which commit holds exactly this}, {path: (the commit, [changed settings that it does not hold])})"""
     git = git_program()
-    return explain.explain(folder, found, store.get, lambda repo, *args: ask_git(git, repo, *args)) if git and found else {}
+    return explain.explain(folder, found, store.get, lambda repo, *args: ask_git(git, repo, *args)) if git and found else ({}, {})
 
 
 def look(config: dict, store: Store) -> tuple:
@@ -86,10 +87,16 @@ def look(config: dict, store: Store) -> tuple:
 def run(config: dict) -> CheckResult:
     cfg, store = _cfg(config), Store()
     seen, notes, wrong = look(config, store)
-    known = {folder: _explained(store, folder, found) for folder, _now, found in seen}
+    known, same, notes_on = {}, {}, {}
+    for folder, _now, found in seen:
+        whole, some = _explained(store, folder, found)
+        done = {path: commit for path, (commit, left) in some.items() if not left}
+        known[folder], same[folder] = whole.keys() | done.keys(), whole
+        notes_on.update({(folder, path): ", " + _left(left) for path, (_commit, left) in some.items() if left})
+        notes += [f"{folder.name}: in {path} every changed setting is {commit}" for path, commit in done.items()]
     total = sum(len(found) for _f, _n, found in seen)
-    lines = [f"{folder.name}: {c.path} is {compare.WORDS[c.kind]}" + (f" (moved: {c.moved})" if c.moved else "") for folder, _now, found in seen for c in found if c.path not in known[folder]]
-    for folder, by in known.items():
+    lines = [f"{folder.name}: {c.path} is {compare.WORDS[c.kind]}" + (f" (moved: {c.moved})" if c.moved else "") + notes_on.get((folder, c.path), "") for folder, _now, found in seen for c in found if c.path not in known[folder]]
+    for folder, by in same.items():
         for one in dict.fromkeys(by.values()):
             notes.append(f"{folder.name}: {sum(v == one for v in by.values())} changed file(s) are exactly {one}")
     try:
@@ -109,6 +116,10 @@ def run(config: dict) -> CheckResult:
     if not seen:
         return CheckResult(CHECK_ID, "SKIP", cfg["severity"], "No project folder to look at", notes)
     return CheckResult(CHECK_ID, "PASS", cfg["severity"], _message(total, len(lines)), shown + notes)
+
+
+def _left(names) -> str:
+    return f"{len(names)} setting(s) that no commit holds: " + ", ".join(names[:NAMED]) + (f" and {len(names) - NAMED} more" if len(names) > NAMED else "")
 
 
 def _message(total: int, open_: int) -> str:
@@ -135,10 +146,19 @@ def action(config: dict) -> tuple:
 _shown: dict = {}                                                          # what the window showed: exactly that is accepted or put back
 
 
-def _item(store, folder, history, c, known=None) -> review.Item:
+def _known(path, whole, some) -> str:
+    if path in whole:
+        return f"Yes, exactly {whole[path]}"
+    if path not in some:
+        return "No commit holds this"
+    commit, left = some[path]
+    return _left(left) if left else f"Yes, every changed setting is {commit}"
+
+
+def _item(store, folder, history, c, known) -> review.Item:
     before, after = compare.seen_between(history, c)
     when = (f"between {before:%Y-%m-%d %H:%M} and {after:%H:%M}" if before and before.date() == after.date() else f"between {before:%Y-%m-%d %H:%M} and {after:%Y-%m-%d %H:%M}") if before and after else "not known"
-    facts = (("Folder", str(folder)), ("File", c.path), ("Changed", when), ("Known", f"Yes, exactly {known}" if known else "No commit holds this"))
+    facts = (("Folder", str(folder)), ("File", c.path), ("Changed", when), ("Known", known))
     does = {"changed": "The file gets the content it had at your starting point. What it holds now is kept.", "gone": "The file is made again as it was at your starting point.",
             "new": "The file is moved to the undo folder. It is not deleted."}[c.kind]
     no = compare.why_not(c)
@@ -154,9 +174,9 @@ def review_items(config: dict) -> list:
     _shown.clear()
     items, rows, histories = [], [], {}
     for folder, _now, found in seen:
-        by, histories[folder] = _explained(store, folder, found), compare.History(store, folder)
-        rows += [(folder, c, by.get(c.path)) for c in found]
-    for folder, c, known in sorted(rows, key=lambda r: r[2] is not None)[:PAGES]:       # what nobody wrote down comes first
+        (whole, some), histories[folder] = _explained(store, folder, found), compare.History(store, folder)
+        rows += [(folder, c, _known(c.path, whole, some)) for c in found]
+    for folder, c, known in sorted(rows, key=lambda r: r[2].startswith("Yes"))[:PAGES]:       # what nobody wrote down comes first
         item = _item(store, folder, histories[folder], c, known)
         _shown[item.key] = (folder, c)
         items.append(item)

@@ -261,17 +261,30 @@ def quiet_action(app, result) -> bool:
     return has_action(app, result) and result.status == "PASS" and result.check_id not in app._actions
 
 
+def action_steps(module) -> list:
+    """[(label, "done", "now" or "later")]. Most checks have one button; one with more steps says itself which are done and which one is next (its action_steps)."""
+    try:
+        steps = module.action_steps()
+        if sum(state == "now" for _label, state in steps) == 1:
+            return steps
+    except Exception:                                        # no steps of its own, or they cannot be told now: the one button is always right
+        pass
+    return [(module.ACTION, "now")]
+
+
 def action_button(app, body, result) -> None:
-    """The button of a check with something to do by hand (it has ACTION)."""
+    """The button of a check with something to do by hand (it has ACTION). With steps: what is done is ticked and green, what comes later is grey, and one can be pressed."""
     if not has_action(app, result):
         return
     module = app.engine.registry._checks[result.check_id]
     busy = result.check_id in app._actions
     row = tk.Frame(body, bg=body.cget("bg"))
     row.pack(fill="x", pady=(4, 0))
-    RoundButton(row, "Working. This can take a few minutes" if busy else module.ACTION, lambda: app._run_action(result.check_id, module), bg=COLORS["reviewed_bg"],
-                fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25),
-                state="disabled" if busy else "normal").pack(side="left")
+    fill, border, color = badge_colors("PASS")
+    for label, state in [("Working. This can take a few minutes", "later")] if busy else action_steps(module):
+        RoundButton(row, f"\u2713 {label}" if state == "done" else label, lambda: app._run_action(result.check_id, module), bg=COLORS["reviewed_bg"],
+                    fg=COLORS["reviewed_fg"], font=FONT_LABEL, height=24, padx=12, highlight=shade(COLORS["reviewed_bg"], 1.25), state="normal" if state == "now" else "disabled",
+                    disabled={"face": fill, "fg": color, "edge": shade(fill, 0.55), "border": border} if state == "done" else None).pack(side="left", padx=(0, 8))
 
 
 class GroupButton(RoundButton):
@@ -1210,9 +1223,9 @@ class EverydayAIShieldApp:
             if not chosen:
                 return
             call = lambda config: module.action(config, chosen)       # noqa: E731
-        elif not messagebox.askokcancel(name, module.ACTION_QUESTION, parent=self.root):
+        elif not messagebox.askokcancel(name, module.action_question() if hasattr(module, "action_question") else module.ACTION_QUESTION, parent=self.root):
             return
-        self.logger.info(f"{name}: started by you: {module.ACTION}")
+        self.logger.info(f"{name}: started by you: {next(label for label, state in action_steps(module) if state == 'now')}")
         box = self._actions[check_id] = {}
 
         def work():

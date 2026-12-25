@@ -159,6 +159,79 @@ def test_only_a_few_files_that_are_gone_are_looked_up(pc, monkeypatch):
     assert asked.count("log") == 1
 
 
+def settings(pc, name="config.json", **values):
+    import json
+    (pc / name).write_bytes(json.dumps(values, indent=1).encode())
+
+
+@pytest.fixture
+def conf(pc):
+    """The owner's settings file is never the same as the one in git: he has a value of his own."""
+    settings(pc, a={"x": 1, "y": [1]}, mine="git")
+    commit(pc, push=True)
+    settings(pc, a={"x": 1, "y": [1]}, mine="OWN")
+    pu.action({})
+    assert pu.run({}).message == "Nothing changed since your starting point"
+    return pc
+
+
+def test_a_settings_file_is_known_when_every_changed_setting_came_with_a_commit(conf):
+    settings(conf, a={"x": 2, "new": {"z": True}}, mine="git")
+    one = commit(conf)
+    settings(conf, a={"x": 2, "new": {"z": True}}, mine="OWN")               # x changed, y is gone, new.z came; mine did not change
+    r = pu.run({})
+    assert r.message == "Every change is in your git history (1 file(s) since your starting point)" and f"Demo: in config.json every changed setting is as in your commit {one} (not pushed yet)" in r.details
+    assert not any("exactly" in d for d in r.details)
+    item, = pu.review_items({})
+    assert dict(item.facts)["Known"] == f"Yes, every changed setting is as in your commit {one} (not pushed yet)"
+
+
+def test_only_the_settings_that_no_commit_holds_are_named(conf):
+    settings(conf, a={"x": 2, "y": [1]}, mine="git")
+    commit(conf, push=True)
+    settings(conf, a={"x": 2, "y": [1, 2]}, mine="OTHER SECRET")
+    (conf / "a.txt").write_bytes(b"by hand\n")
+    r = pu.run({})
+    assert r.message == "2 changed file(s) that no commit explains" and r.details[:2] == ["Demo: a.txt is changed", "Demo: config.json is changed, 2 setting(s) that no commit holds: a.y, mine"]
+    assert "SECRET" not in str(r.details) and [dict(i.facts)["Known"] for i in pu.review_items({})] == ["No commit holds this", "2 setting(s) that no commit holds: a.y, mine"]
+    settings(conf, a={"x": 2, "y": [1], "p": 1, "q": 1, "r": 1, "s": 1, "t": 1}, mine="OWN")
+    assert "5 setting(s) that no commit holds: a.p, a.q, a.r and 2 more" in pu.run({}).details[1]
+
+
+def test_the_commit_that_explains_the_most_is_named(conf):
+    settings(conf, a={"x": 2, "y": [1]}, mine="git")
+    first = commit(conf, push=True)
+    settings(conf, a={"x": 3, "y": [1]}, mine="git")
+    second = commit(conf)
+    for x, one in ((2, f"what you pushed, commit {first}"), (3, f"your commit {second} (not pushed yet)")):
+        settings(conf, a={"x": x, "y": [1]}, mine="OWN")
+        assert f"Demo: in config.json every changed setting is as in {one}" in pu.run({}).details
+
+
+@pytest.mark.parametrize("now", [b'{"a": 1, "a": 2}', b"{", b"[1]", b"7", b'{"a": "\xff"}', b'{"b":1}', b"{" + b'"a":{' * 100000])
+def test_what_cannot_be_told_is_not_known(now):
+    held = '{"a": 2, "b": 1}'
+    assert explain.settings_left('{"b": 1}', now.decode("utf-8", "replace"), held) is None
+
+
+def test_values_are_told_apart_by_kind():
+    for before, now in (("1", "true"), ("1", "1.0"), ("0", "false"), ("null", '""'), ("{}", "[]"), ("[1, 2]", "[2, 1]")):
+        assert explain.settings_left(f'{{"a": {before}}}', f'{{"a": {now}}}', f'{{"a": {before}}}') == ["a"]
+        assert explain.settings_left(f'{{"a": {before}}}', f'{{"a": {now}}}', f'{{"a": {now}}}') == []
+    assert explain.settings_left('{"a": {"b": 1}, "c": 1}', '{"c": 1}', '{"a": {"b": 1}, "c": 1}') == ["a.b"]                    # taken out, but the commit has it
+
+
+def test_only_small_settings_files_are_looked_into(conf, monkeypatch):
+    settings(conf, a={"x": 2}, mine="git")
+    settings(conf, name="other.txt", a=1)
+    commit(conf, push=True)
+    settings(conf, a={"x": 2}, mine="OWN")
+    assert pu.run({}).message.startswith("Every change")
+    monkeypatch.setattr(explain, "MAX_SETTINGS", 10)
+    assert pu.run({}).details[0] == "Demo: config.json is changed"
+    assert explain.Repo(lambda *a: "", conf).settings("other.txt", b"{}", b"{}") is None
+
+
 def test_an_odd_answer_is_no_commit(tmp_path):
     (tmp_path / ".git").mkdir()
     repo = explain.Repo(lambda folder, *args: "--output=x" if args[0] == "rev-parse" else "odd\tline\0100644 blob\tb\0", tmp_path)

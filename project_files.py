@@ -33,7 +33,7 @@ def git_program(env=None) -> str:
 
 
 def ask_git(git: str, repo: Path, *args) -> str | None:
-    """git's answer, None when it has none. Only commands that read: no file content, no lock, no helper program, no network."""
+    """git's answer, None when it has none. Only commands that read: no lock, no helper program, no network. The content of a file is asked for by undo only."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     try:
         done = run_hidden([git, "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(repo), *args], capture_output=True, text=True,

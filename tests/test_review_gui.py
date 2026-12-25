@@ -200,6 +200,34 @@ def test_without_a_refuse_there_is_no_second_button(box):
     assert not w.refuse_btn.winfo_manager()
 
 
+def test_steps_that_are_done_are_ticked_and_one_can_be_pressed(root, shield, monkeypatch):                    # noqa: F811
+    asked = []
+    monkeypatch.setattr(shield.messagebox, "askokcancel", lambda *a, **k: asked.append(a[1]))
+    module = types.SimpleNamespace(ACTION="Make", action_question=lambda: "Which?", action_steps=lambda: [("Made", "done"), ("Try", "now"), ("Then", "later")], action=None)
+    app = types.SimpleNamespace(root=root, _actions={}, engine=types.SimpleNamespace(registry=types.SimpleNamespace(_checks={"c": module})))
+    app._run_action = lambda *a: shield.EverydayAIShieldApp._run_action(app, *a)
+
+    def buttons():
+        body = tk.Frame(root)
+        body.pack()
+        shield.action_button(app, body, CheckResult("c", "PASS", "HIGH", "m", []))
+        root.update()
+        return [w for w in walk(body) if type(w).__name__ == "RoundButton"]
+    done, now, later = buttons()
+    assert [(b.cget("text"), b.cget("state")) for b in (done, now, later)] == [("\u2713 Made", "disabled"), ("Try", "normal"), ("Then", "disabled")]
+    assert done._face_colors()[1] == shield.badge_colors("PASS")[2] != later._face_colors()[1]
+    done.invoke()
+    later.invoke()
+    assert asked == []
+    now.invoke()
+    assert asked == ["Which?"]
+    for odd in (lambda: 1 / 0, lambda: [("a", "done")], lambda: None):                 # then the one button is there as before
+        module.action_steps = odd
+        assert [(b.cget("text"), b.cget("state")) for b in buttons()] == [("Make", "normal")]
+    app._actions["c"] = {}
+    assert [b.cget("state") for b in buttons()] == ["disabled"]
+
+
 def test_the_button_of_a_check_asks_first_works_once_and_shows_the_result(root, shield, monkeypatch):           # noqa: F811
     said, asked, runs, answer = [], [], [], [False]
     monkeypatch.setattr(shield.messagebox, "askokcancel", lambda *a, **k: asked.append(a[1]) or answer[0])
