@@ -1,4 +1,4 @@
-"""How to update the Python packages that have a weakness: which other packages stand in the way, which ones to try afterwards, the whole command, and the way back.
+"""How to update what has a weakness. For programs: the winget command. For Python packages: which other packages stand in the way, which ones to try afterwards, the whole command, and the way back.
 
 "Update cryptography to 50.0.0 or newer" is no help when msal accepts only versions below 49. What each package accepts is in its own description on this PC, so nothing is
 downloaded and nothing is asked. Shield only shows the commands, it never runs them. The names and versions come partly from public lists: what does not look like one never gets into a command.
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import versions
 
+PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()-]*")
 NAME, VERSION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*"), re.compile(r"\d[A-Za-z0-9.]*")
 SHOWN = 3
 
@@ -51,6 +52,14 @@ def python_command(executable=None) -> str:
     exe = Path(executable or sys.executable)
     text = str(exe.with_name("python.exe") if exe.name.lower() == "pythonw.exe" else exe)
     return f'"{text}"' if " " in text else text
+
+
+def program_commands(found) -> list:
+    """`found`: [(rule, what was found)]. The winget command for the installed programs that need an update; Windows' own name of the program is what winget looks for."""
+    names = sorted({r.name for r, _what in found if r.kind == "program" and r.close.startswith("Update ") and PROGRAM.fullmatch(r.name)})
+    if not names:
+        return []
+    return ["Programs that winget knows can be updated in a Command Prompt (for the others, use the program's own update): " + " & ".join(f'winget upgrade --name "{n}" --exact' for n in names)]
 
 
 def advice(rules, here, executable=None) -> tuple:

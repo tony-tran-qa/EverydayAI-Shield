@@ -181,3 +181,9 @@ green = "Nothing was found. Nothing to do."
 orange = "A tool that you accepted ran a hidden-looking command with a web address. Read the text in the details. If you did not ask for it, treat it as red."
 yellow = "An exception in your settings fits no task any more. Take it out of the settings."
 red = "A hidden command, a planned task or an automatic start looks harmful. Find out what made it before you remove it, and scan the PC with your antivirus."
+
+[windows_accounts]
+shows = "Did somebody add an account, an administrator, or a way to sign in from another PC?"
+green = "Nobody new. The details list who is there. Read that list once."
+yellow = "There is a new account. If you or a program of yours made it, press Check and accept and type a reason."
+red = "There is a new administrator. If you did not make it, disconnect the PC from the network first, then follow the card."

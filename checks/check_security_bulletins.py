@@ -95,6 +95,7 @@ def run(config: dict) -> CheckResult:
     names = ", ".join(r.name for r, _w in waiting)
     _open.update(hits=len(hits), drafts=len(drafts))
     more, commands = upgrade.advice([r for r, _w in hits], here)
+    commands += upgrade.program_commands(hits)
     lines = [f"[{'!' if r.urgent else '~'}] {r.title} (found: {what}). {r.close} {more.get(r.id, '')}".rstrip() for r, what in hits]
     lines += [f"[{'!' if r.urgent else '~'}] New check waits for you: {r.title}" for r in sorted(drafts, key=lambda r: not r.urgent)]
     days = _days_ago(last["when"]) if last else None

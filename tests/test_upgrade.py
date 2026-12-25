@@ -92,3 +92,11 @@ def test_a_path_with_a_space_is_quoted_and_this_python_can_be_read():
     assert upgrade.python_command("/opt/my python/python3") in ('"/opt/my python/python3"', '"\\opt\\my python\\python3"') and upgrade.python_command("python") == "python"
     assert upgrade.python_command("pythonw.exe") == "python.exe" and upgrade.python_command()
     assert any(who == "pytest" for who, _v, _s in inventory.Inventory().python_uses["pluggy"])
+
+
+def test_a_program_gets_the_winget_command():
+    def program(name, close="Update it."):
+        return make(id=name, kind="program", name=name, title="t", close=close, ranges=[{"from": "", "below": "2", "upto": ""}]), "x"
+    line, = upgrade.program_commands([program("Git"), program("7-Zip 24.09 (x64)"), program("Git"), program("Gone", "Remove it."), program('x" & calc & "'), program("a%PATH%"), (rule("cryptography"), "x")])
+    assert line.endswith(': winget upgrade --name "7-Zip 24.09 (x64)" --exact & winget upgrade --name "Git" --exact') and "own update" in line
+    assert upgrade.program_commands([program("Gone", "Remove it."), (rule("cryptography"), "x")]) == []

@@ -609,11 +609,12 @@ def test_the_card_says_who_stands_in_the_way_of_an_update_and_gives_the_command(
     pc.now = here(python={"cryptography": "46.0.5", "msal": "1.34.0"}, programs=[("Tool", "1.0", "")])
     pc.now.python_uses = upgrade.uses(dists)
     crypto = rule(id="c", kind="python", name="cryptography", state="on", close="Update cryptography.", ranges=[{"from": "", "below": "50.0.0", "upto": ""}], links=["https://osv.dev/x"])
-    saved(rule(state="on"), crypto)
+    saved(rule(state="on", close="Update Tool."), crypto)
     r = ck.run({})
-    assert r.status == "WARN" and any("msal 1.34.0 accepts only cryptography <49" in d for d in r.details) and "[~] t (found: Tool 1.0). Update." in r.details
-    tool, first, command, back = r.remediation.split("\n")
-    assert tool == "Update." and first.startswith("Update cryptography. msal 1.34.0") and first.endswith(" https://osv.dev/x")
+    assert r.status == "WARN" and any("msal 1.34.0 accepts only cryptography <49" in d for d in r.details) and "[~] t (found: Tool 1.0). Update Tool." in r.details
+    tool, first, command, back, program = r.remediation.split("\n")
+    assert program.endswith('winget upgrade --name "Tool" --exact')
+    assert tool == "Update Tool." and first.startswith("Update cryptography. msal 1.34.0") and first.endswith(" https://osv.dev/x")
     assert command.endswith('"cryptography>=50.0.0" msal') and back.endswith("cryptography==46.0.5 msal==1.34.0")
 
 

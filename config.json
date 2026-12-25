@@ -267,6 +267,11 @@
       "severity": "MEDIUM",
       "description": "Compares a few Windows settings with what they should be: disk encryption, Secure Boot, memory integrity, protection of the sign-in process, UAC, Remote Desktop. Read-only; it changes nothing."
     },
+    "windows_accounts": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Tells you when there is a new administrator, a new Windows account, or a new person who may use Remote Desktop. The first scan writes down who is there. Read-only; it reads names, not passwords."
+    },
     "project_undo": {
       "enabled": false,
       "severity": "LOW",

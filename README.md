@@ -28,6 +28,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `security_bulletins` | HIGH | A published weakness concerns this PC: checks that came from Microsoft, CISA or OSV bulletins, or from you, and that you switched on. See [Security bulletins](#security-bulletins-does-a-new-weakness-concern-this-pc) |
 | `house_rules` | MEDIUM | Did an AI agent do something you told it never to do? Your standing rules as patterns over commits and logged commands. See [House rules](#house-rules-did-the-ai-keep-to-them) |
 | `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
+| `windows_accounts` | HIGH | A new administrator, a new Windows account that is switched on, or a new person who may use Remote Desktop. The first scan writes down who is there; a new one is accepted on the card with a reason |
 | `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
 | `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
 | `agent_gate_hooks` | HIGH | The agent gate's hooks were connected to Claude Code and one is gone, cannot work any more, or is switched off by a setting. SKIP while the gate was never connected. See [Agent gate hooks](#agent-gate-hooks-is-the-gate-still-connected) |
@@ -791,6 +792,7 @@ EverydayAI-Shield/
 │   ├── check_agent_instructions.py       # Hidden text and harmful lines in the files that AI agents obey
 │   ├── check_house_rules.py              # Did an AI agent break one of your standing rules
 │   ├── check_pc_settings.py              # Disk encryption, Secure Boot, UAC and other Windows settings
+│   ├── check_windows_accounts.py         # A new account, administrator or Remote Desktop user
 │   ├── check_project_undo.py             # What changed since your starting point, and putting a file back
 │   ├── check_project_safety.py           # Vanished files, a lost git history, and work that is only on this PC
 │   ├── check_localhost_port_scan.py      # Unexpected local services

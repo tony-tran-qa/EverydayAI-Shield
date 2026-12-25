@@ -18,6 +18,8 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 - **Parts inside a program:** a weakness in Brotli, OpenSSL and others is now also looked for in Node.js, which carries them in itself (`bulletins/products.toml`).
 - **Known answers** (`[[answer]]` in `bulletins/products.toml`): when the public record does not say whether a program has the fix, one block with the fixed versions settles it. Versions that a record writes as `>= 2.45.0, < 2.45.4` are now compared too.
 - **Fixed:** after a card's button had finished, the new scan waited until you clicked OK on the message.
+- **Windows accounts** (`checks/check_windows_accounts.py`): a new administrator is a FAIL, a new account or a new Remote Desktop user a WARN, until you accept it with a reason. Read-only, without administrator rights.
+- **How to update a program:** for a program with a published weakness the card also shows the winget command, for programs that winget knows.
 - **Browser extensions and new ports can be accepted on the card**, with a reason. An extension is accepted with the rights it has now; when it asks for one more, it is reported again. The Nmap card clears at once, without a new scan.
 - **Fewer questions about Windows itself:** a service is recognised by its service entry, without administrator rights (`port_owner.py`), and the port of the genuine print spooler is explained.
 - **The name of a Windows program is not enough any more:** a listening program that is called svchost.exe or the like, but runs from another place, is a FAIL.
