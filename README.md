@@ -741,6 +741,7 @@ EverydayAI-Shield/
 ├── house_rules.toml         # What an AI agent must never do
 ├── pc_settings.toml         # The Windows settings that pc_settings compares
 ├── undo/                    # Copies of project files: what changed since the starting point, and putting a file back
+├── process_facts.py         # What Windows itself knows about a process: program, command line, folder, start
 ├── project_files.py         # Your project folders, and git asked in a way that only reads
 ├── mcp_tools/               # MCP tools: finding the servers, asking one for its list, and what you accepted
 ├── agent_text.py            # Hidden or odd text that is meant for an AI (instruction files, tool descriptions)

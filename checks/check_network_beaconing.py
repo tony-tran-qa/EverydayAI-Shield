@@ -10,12 +10,13 @@ Red flags:
 An address often has no useful name of its own, so the check also looks at the names this PC asked for (Windows' own DNS memory, read-only, nothing is
 sent). A listed site found only that way is a WARN: one address can serve many sites. Settings (checks -> network_beaconing): use_dns_cache (true).
 
-A product of yours can sign a note for each connection (Sign-And-Recognize, products/). When you allowed that product with your own signature, the connection
-is known and the card names the product. A site on the suspicious list is reported all the same.
+A product of yours can sign a note for each connection (Sign-And-Recognize, products/). When you allowed that product with your own signature, and Windows
+confirms that the connection belongs to it, the connection is known and the card names the product. A site on the suspicious list is reported all the same.
 """
 
 import json
 import subprocess
+import process_facts
 from process_utils import own_processes, run_hidden
 import re
 import ipaddress
@@ -230,6 +231,8 @@ def run(config: dict) -> CheckResult:
 
     details.append(f"Active AI process connections: {len(ai_conns)}")
     own, notes = own_processes(), product_notes()
+    signed_by = {str(n.pid) for n in notes}
+    facts = {c["pid"]: process_facts.facts(c["pid"]) for c in ai_conns if c["pid"] in signed_by}          # at once: a short run may be over soon
     asked = asked_names() if config.get("checks", {}).get(check_id, {}).get("use_dns_cache", True) else {}
 
     for conn in ai_conns:
@@ -268,7 +271,11 @@ def run(config: dict) -> CheckResult:
                 details.append(f"    [ok] {remote} is a current address of a known AI vendor host")
                 is_safe = True
         if not is_safe and (note := permits.explains(notes, conn["pid"], {hostname, *asked.get(_normalize_ip(remote), ())}, _normalize_ip(remote), addresses_of)):
-            details.append(f"    [ok] {note.product} signed for it: {note.host}" + (f" ({' '.join(note.why.split())})" if note.why.strip() else ""))
+            if not permits.confirmed(note, facts.get(conn["pid"])):
+                warnings.append(f"{proc} (PID {conn['pid']}) -> {hostname}: there is a note of {note.product}, but "
+                                + ("Windows says that this is another program" if facts.get(conn["pid"]) else "Windows could not confirm the program: it is over, or cannot be looked at"))
+                continue
+            details.append(f"    [ok] {note.product} signed for it, and Windows confirms the program: {note.host}" + (f" ({' '.join(note.why.split())})" if note.why.strip() else ""))
             is_safe = True
         if not is_safe and hostname != remote:
             # Unknown domain -- warn

@@ -4,14 +4,17 @@ One product cannot always tell what another one is doing. Then it does not guess
 
 ## The example it was made for
 
-Network Beaconing sees `python.exe` connected to a website that it does not know. It could be your own program, or something bad: from outside both look the same. With Sign-And-Recognize your program leaves a signed note, and the card says: `[ok] JobGuard signed for it: web.archive.org (old copies of a company's site)`.
+Network Beaconing sees `python.exe` connected to a website that it does not know. It could be your own program, or something bad: from outside both look the same. With Sign-And-Recognize your program leaves a signed note, and the card says: `[ok] JobGuard signed for it, and Windows confirms the program: web.archive.org (old copies of a company's site)`.
 
 ## How it works
 
-1. **The product asks.** It copies one file (`products/sign_and_recognize.py`, no dependencies) and says its name, the websites, and why.
-2. **You answer, once.** The card `product_notes` turns yellow. **Recognize a product...** shows what it asks for, and Windows asks for your PIN. That is [your own signature](OWN_SIGNATURE.md) under the permit: name, websites and the product's key. None of them can be changed without your PIN. When the product wants more later, it asks again.
+1. **The product asks.** It copies one file (`products/sign_and_recognize.py`, no dependencies) and says its name, its folder, the websites, and why.
+2. **You answer, once.** The card `product_notes` turns yellow. **Recognize a product...** shows what it asks for, and Windows asks for your PIN. That is [your own signature](OWN_SIGNATURE.md) under the permit: name, folder, websites and the product's key. None of them can be changed without your PIN. When the product wants more later, it asks again.
 3. **The product signs each connection**, right before it makes it: time, process number, website, reason. No PIN, no waiting.
-4. **Shield recognises it** when all of this is true: the permit is as you signed it, the seal is right, the note is from the same process and less than an hour old, and the website is one that you allowed.
+4. **Shield recognises it** when all of this is true: the permit is as you signed it, the seal is right, the note is less than an hour old, and the website is one that you allowed.
+5. **Windows confirms it.** Shield asks Windows, not the product, which process owns the connection and what it was started from. It must be the process in the note, started from the product's own folder before the note was written. A note from any other program explains nothing and is shown.
+
+So three know each other: you signed for the product, the product signs for what it does, and Windows confirms that it is the product.
 
 ```python
 from sign_and_recognize import Product
@@ -31,6 +34,7 @@ me.did("web.archive.org", "old copies of a company's site")
 
 ## Rules for a product
 
+- Start it from its own folder: `python -m product` in the project folder, `python path\to\product\main.py`, or its own .exe. Code given in the command line itself (`python -c`) cannot be recognised.
 - `did` never raises an error and never waits. On a PC without Shield it does nothing.
 - Give the name of the website, never the full address: an address can hold what you searched for.
 - One permit for one product. Do not share a key.

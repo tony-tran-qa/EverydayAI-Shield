@@ -4,7 +4,7 @@
     me = Product("JobGuard", hosts=["web.archive.org"], why="looks up companies")      # hosts=["*"]: any website; each one is named in the note
     me.did("web.archive.org", "old copies of a company's site")                         # right before the connection
 
-The first line asks Shield to recognise the product. You answer in Shield, once, with your PIN. Until then, and on a PC without Shield, `did` does nothing.
+The first line asks Shield to recognise the product, started from this folder (or `folder=`). You answer in Shield, once, with your PIN. Until then, and on a PC without Shield, `did` does nothing.
 Each note is one signed line in %USERPROFILE%\\EverydayAI\\products\\<name>. It holds the name of the host, never a full address, and it never leaves this PC.
 A product must never fail because of this file, so nothing here raises an error.
 """
@@ -34,10 +34,10 @@ def seal(key: str, said: str) -> str:
 
 
 class Product:
-    def __init__(self, name: str, hosts, why: str, root=None, clock=time.time):
+    def __init__(self, name: str, hosts, why: str, folder=None, root=None, clock=time.time):
         self.name, self._clock = str(name), clock
         self.folder = Path(root or default_root()) / self.name
-        self._ask({"name": self.name, "hosts": sorted({str(h).lower() for h in hosts}), "why": str(why)[:MAX_TEXT]})
+        self._ask({"name": self.name, "hosts": sorted({str(h).lower() for h in hosts}), "why": str(why)[:MAX_TEXT], "folder": str(folder or Path(__file__).resolve().parent)})
 
     def _ask(self, request: dict):
         """Write down what the product would like, when it is new. Only the owner can answer, in Shield."""

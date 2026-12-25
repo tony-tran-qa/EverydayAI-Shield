@@ -4,12 +4,15 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from own_signature import book as bk
 from own_signature import hello as hl
+from process_facts import Facts
 from products import permits as pm
 from products import sign_and_recognize as sr
 from tests import signing_stand_in as hand
@@ -24,16 +27,17 @@ T = 1_770_000_000.0
 @pytest.fixture
 def pc(tmp_path, monkeypatch):
     class Pc:
-        home, root, now, hello = tmp_path / "EverydayAI", tmp_path / "EverydayAI" / "products", [T], hand.StandIn()
+        home, root, now, hello, app = tmp_path / "EverydayAI", tmp_path / "EverydayAI" / "products", [T], hand.StandIn(), tmp_path / "apps" / "one"
 
         def product(self, name="JobGuard", hosts=("web.archive.org",), why="looks up companies"):
-            return sr.Product(name, hosts, why, self.root, lambda: self.now[0])
+            return sr.Product(name, hosts, why, self.app, self.root, lambda: self.now[0])
 
         def yes(self, *names):
             choices = dict(ck.action_choices({}))
             return ck.action({}, names or list(choices))
     box = Pc()
     box.home.mkdir()
+    box.app.mkdir(parents=True)
     box.book = bk.Book(box.home / "signatures", box.hello)
     box.permits = pm.Permits(box.root, box.book, lambda: box.now[0])
     monkeypatch.setattr(ck, "_permits", lambda: box.permits)
@@ -50,14 +54,14 @@ def test_the_whole_way(pc):
     assert pc.yes() == (False, ["There is no key yet. Make it on the card Own Signature first."])
     pc.book.new_key()
     (name, question), = ck.action_choices({})
-    assert name == "JobGuard" and "web.archive.org" in question and "looks up companies" in question and "PIN" in question
+    assert name == "JobGuard" and "web.archive.org" in question and "looks up companies" in question and "PIN" in question and str(pc.app) in question
     assert pc.yes() == (True, ["S-0001: JobGuard may connect to web.archive.org."]) and pc.hello.asked == ["create", "sign"]
     assert ck.run({}).status == "PASS" and ck.action_choices({}) == []
     assert me.did("Web.Archive.org.", "old copies") is True
     notes, bad = pc.permits.notes()
-    assert notes == [pm.Note("JobGuard", T, os.getpid(), "web.archive.org", "old copies")] and bad == 0
+    assert notes == [pm.Note("JobGuard", T, os.getpid(), "web.archive.org", "old copies", str(pc.app))] and bad == 0
     r = ck.run({})
-    assert r.message == "1 product(s) sign what they do" and r.details == ["JobGuard may explain: web.archive.org. 1 note(s) in the last hour"]
+    assert r.message == "1 product(s) sign what they do" and r.details == [f"JobGuard (in {pc.app}) may explain: web.archive.org. 1 note(s) in the last hour"]
     text = "".join(p.read_text(encoding="utf-8") for p in (pc.root / "JobGuard").iterdir() if p.name != "key")
     assert (pc.root / "JobGuard" / "key").read_text() not in text
 
@@ -192,13 +196,13 @@ def test_which_note_explains_a_connection():
     assert pm.explains(many, 7, set(), "1.1.1.1", find) is None and len(asked) == pm.MAX_ASKED and asked[0] == "h59.org"
 
 
-@pytest.mark.parametrize("change", [{"hosts": []}, {"hosts": "a.org"}, {"hosts": {"a.org": 1}}, {"hosts": ["org"]}, {"hosts": ["1.2.3.4"]}, {"hosts": ["a.org"] * 51}, {"hosts": [7]}, {"hosts": ["A.org"]}, {"hosts": ["*.org"]}, {"why": 7}, {"name": "Other"}, {"more": 1}])
+@pytest.mark.parametrize("change", [{"hosts": []}, {"hosts": "a.org"}, {"hosts": {"a.org": 1}}, {"hosts": ["org"]}, {"hosts": ["1.2.3.4"]}, {"hosts": ["a.org"] * 51}, {"hosts": [7]}, {"hosts": ["A.org"]}, {"hosts": ["*.org"]}, {"why": 7}, {"name": "Other"}, {"more": 1}, {"folder": 7}, {"folder": "apps/one"}, {"folder": os.path.abspath(os.sep)}, {"folder": os.path.join(tempfile.gettempdir(), "a", "b", "is not there")}])
 def test_a_request_that_is_not_in_order_is_not_offered(pc, change):
     pc.product()
     path = pc.root / "JobGuard" / "request.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
     r = ck.run({})
-    assert r.status == "WARN" and r.message == "Something here is not as it should be" and r.details[0].startswith("[~] JobGuard: its request") + r.details[0].startswith("[~] JobGuard: it names") == 1 and ck.action_choices({}) == []
+    assert r.status == "WARN" and r.message == "Something here is not as it should be" and r.details[0].startswith("[~] JobGuard: its request") + r.details[0].startswith(("[~] JobGuard: it names", "[~] JobGuard: its own folder")) == 1 and ck.action_choices({}) == []
     path.write_text("{")
     assert "cannot be read" in ck.run({}).details[0]
 
@@ -239,11 +243,11 @@ def test_a_no_from_windows_allows_nothing(pc, monkeypatch):
 # ---- the product's half never disturbs the product
 
 def test_without_shield_nothing_is_left_behind(tmp_path):
-    me = sr.Product("P", ["a.org"], "w", tmp_path / "none" / "products")
+    me = sr.Product("P", ["a.org"], "w", None, tmp_path / "none" / "products")
     assert me.did("a.org") is False and not list(tmp_path.iterdir())
     for name in ("", "a/b", "..", "x" * 40):
         (tmp_path / "E").mkdir(exist_ok=True)
-        assert sr.Product(name, ["a.org"], "w", tmp_path / "E" / "products").did("a.org") is False
+        assert sr.Product(name, ["a.org"], "w", None, tmp_path / "E" / "products").did("a.org") is False
     assert not list((tmp_path / "E").iterdir())
 
 
@@ -255,7 +259,7 @@ def test_faults_stay_inside(pc, monkeypatch):
     assert me.did("web.archive.org") is False
     monkeypatch.undo()
     monkeypatch.setattr(Path, "mkdir", lambda *a, **k: (_ for _ in ()).throw(PermissionError()))
-    sr.Product("New", ["a.org"], "w", pc.root).did("a.org")
+    sr.Product("New", ["a.org"], "w", None, pc.root).did("a.org")
 
 
 def test_the_notes_stay_small_and_old_days_go(pc, monkeypatch):
@@ -299,9 +303,10 @@ def test_the_products_half_works_alone_in_another_program(pc, tmp_path):
     """It is copied into another project, so it may need nothing of Shield."""
     pc.book.new_key()
     pc.now[0] = __import__("time").time()
+    (tmp_path / "app").mkdir()
+    pc.app = tmp_path / "app"
     pc.product()
     pc.yes()
-    (tmp_path / "app").mkdir()
     (tmp_path / "app" / "sign_and_recognize.py").write_bytes((ROOT / "products" / "sign_and_recognize.py").read_bytes())
     code = "import os\nfrom sign_and_recognize import Product\nprint(os.getpid(), Product('JobGuard', ['web.archive.org'], 'looks up companies').did('web.archive.org', 'é'))"
     env = {**os.environ, "USERPROFILE": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": ""}
@@ -309,6 +314,23 @@ def test_the_products_half_works_alone_in_another_program(pc, tmp_path):
     pid, ok = done.stdout.split()
     note, = pc.permits.notes()[0]
     assert ok == "True" and note.pid == int(pid) and note.why == "é"
+
+
+def test_a_folder_that_takes_in_too_much_or_leads_out_is_refused(pc, monkeypatch):
+    (pc.app / "a" / "b" / "c" / "d").mkdir(parents=True)
+    monkeypatch.chdir(pc.app)
+    good = {"name": "P", "hosts": ["a.org"], "why": "", "folder": str(pc.app)}
+    assert pm.good_request(good, "P") == ""
+    for folder in (os.path.join("a", "b", "c", "d"), os.path.dirname(os.path.dirname(str(pc.app))) + os.sep + "..", str(pc.app) + os.sep + "..", os.path.abspath(os.sep) + "tmp"):
+        assert "folder" in pm.good_request({**good, "folder": folder}, "P"), folder
+
+
+def test_a_note_needs_the_word_of_windows(pc):
+    (pc.app / "main.py").write_text("")
+    note = pm.Note("P", T, 7, "a.org", "", str(pc.app))
+    one = lambda **k: Facts(**{"program": "/x/python.exe", "started_with": ("python", "main.py"), "folder": str(pc.app), "since": T - 1, **k})
+    assert pm.confirmed(note, one()) and pm.confirmed(note, one(since=T + pm.CLOCK))
+    assert not pm.confirmed(note, None) and not pm.confirmed(note, one(since=T + pm.CLOCK + 0.1)) and not pm.confirmed(note, one(folder=str(pc.home))) and not pm.confirmed(replace(note, folder=str(pc.home)), one())
 
 
 def test_the_card_uses_the_folder_of_this_user(monkeypatch, tmp_path):

@@ -27,13 +27,15 @@ def conn(host_ip="52.1.2.3", proc="node.exe", port="443"):
             "remote_ip": host_ip, "remote_port": port, "remote_host": ""}
 
 
-def run_with(monkeypatch, conns, hostnames=None, config=CONFIG, asked=None, notes=()):
+def run_with(monkeypatch, conns, hostnames=None, config=CONFIG, asked=None, notes=(), confirmed=True):
     """hostnames maps remote_ip -> reverse-DNS name; unmapped IPs resolve to themselves."""
     hostnames = hostnames or {}
     monkeypatch.setattr(nb, "get_ai_connections", lambda procs: conns)
     monkeypatch.setattr(nb, "reverse_lookup", lambda ip: hostnames.get(ip, ip))
     monkeypatch.setattr(nb, "asked_names", lambda: dict(asked or {}))
     monkeypatch.setattr(nb, "product_notes", lambda: list(notes))
+    monkeypatch.setattr(nb.process_facts, "facts", lambda pid: "facts of " + pid if confirmed is not None else None)
+    monkeypatch.setattr(nb.permits, "confirmed", lambda note, facts: bool(confirmed) and facts == "facts of 10")
     return nb.run(config)
 
 
@@ -287,7 +289,20 @@ class TestAProductSignedForIt:
 
     def test_a_connection_with_a_note_is_known_and_the_product_is_named(self, monkeypatch):
         r = run_with(monkeypatch, [conn("207.241.237.3", "python.exe")], {"207.241.237.3": "web.archive.org"}, notes=[self.NOTE])
-        assert r.status == "PASS" and "    [ok] JobGuard signed for it: web.archive.org (old copies of a site)" in r.details
+        assert r.status == "PASS" and "    [ok] JobGuard signed for it, and Windows confirms the program: web.archive.org (old copies of a site)" in r.details
+
+    def test_a_note_that_windows_does_not_confirm_explains_nothing_and_is_shown(self, monkeypatch):
+        for confirmed, text in ((False, "Windows says that this is another program"), (None, "could not confirm the program")):
+            r = run_with(monkeypatch, [conn("207.241.237.3", "python.exe")], {"207.241.237.3": "web.archive.org"}, notes=[self.NOTE], confirmed=confirmed)
+            assert r.status == "WARN" and "there is a note of JobGuard" in r.details[-1] and text in r.details[-1] and len([d for d in r.details if d.startswith("[~]")]) == 1 and not any("[ok]" in d for d in r.details)
+
+    def test_windows_is_asked_only_about_a_process_with_a_note(self, monkeypatch):
+        asked = []
+        run_with(monkeypatch, [], notes=[self.NOTE])
+        monkeypatch.setattr(nb, "get_ai_connections", lambda procs: [conn("1.1.1.1"), {**conn("1.1.1.2"), "pid": "11"}])
+        monkeypatch.setattr(nb.process_facts, "facts", asked.append)
+        nb.run(CONFIG)
+        assert asked == ["10"]
 
     def test_a_known_place_needs_no_note(self, monkeypatch):
         note = nb.permits.Note("JobGuard", 1.0, 10, "api.anthropic.com", "")

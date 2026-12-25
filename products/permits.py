@@ -2,6 +2,7 @@
 
 A product asks (request.json). The owner answers with his own signature (own_signature): the permit names the product, its hosts and its key, so none of them can be changed without his PIN.
 The product then signs a note for each connection with that key. A note counts when the permit is as it was signed, the seal is right, it is recent, and the host is one of the permit's.
+A note explains a connection only when Windows confirms the product as well: the process that owns the connection was started from the product's own folder, before the note was written.
 """
 from __future__ import annotations
 
@@ -13,10 +14,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import process_facts
 from own_signature.book import Book, BookError, digest
 from products.sign_and_recognize import HOST, NAME, default_root, seal
 
 KIND, ANY = "products", "*"
+CLOCK = 2                                             # seconds the two clocks may differ
 FRESH = 3600                                          # seconds a note explains a connection of the same process
 MAX_HOSTS, MAX_ASKED, READ = 50, 20, 2 * 1024 * 1024
 
@@ -28,6 +31,7 @@ class Note:
     pid: int
     host: str
     why: str
+    folder: str = ""                                  # the product's own folder, from the permit
 
 
 @dataclass
@@ -42,10 +46,12 @@ class Found:
 
 def good_request(data, name: str) -> str:
     """What is wrong with a request, or ""."""
-    if not isinstance(data, dict) or set(data) != {"name", "hosts", "why"} or data["name"] != name or not isinstance(data["why"], str) or not isinstance(data["hosts"], list):
+    if not isinstance(data, dict) or set(data) != {"name", "hosts", "why", "folder"} or data["name"] != name or not isinstance(data["why"], str) or not isinstance(data["hosts"], list):
         return "its request cannot be read"
     if not data["hosts"] or len(data["hosts"]) > MAX_HOSTS or not all(isinstance(h, str) and (h == ANY or HOST.fullmatch(h)) for h in data["hosts"]):
         return "it names hosts that are not names of websites"
+    if not isinstance(data["folder"], str) or not os.path.isabs(data["folder"]) or len(Path(data["folder"]).parts) < 4 or ".." in Path(data["folder"]).parts or not os.path.isdir(data["folder"]):
+        return "its own folder is missing, or takes in too much"
     return ""
 
 
@@ -112,7 +118,7 @@ class Permits:
                         if not hmac.compare_digest(seal(key, row["said"]), row["seal"]) or said["product"] != one.name or not HOST.fullmatch(said["host"]) or not fits(said["host"], one.permit["hosts"]):
                             raise ValueError
                         if 0 <= now - said["when"] + 5 <= FRESH + 5:
-                            good.append(Note(one.name, float(said["when"]), int(said["pid"]), said["host"], str(said["why"])))
+                            good.append(Note(one.name, float(said["when"]), int(said["pid"]), said["host"], str(said["why"]), one.permit["folder"]))
                     except (ValueError, KeyError, TypeError, AttributeError):
                         bad += 1
         return good, bad
@@ -126,6 +132,11 @@ def explains(notes, pid, names, address="", resolve=lambda _host: ()):
         return by_name
     hosts = list(dict.fromkeys(n.host for n in mine))[:MAX_ASKED]
     return next((n for host in hosts if address in resolve(host) for n in mine if n.host == host), None)
+
+
+def confirmed(note, facts) -> bool:
+    """Does Windows say that this process is the product, and that it was running when the note was written? `facts`: process_facts.facts(pid)."""
+    return facts is not None and note.when >= facts.since - CLOCK and process_facts.belongs_to(facts, note.folder)
 
 
 def _plain(permit: dict) -> bytes:

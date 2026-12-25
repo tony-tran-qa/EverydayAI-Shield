@@ -44,7 +44,7 @@ def run(config: dict) -> CheckResult:
         notes, bad = permits.notes()
     except (OSError, BookError) as exc:
         return CheckResult(CHECK_ID, "ERROR", severity, f"The permits could not be read: {exc if isinstance(exc, BookError) else type(exc).__name__}", [])
-    lines = [f"{f.name} may explain: {_where(f.permit['hosts'])}. {sum(n.product == f.name for n in notes)} note(s) in the last hour" for f in found if f.permit]
+    lines = [f"{f.name} (in {f.permit['folder']}) may explain: {_where(f.permit['hosts'])}. {sum(n.product == f.name for n in notes)} note(s) in the last hour" for f in found if f.permit]
     changed = [f"[!] {f.name}: its permit is not the one that you signed" for f in found if f.changed]
     if changed:
         return CheckResult(CHECK_ID, "FAIL", severity, f"{len(changed)} permit(s) are not as you signed them", changed + lines,
@@ -66,8 +66,8 @@ def action_choices(config: dict) -> list:
         _asked.update({f.name: f.request for f in _permits().look() if f.request})
     except (OSError, BookError):
         return []
-    return [(name, f"{name} asks to be recognised.\n\nIt wants to explain its connections to: {_where(r['hosts'])}\nIt says why: {r['why'] or 'nothing'}\n\n"
-             "Yes: Network Beaconing then shows such a connection as known and names the product. It opens nothing, and a suspicious site is still reported.\n\nDo you know this product? "
+    return [(name, f"{name} asks to be recognised.\n\nIt wants to explain its connections to: {_where(r['hosts'])}\nIt says why: {r['why'] or 'nothing'}\nIts folder: {r['folder']}\n\n"
+             "Yes: Network Beaconing then shows such a connection as known and names the product, when Windows confirms that the program was started from that folder. It opens nothing, and a suspicious site is still reported.\n\nDo you know this product? "
              "After your answers Windows asks for your PIN, finger or face, once for all.") for name, r in _asked.items()]
 
 
