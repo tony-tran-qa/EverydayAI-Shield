@@ -349,6 +349,15 @@ def test_a_known_answer_is_used_when_the_record_does_not_say_it(version, goal):
     assert any(x.startswith("known answers: ") and "CVE-2026-111497" in x and "Node.js" in x for x in got["seen"])
 
 
+@pytest.mark.parametrize("name, version, hits", [("Mozilla Firefox (x64 en-GB)", "146.0", 0), ("Mozilla Firefox (x64 en-GB)", "38.1.1", 0), ("Mozilla Firefox (x64 en-GB)", "38.1.0", 1), ("Mozilla Firefox (x64 en-GB)", "3.6.11", 3),
+                                                 ("Mozilla Maintenance Service", "146.0", 0)])
+def test_old_entries_that_name_no_version_are_answered(name, version, hits):
+    rows = [("CVE-2015-4495", "Mozilla", "Firefox", "2022-05-25"), ("CVE-2013-1675", "Mozilla", "Firefox", "2022-03-03"), ("CVE-2010-3765", "Mozilla", "Multiple Products", "2025-10-06")]
+    got, found = look(here(programs=[(name, version, "Mozilla")]), Web(**{feeds.CISA: cisa_data(*rows)}))
+    assert got["unsure"] == [] and got["missed"] == [] and sum(len(r.ids) for r in found.values()) == hits
+    assert "CVE-2010-3765" in next(x for x in got["seen"] if x.startswith("known answers"))
+
+
 def test_a_known_answer_is_only_for_the_program_it_names():
     web = Web(**{feeds.CISA: cisa_data(("CVE-2026-111497", "Google", "Brotli", "2026-10-22")), feeds.cve_url("CVE-2026-111497"): record("Brotli", "Google", version="1.0.3", lessThan="1.0.10")})
     got, found = look(here(programs=[("Brotli", "1.0.9", "Google")]), web)
@@ -562,6 +571,44 @@ def test_what_the_card_says(pc, found, days, missed, status, words):
     saved(*[rule(**f) for f in found], days=days, missed=missed)
     r = ck.run({})
     assert r.status == status and words in r.message and r.severity == "HIGH" and (r.status == "PASS") == (not r.remediation)
+
+
+NO_FIX = {"kind": "python", "name": "pillow", "state": "on", "source": "OSV", "ranges": [{"from": "0", "below": "", "upto": "13.0.0"}]}
+
+
+@pytest.mark.parametrize("change, days, status, words", [
+    ({}, 0, "PASS", "Nothing to do now: 1 known weakness(es) without a fix yet (pillow)"), ({}, 6, "PASS", "Nothing to do now"), ({}, 7, "WARN", "another look"),
+    ({"urgent": True}, 0, "FAIL", "1 used in attacks"), ({"name": "other"}, 0, "WARN", "1 published"), ({"source": rules.OWN}, 0, "WARN", "1 published"),
+    ({"ranges": [{"from": "0", "below": "13.1.0", "upto": ""}]}, 0, "WARN", "1 published")])
+def test_a_weakness_without_a_fix_in_a_package_shield_needs_is_named_but_no_warning(pc, change, days, status, words):
+    pc.now = here(python={"pillow": "13.0.0", "other": "1"})
+    saved(rule(**{**NO_FIX, **change}), days=days)
+    r = ck.run({})
+    assert r.status == status and words in r.message and (ck.review_label() == "") == (words != "1 published" and status != "FAIL")
+    assert any("no fix yet: " in d and "pillow 13.0.0" in d for d in r.details) is (not change)
+    assert days < 7 or any("7 days ago. There may be a fix for pillow now" in d for d in r.details)
+
+
+def test_no_fix_yet_does_not_hide_another_weakness_and_follows_the_reminder_setting(pc):
+    pc.now = here(python={"pillow": "13.0.0"}, programs=[("Tool", "1.0", "")])
+    saved(rule(**NO_FIX), rule(id="y", state="on"), days=8)
+    r = ck.run({})
+    assert r.status == "WARN" and r.message.startswith("1 published") and "pillow" not in r.remediation and any("no fix yet" in d for d in r.details)
+    saved(rule(**NO_FIX), days=8)
+    assert ck.run({"checks": {ck.CHECK_ID: {"remind_days": 0}}}).status == "PASS"
+    saved(rule(**NO_FIX), days=3)
+    r = ck.run({"checks": {ck.CHECK_ID: {"remind_days": 3}}})
+    assert r.status == "WARN" and any("3 days ago. There may be a fix for pillow now" in d for d in r.details)
+    pc.now = here(npm={"pillow": {"13.0.0"}})
+    saved(rule(**{**NO_FIX, "kind": "npm"}))                                               # another package with the same name
+    assert ck.run({}).status == "WARN"
+
+
+def test_no_fix_yet_and_no_look_so_far_asks_for_the_first_look(pc):
+    pc.now = here(python={"pillow": "13.0.0"})
+    Store().save([rule(**NO_FIX)])
+    r = ck.run({})
+    assert r.status == "WARN" and any("have not been looked at yet" in d for d in r.details)
 
 
 def test_the_reminder_can_be_switched_off_and_a_damaged_file_is_an_error(pc):

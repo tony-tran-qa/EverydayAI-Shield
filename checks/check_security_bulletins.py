@@ -8,7 +8,8 @@ with this PC, and writes a check for each weakness that applies. It is on at onc
 
 FAIL - a check that is on applies here, and the weakness is used in attacks or the package is malicious.
 WARN - a check that is on applies here; a draft (from an older version of Shield) waits for you; the last look is older than remind_days; or a source could not be read then.
-PASS - nothing that is on applies. SKIP - the bulletins have not been looked at yet. ERROR - the file with the checks cannot be read.
+PASS - nothing that is on applies, or only a weakness without a fix in a package that Shield itself needs: there is nothing to do then, the details name it, and Shield
+       asks for a new look every week, because a fix may be there. SKIP - the bulletins have not been looked at yet. ERROR - the file with the checks cannot be read.
 
 Settings (config.json -> checks -> security_bulletins): enabled, severity (HIGH), remind_days (30; 0 = never remind).
 """
@@ -33,6 +34,7 @@ ACTION_QUESTION = ("Shield downloads the public lists of Microsoft, CISA and OSV
                    "It takes a few minutes. You can go on working. Start?")
 TIME_LIMIT = 1800
 SHOWN = 20
+WAIT_DAYS = 7                                    # how often to look for a fix that was not there yet
 _open = {"hits": 0, "drafts": 0}                 # what the last scan found, for the button on the card
 WORDS = {"ask": "This is a draft of a new check. Switch it on, and every scan looks for it. Leave it out if it does not concern you.",
          "accept": "Switch on", "refuse": "Leave out", "reason": "Reason (needed to leave out):", "accept_needs_reason": False}
@@ -53,6 +55,11 @@ def _look(on, here) -> tuple:
         if found:
             hits.append((r, found))
     return hits, closed
+
+
+def _nothing_to_do(rule, needed) -> bool:
+    """No version has the fix, and the package cannot be removed because Shield needs it."""
+    return rule.kind == "python" and rule.source != rules.OWN and not rule.urgent and rule.name in needed and not any(r.get("below") for r in rule.ranges)
 
 
 def _inventory(config):
@@ -81,14 +88,21 @@ def run(config: dict) -> CheckResult:
         here_now, unread = _look(drafts, _inventory(config))
         drafts = [r for r in drafts if r.source == rules.OWN or r.kind in unread or r.id in {h.id for h, _w in here_now}]
     hits.sort(key=lambda h: not h[0].urgent)
+    needed = research.needed() if hits else set()
+    waiting = [h for h in hits if _nothing_to_do(h[0], needed)]
+    hits = [h for h in hits if h not in waiting]
+    names = ", ".join(r.name for r, _w in waiting)
     _open.update(hits=len(hits), drafts=len(drafts))
     lines = [f"[{'!' if r.urgent else '~'}] {r.title} (found: {what}). {r.close}" for r, what in hits]
     lines += [f"[{'!' if r.urgent else '~'}] New check waits for you: {r.title}" for r in sorted(drafts, key=lambda r: not r.urgent)]
     days = _days_ago(last["when"]) if last else None
-    if cfg["remind_days"] and (days is None or days >= cfg["remind_days"]):
+    if cfg["remind_days"] and waiting and days is not None and days >= min(cfg["remind_days"], WAIT_DAYS):
+        lines.append(f"[~] The bulletins were last looked at {days} days ago. There may be a fix for {names} now")
+    elif cfg["remind_days"] and (days is None or days >= cfg["remind_days"]):
         lines.append(f"[~] The bulletins were last looked at {days} days ago" if last else "[~] The bulletins have not been looked at yet")
     lines += [f"[~] Not looked at last time: {m}" for m in (last.get("missed") or [])[:SHOWN]] if last else []
     notes = [f"{len(on)} check(s) from bulletins are on" + (f"; last look {last['when'][:16].replace('T', ' ')}" if last else "")]
+    notes += [f"no fix yet: {r.title} (found: {what}). {r.close}" for r, what in waiting]
     notes += [f"compared: {s}" for s in last.get("seen", [])] + [f"look at this yourself: {u}" for u in last.get("unsure", [])[:SHOWN]]
     urgent = sum(r.urgent for r, _w in hits)
     if hits:
@@ -97,6 +111,8 @@ def run(config: dict) -> CheckResult:
     if lines:
         return CheckResult(CHECK_ID, "WARN", severity, f"{len(drafts)} new check(s) from bulletins wait for you" if drafts else "The bulletins need another look", lines + notes,
                            remediation='Press "Check and accept" to look at the drafts.' if drafts else f'Press "{ACTION}".')
+    if waiting:
+        return CheckResult(CHECK_ID, "PASS", severity, f"Nothing to do now: {len(waiting)} known weakness(es) without a fix yet ({names})", notes)
     return CheckResult(CHECK_ID, "PASS", severity, f"No published weakness that is watched concerns this PC ({len(on)} check(s) on)", notes)
 
 

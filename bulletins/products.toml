@@ -36,3 +36,22 @@ cve = "CVE-2025-48384"
 program = "Git"
 windows = false
 link = "https://securitylabs.datadoghq.com/articles/git-arbitrary-file-write/"
+
+# Old entries of the CISA list whose records name no version.
+[[answer]]
+cve = "CVE-2015-4495"
+program = "Mozilla Firefox"
+fixed = ["38.1.1", "39.0.3"]
+link = "https://nvd.nist.gov/vuln/detail/CVE-2015-4495"
+
+[[answer]]
+cve = "CVE-2013-1675"
+program = "Mozilla Firefox"
+fixed = ["17.0.6", "21.0"]
+link = "https://nvd.nist.gov/vuln/detail/CVE-2013-1675"
+
+[[answer]]
+cve = "CVE-2010-3765"
+program = "Mozilla"
+fixed = ["3.6.12"]
+link = "https://www.mozilla.org/security/advisories/mfsa2010-73"

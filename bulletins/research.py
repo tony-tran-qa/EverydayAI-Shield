@@ -146,6 +146,8 @@ class Look:
                 about = rules.words(p.name) + rules.words(p.publisher)
                 if any(rules.same_name(s, p.name) for s in starts) and (vendor[0] in about if vendor else False):
                     out.setdefault(p, []).append(k)
+                elif "multiple products" in k["product"].lower() and vendor and vendor == rules.words(p.publisher)[:len(vendor)] and self._known(p, k["cve"]):
+                    out.setdefault(p, []).append(k)
                 elif "multiple products" in k["product"].lower() and vendor and vendor == rules.words(p.publisher)[:len(vendor)] and k["date"][:4] >= str(self.now.year - 1):
                     vague.add((p.name, k["cve"], k["title"]))
         return out, vague
@@ -159,9 +161,12 @@ class Look:
                     out.setdefault(p, []).extend((k, part) for k in self.known for part in i["parts"] if set(rules.words(part)) <= set(rules.words(k["product"])))
         return out
 
+    def _known(self, program, cve):
+        return next((a for a in self.products.get("answer", []) if a["cve"] == cve and rules.same_name(a["program"], program.name)), None)
+
     def _answer(self, program, cve):
         """What products.toml knows about this weakness in this program: the ranges it is in, [] when Windows does not have it, or None. Told to the owner, so nothing is left out silently."""
-        a = next((a for a in self.products.get("answer", []) if a["cve"] == cve and rules.same_name(a["program"], program.name)), None)
+        a = self._known(program, cve)
         if a is None:
             return None
         ranges, start = [], ""
