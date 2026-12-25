@@ -625,6 +625,31 @@ def approve_baseline(log_dir):
     return base
 
 
+def still_new(finding, base):
+    """Is this baseline finding of the latest run still open, now that the owner may have accepted the port after the run?"""
+    if finding.get("check") != "baseline" or not finding.get("port") or base is None:
+        return True
+    key, lan = finding["port"], "from the LAN" in str(finding.get("message"))
+    return key not in base.get("lan" if lan else "loopback", [])
+
+
+def accept_port(log_dir, key, reason):
+    """Add one port of the latest run to the approved baseline, with the owner's reason. False when it is in there already, or there is nothing to add to."""
+    latest, path = read_latest(log_dir), Path(log_dir) / "baseline.json"
+    base = load_json(path)
+    if not latest or base is None:
+        return False
+    added = False
+    for name in ("loopback", "lan"):
+        if key in latest.get(f"{name}_keys", []) and key not in base.get(name, []):
+            base[name] = sorted([*base.get(name, []), key])
+            added = True
+    if added:
+        base.setdefault("accepted", []).append({"port": key, "reason": reason, "date": datetime.now().isoformat(timespec="seconds")})
+        save_json(path, base)
+    return added
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Local Nmap health check with verdict, baseline diff and CSV logs")
     ap.add_argument("--mode", choices=["quick", "full"], default="quick",

@@ -5,6 +5,7 @@ detection, Windows system-process allowances. netstat and tasklist are stubbed.
 
 import importlib.util
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -25,11 +26,12 @@ def listener(port, pid="100", all_interfaces=False):
     return {"port": port, "pid": pid, "all_interfaces": all_interfaces, "addr": addr}
 
 
-def run_with(monkeypatch, listeners, procs=None, config=CONFIG):
+def run_with(monkeypatch, listeners, procs=None, config=CONFIG, judged=None):
     """procs maps pid -> process name; unknown pids get 'unknown'."""
     procs = procs or {}
     monkeypatch.setattr(lp, "get_listening_ports", lambda: listeners)
     monkeypatch.setattr(lp, "get_process_name", lambda pid: procs.get(pid, "unknown"))
+    monkeypatch.setattr(lp.port_owner, "Owners", lambda: types.SimpleNamespace(judge=lambda name, pid: (judged or {}).get(pid, ("ok", "")), file=lambda pid: ""))
     return lp.run(config)
 
 
@@ -85,6 +87,18 @@ class TestFindings:
     def test_windows_system_process_on_all_interfaces_ok(self, monkeypatch):
         r = run_with(monkeypatch, [listener(49700, pid="9", all_interfaces=True)], procs={"9": "svchost.exe"})
         assert r.status == "PASS"
+
+    @pytest.mark.parametrize("answer, words", [(("wrong", "C:\\Users\\x\\svchost.exe"), "runs from C:\\Users\\x\\svchost.exe"), (("no service", ""), "is not one")])
+    def test_the_name_of_a_windows_program_is_not_enough(self, monkeypatch, answer, words):
+        two = [listener(49700, pid="9"), listener(135, pid="9"), listener(445, pid="4")]
+        r = run_with(monkeypatch, two, procs={"9": "svchost.exe", "4": "System"}, judged={"9": answer, "4": ("wrong", "x")})
+        assert r.status == "FAIL" and "1 suspicious" in r.message and any(words in d and "svchost.exe (PID 9, port 49700)" in d for d in r.details)      # once per program; System has no file
+
+    def test_a_program_whose_file_is_hidden_is_no_finding(self, monkeypatch):
+        assert run_with(monkeypatch, [listener(49700, pid="9")], procs={"9": "wininit.exe"}, judged={"9": ("unknown", "")}).status == "PASS"
+
+    def test_a_name_that_only_contains_a_windows_name_is_not_trusted(self, monkeypatch):
+        assert run_with(monkeypatch, [listener(49700, pid="9", all_interfaces=True)], procs={"9": "mysvchost.exe"}).status == "FAIL"
 
     def test_ai_tool_port_warns(self, monkeypatch):
         r = run_with(monkeypatch, [listener(8888)], procs={"100": "python.exe"})
@@ -235,7 +249,7 @@ class TestVendorAndProcessRules:
         r = run_with(monkeypatch, [listener(63461, all_interfaces=True)], procs={"100": "pycharm64.exe"},
                      config=self._cfg(allowed_processes=[self.PYCHARM_RULE]))
         assert r.status == "WARN"
-        assert any("could not be read" in d for d in r.details)
+        assert any("could not be found out" in d for d in r.details)
 
     def test_process_name_must_match(self, monkeypatch):
         self._patch(monkeypatch)

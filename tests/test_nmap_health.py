@@ -5,6 +5,7 @@ checks/check_nmap_health.py. Nmap itself is never run: parsed results are stubbe
 
 import importlib.util
 import sys
+import types
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -311,3 +312,78 @@ class TestShieldCheck:
         cfg = {"checks": {"nmap_health": {"auto_scan": False, "log_dir": "X"}}}
         chk.run(cfg)
         assert self.started == []
+
+
+class TestNewPorts:
+    """A new port: explained when it is a known part of Windows, else one decision on the card."""
+
+    @pytest.fixture
+    def folder(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(nh, "scan_running", lambda d: False)
+        self.genuine = ["spoolsv.exe"]
+        monkeypatch.setattr(chk.port_owner, "Owners", lambda: types.SimpleNamespace(genuine_service=lambda name: name in self.genuine))
+        nh.save_json(tmp_path / "baseline.json", {"approved": "x", "loopback": ["135"], "lan": ["135"]})
+        return tmp_path
+
+    def cfg(self, folder):
+        return {"checks": {"nmap_health": {"log_dir": str(folder), "min_interval_hours": 24}}}
+
+    def latest(self, folder, loopback, lan, extra=()):
+        found = [*nh.diff_baseline(nh.load_json(folder / "baseline.json"), loopback, lan), *extra]
+        counts = {k: sum(x.severity == k for x in found) for k in ("FAIL", "WARN", "INCONCLUSIVE")}
+        nh.save_json(folder / "latest.json", {"verdict": nh.compute_verdict(found), "counts": counts, "started": datetime.now().isoformat(timespec="seconds"), "finished": "2026-12-24 14:08", "mode": "full",
+                                              "loopback_keys": loopback, "lan_keys": lan, "findings": [vars(x) for x in found]})
+
+    def test_the_print_spooler_of_windows_is_explained(self, folder):
+        self.latest(folder, ["135", "spoolsv@dyn"], ["135", "spoolsv@dyn"])
+        r = chk.run(self.cfg(folder))
+        assert r.status == "PASS" and "0 warn" in r.message and any(d.startswith("[ok] port spoolsv@dyn: the print spooler") for d in r.details) and chk.review_label() == ""
+        self.genuine.clear()                                                              # not the genuine program: a new port as any other
+        r = chk.run(self.cfg(folder))
+        assert r.status == "WARN" and "1 warn" in r.message and chk.review_label() == "Check and accept..."
+
+    def test_a_new_port_is_accepted_with_a_reason_and_the_card_clears_without_a_new_scan(self, folder):
+        self.latest(folder, ["135", "tool@dyn", "8080"], ["135", "tool@dyn"])
+        r = chk.run(self.cfg(folder))
+        assert r.status == "WARN" and "2 warn" in r.message and "Check and accept" in r.remediation and "--approve-baseline" not in r.remediation
+        port, tool = chk.review_items(self.cfg(folder))
+        assert port.title == "New: port 8080 is open" and dict(port.facts)["Reachable"] == "only from this PC"
+        assert tool.title == "New: tool waits for connections" and dict(tool.facts)["Reachable"].startswith("from other devices")
+        with pytest.raises(chk.review.ReviewError, match="reason"):
+            chk.review_accept(self.cfg(folder), tool, " ")
+        assert chk.review_accept(self.cfg(folder), tool, "my  tool") and not chk.review_accept(self.cfg(folder), tool, "again")
+        r = chk.run(self.cfg(folder))
+        assert r.status == "WARN" and "1 warn" in r.message and [i.key for i in chk.review_items(self.cfg(folder))] == ["8080"]
+        assert chk.review_accept(self.cfg(folder), port, "x") and chk.run(self.cfg(folder)).status == "PASS"
+        base = nh.load_json(folder / "baseline.json")
+        assert base["loopback"] == ["135", "8080", "tool@dyn"] and base["lan"] == ["135", "tool@dyn"] and base["accepted"][0]["reason"] == "my tool" and base["approved"] == "x"
+
+    def test_a_port_that_became_reachable_is_another_decision(self, folder):
+        nh.save_json(folder / "baseline.json", {"loopback": ["135", "8080"], "lan": ["135"]})
+        self.latest(folder, ["135", "8080"], ["135", "8080"])
+        assert chk.run(self.cfg(folder)).status == "WARN"
+        item, = chk.review_items(self.cfg(folder))
+        assert "reachable from the LAN" in item.text and chk.review_accept(self.cfg(folder), item, "x") and chk.run(self.cfg(folder)).status == "PASS"
+
+    def test_accepting_a_port_does_not_hide_anything_else(self, folder):
+        self.latest(folder, ["135", "spoolsv@dyn"], ["135"], [nh.Finding("WARN", "443", "ssl-cert", "weak"), nh.Finding("FAIL", "443", "ssl-heartbleed", "bad")])
+        r = chk.run(self.cfg(folder))
+        assert r.status == "FAIL" and "1 fail, 1 warn" in r.message and chk.review_items(self.cfg(folder)) == []
+        self.latest(folder, ["135", "spoolsv@dyn"], ["135"], [nh.Finding("WARN", "443", "ssl-cert", "weak")])
+        assert chk.run(self.cfg(folder)).status == "WARN"
+        self.latest(folder, ["135", "spoolsv@dyn"], ["135"], [nh.Finding("INCONCLUSIVE", "443", "ssl-cert", "no answer")])
+        assert "INCONCLUSIVE" in chk.run(self.cfg(folder)).message
+
+    def test_without_an_approved_list_the_whole_list_is_approved_first(self, folder):
+        (folder / "baseline.json").unlink()
+        self.latest(folder, ["135", "8080"], ["135"])
+        r = chk.run(self.cfg(folder))
+        assert r.status == "WARN" and "--approve-baseline" in r.remediation and chk.review_label() == "" and chk.review_items(self.cfg(folder)) == [] and nh.accept_port(folder, "8080", "x") is False
+        assert chk.review_items({"checks": {"nmap_health": {"log_dir": str(folder / "none")}}}) == []
+
+    def test_when_the_list_cannot_be_written_that_is_said(self, folder, monkeypatch):
+        self.latest(folder, ["135", "8080"], ["135"])
+        item, = chk.review_items(self.cfg(folder))
+        monkeypatch.setattr(nh, "save_json", lambda *a: (_ for _ in ()).throw(PermissionError()))
+        with pytest.raises(chk.review.ReviewError, match="PermissionError"):
+            chk.review_accept(self.cfg(folder), item, "x")

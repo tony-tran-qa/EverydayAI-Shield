@@ -9,6 +9,7 @@ Compares active listeners against a known-safe baseline.
 import subprocess
 from process_utils import run_hidden
 import re
+import port_owner
 from engine import CheckResult
 
 
@@ -45,6 +46,7 @@ WINDOWS_SYSTEM_PROCS = {
     # Lenovo
     "SmartConnect.exe", "NahimicService.exe", "LenovoVantageService.exe",
 }
+SYSTEM_NAMES = {n.lower() for n in WINDOWS_SYSTEM_PROCS}
 AI_TOOL_PORTS = {
     11434: "Ollama",
     3000: "MCP/Dev server",
@@ -112,17 +114,8 @@ DEFAULT_VENDOR_PORT_RULES = [
 
 
 def get_process_path(pid: str):
-    """Full path of the process binary, or None when it cannot be read."""
-    try:
-        r = run_hidden(
-            ["powershell", "-NoProfile", "-Command",
-             f"(Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue).Path"],
-            capture_output=True, text=True, timeout=10,
-        )
-        path = r.stdout.strip()
-        return path or None
-    except Exception:
-        return None
+    """Full path of the process binary, or None when it cannot be known. A service is asked for by its service entry, so no administrator rights are needed."""
+    return port_owner.Owners().file(pid) or None
 
 
 def get_signer(path: str):
@@ -168,7 +161,7 @@ def classify_listener(port, proc, pid, vendor_rules, allowed_processes,
             continue
         path = path_fn(pid)
         if not path:
-            return "unverified", f"{proc} matches an allowed process but its path could not be read (run elevated to verify)"
+            return "unverified", f"{proc} matches an allowed process but its file could not be found out"
         needle = rule.get("path_contains")
         if needle and needle.lower() not in path.lower():
             continue
@@ -204,6 +197,8 @@ def run(config: dict) -> CheckResult:
     details = []
     issues = []
     warnings = []
+
+    owners, judged = port_owner.Owners(), set()
 
     listeners = get_listening_ports()
 
@@ -247,7 +242,14 @@ def run(config: dict) -> CheckResult:
             issues.append(f"ngrok tunnel detected on port {port} — external tunnel active!")
 
         # Bound to all interfaces on unexpected port — skip system processes
-        is_system_proc = any(s.lower() in proc.lower() for s in WINDOWS_SYSTEM_PROCS)
+        is_system_proc = proc.lower() in SYSTEM_NAMES
+        if is_system_proc and proc.lower() != "system" and pid not in judged:          # a name alone proves nothing
+            judged.add(pid)
+            answer, path = owners.judge(proc, pid)
+            if answer == "wrong":
+                issues.append(f"{proc} (PID {pid}, port {port}) has the name of a trusted program but runs from {path}")
+            elif answer == "no service":
+                issues.append(f"{proc} (PID {pid}, port {port}) has the name of a Windows service but is not one")
 
         # Vendor-documented port first, then process identity (only evaluated when it matters)
         verdict = None
@@ -277,9 +279,6 @@ def run(config: dict) -> CheckResult:
 
         # Completely unknown high port — only flag if NOT a Windows system process
         if port > 49152 and port not in safe_ports:
-            is_system_proc = any(
-                s.lower() in proc.lower() for s in WINDOWS_SYSTEM_PROCS
-            )
             if not is_system_proc and not accounted_for:
                 warnings.append(f"Ephemeral-range listener on {port} ({proc}) — review if unexpected")
 

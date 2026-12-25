@@ -39,7 +39,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `nmap_health` | HIGH | Heartbleed / weak TLS (1.0, 1.1, 3DES), expiring certificates, CVE matches, and ports that are new compared with an approved baseline, found by scanning this PC with Nmap — see [Nmap health](#nmap-health-scans-this-pc-and-reports-a-verdict) |
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site); also compares with the site names this PC looked up |
 | `suspicious_processes` | HIGH | Encoded PowerShell, persistence in scheduled tasks and registry Run keys |
-| `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions |
+| `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions. One that you know is accepted on the card with the rights it has now |
 | `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
 | `ollama_activity` | MEDIUM | Unexpected Ollama inference activity, VRAM anomalies while idle, outdated Ollama version |
 | `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
@@ -470,7 +470,7 @@ The engine loops every minute and a scan takes minutes, so the check never scans
 - Nmap cannot see operating system patch levels (for example a .NET Framework CVE). Check Windows Update history or use an authenticated scanner such as Greenbone or Nessus Essentials for that.
 - A script that errors is listed as an advisory note and never counts as a clean result. Only the SSL/Heartbleed scripts are required.
 
-**Baseline.** The first run is `WARN` ("No approved baseline yet") on purpose. After reviewing the open ports, approve them with `python nmap_health.py --approve-baseline --log-dir <folder>`. Later runs flag any new port and any port that became reachable from the LAN. Ports 10000 and above are compared by owning process, not number, because IDEs and Windows services pick new ports each run.
+**Baseline.** The first run is `WARN` ("No approved baseline yet") on purpose. After reviewing the open ports, approve them with `python nmap_health.py --approve-baseline --log-dir <folder>`. A port that is new after that is accepted on the card with a reason (**Check and accept...**), and the card clears without a new scan. Later runs flag any new port and any port that became reachable from the LAN. Ports 10000 and above are compared by owning process, not number, because IDEs and Windows services pick new ports each run.
 
 **Limits that flag abnormal findings.** More than 40 open ports in total, or more than 4 local IPv4 addresses (only the first 4 are scanned), is a `WARN`. More than 100 ports to analyze in one run is `INCONCLUSIVE` because the surplus is skipped. A discovery result with an unexpected host count is a `WARN`. The limits are the constants `MAX_EXPECTED_OPEN_PORTS`, `MAX_PORTS_ANALYZED` and `MAX_LOCAL_IPS` in `nmap_health.py`.
 
@@ -751,6 +751,7 @@ EverydayAI-Shield/
 ├── approve_binary_baseline.py  # Explicitly writes the binary-signature baseline (never run by the scan)
 ├── requirements.txt
 ├── icon_img/                          # program icon, red shield with white E: EverydayAI-Shield.ico (window, shortcut, header, tray); spares: EverydayAI-Shield_ori.ico (earlier red, smaller), EverydayAI-Shield_purple.ico (half purple / half black design)
+├── port_owner.py                      # Which program file is behind a process number, also for a service, without administrator rights
 ├── process_utils.py                   # run_hidden / popen_hidden: child processes without a console window
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how
 ├── config_view.py                     # Configure tab grouping by severity, the Show: filter, search, folded groups (pure logic, no window code)

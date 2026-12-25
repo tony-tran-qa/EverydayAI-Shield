@@ -45,7 +45,7 @@ yellow = "A block is missing or changed, or a blocked service is running. Open t
 [browser_extension_audit]
 shows = "What the extensions in Chrome, Edge and Brave are allowed to do."
 green = "No extension has unusual rights. Nothing to do."
-yellow = "An extension has far-reaching rights. Many good ones do, so this can stay yellow. Remove the ones that you do not use. One that is switched off is only a note in the details."
+yellow = "An extension has far-reaching rights. Remove it if you do not use it. If you know it and need it, press Check and accept and type a reason: it is reported again when it asks for more. One that is switched off is only a note in the details."
 red = "An extension is known as risky, or has rights that can take your data. Remove it in the browser, unless you know why it needs them."
 
 [claude_code_permissions]
@@ -89,8 +89,8 @@ yellow = "A rule was broken. The card names the commit or the line and how to co
 [localhost_port_scan]
 shows = "Programs on this PC that wait for a connection, and whether other devices can reach them."
 green = "Only what is expected. Nothing to do."
-yellow = "A port is worth a look, or its program could not be read without administrator rights. If you know the program, leave it."
-red = "A tunnel to the internet is open, or a program that is not expected can be reached from the network. If you did not start it, end it."
+yellow = "A port is worth a look, or the file of its program could not be found out. If you know the program, leave it."
+red = "A tunnel to the internet is open, a program that is not expected can be reached from the network, or a program only has the name of a Windows program. If you did not start it, end it."
 
 [mcp_baseline_drift]
 shows = "Are the MCP server packages the ones that you approved, in the same version?"
@@ -126,7 +126,7 @@ red = "An AI program is connected to a site that is often used to carry data awa
 [nmap_health]
 shows = "The result of the last Nmap scan of this PC: open ports and weak encryption. The scan runs by itself in the background, so a correction shows after the next one."
 green = "Nothing new and nothing weak. Nothing to do."
-yellow = "A port is new, something is weak, or a part of the scan did not run. If you know the port, approve it with the command in the details."
+yellow = "A port is new, something is weak, or a part of the scan did not run. If you know the port, press Check and accept and type a reason."
 red = "A serious weakness was found. Update or stop the program on the port that the details name."
 
 [ollama_activity]

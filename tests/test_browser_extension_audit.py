@@ -5,6 +5,7 @@ known-risky names and localized-name resolution, using a fake Chrome profile on 
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -13,10 +14,17 @@ import pytest
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
+import review  # noqa: E402
+
 _spec = importlib.util.spec_from_file_location(
     "check_browser_extension_audit", ROOT / "checks" / "check_browser_extension_audit.py")
 be = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(be)
+
+
+@pytest.fixture(autouse=True)
+def own_list(monkeypatch, tmp_path):
+    monkeypatch.setattr(be, "ACCEPTED", tmp_path / "history" / "accepted.json")
 
 
 @pytest.fixture
@@ -228,3 +236,69 @@ class TestDisabledExtensions:
 
     def test_missing_preferences_files_give_empty_set(self, tmp_path):
         assert be.disabled_extension_ids(tmp_path) == set()
+
+
+class TestAccept:
+    def test_accepted_with_a_reason_and_reported_again_for_one_more_right(self, chrome):
+        vdir = chrome("Ad Stop", ["<all_urls>", "tabs"], ext_id="a" * 32)
+        assert be.run(cfg()).status == "WARN" and be.review_label() == "Check and accept..."
+        item, = be.review_items(cfg())
+        assert item.title == "Ad Stop" and ("Where", "Chrome/Default") in item.facts and "Can access content on every website" in item.text and "tabs" not in item.text and not dict(item.facts).get("New rights")
+        for empty in ("", "  "):
+            with pytest.raises(review.ReviewError, match="reason"):
+                be.review_accept(cfg(), item, empty)
+        assert be.review_accept(cfg(), item, " my  ad blocker ") and not be.review_accept(cfg(), item, "again")
+        r = be.run(cfg())
+        assert r.status == "PASS" and "  [accepted] Ad Stop: my ad blocker" in r.details and be.review_label() == "" and be.review_items(cfg()) == []
+        (vdir / "manifest.json").write_text(json.dumps({"name": "Ad Stop", "version": "2", "permissions": ["<all_urls>", "cookies"]}))
+        r = be.run(cfg())
+        assert r.status == "WARN" and "  Ad Stop asks for more than you accepted: cookies" in r.details
+        item, = be.review_items(cfg())
+        assert dict(item.facts)["New rights"] == "cookies" and be.review_accept(cfg(), item, "ok") and be.run(cfg()).status == "PASS"
+        assert json.loads(be.ACCEPTED.read_text(encoding="utf-8"))["accepted"]["a" * 32]["rights"] == ["<all_urls>", "cookies"]
+
+    def test_what_was_accepted_before_stays_accepted(self, chrome):
+        vdir = chrome("Ad Stop", ["history"], ext_id="a" * 32)
+        be.review_accept(cfg(), be.review_items(cfg())[0], "x")
+        (vdir / "manifest.json").write_text(json.dumps({"name": "Ad Stop", "permissions": ["cookies"]}))
+        be.review_accept(cfg(), be.review_items(cfg())[0], "x")
+        assert be.load_accepted()["a" * 32]["rights"] == ["cookies", "history"]
+
+    def test_another_extension_with_the_same_name_is_not_accepted(self, chrome):
+        chrome("Ad Stop", ["<all_urls>"], ext_id="a" * 32)
+        be.review_accept(cfg(), be.review_items(cfg())[0], "mine")
+        chrome("Ad Stop", ["<all_urls>"], ext_id="b" * 32)
+        assert be.run(cfg()).status == "WARN" and [i.key for i in be.review_items(cfg())] == ["b" * 32 + "|<all_urls>"]
+
+    def test_a_high_risk_right_can_be_accepted_a_known_risky_name_cannot(self, chrome):
+        chrome("Tool", ["nativeMessaging", "clipboardRead"], ext_id="a" * 32)
+        assert be.run(cfg()).status == "FAIL"
+        item, = be.review_items(cfg())
+        assert "nativeMessaging: Can communicate" in item.text and be.review_accept(cfg(), item, "work") and be.run(cfg()).status == "PASS"
+        chrome("Hola VPN", ["proxy"], ext_id="c" * 32)
+        assert be.run(cfg()).status == "FAIL" and be.review_items(cfg()) == [] and be.review_label() == ""
+
+    def test_one_extension_in_two_browsers_is_one_decision(self, chrome, tmp_path):
+        chrome("Ad Stop", ["<all_urls>"], ext_id="a" * 32)
+        edge = tmp_path / "Microsoft" / "Edge" / "User Data" / "Profile 1" / "Extensions"
+        shutil.copytree(chrome.root, edge)
+        item, = be.review_items(cfg())
+        assert dict(item.facts)["Where"] == "Chrome/Default, Edge/Profile 1"
+
+    def test_a_damaged_list_accepts_nothing_and_is_not_overwritten(self, chrome):
+        chrome("Ad Stop", ["<all_urls>"], ext_id="a" * 32)
+        be.ACCEPTED.parent.mkdir()
+        for text in ("{", "[]", json.dumps({"accepted": {"a" * 32: {"rights": "all"}}}), json.dumps({"accepted": []})):
+            be.ACCEPTED.write_text(text, encoding="utf-8")
+            r = be.run(cfg())
+            assert r.status == "WARN" and any("cannot be read" in d for d in r.details)
+            with pytest.raises(review.ReviewError, match="cannot be read"):
+                be.review_accept(cfg(), be.review_items(cfg())[0], "x")
+            assert be.ACCEPTED.read_text(encoding="utf-8") == text
+
+    def test_when_it_cannot_be_written_that_is_said(self, chrome, monkeypatch):
+        chrome("Ad Stop", ["<all_urls>"])
+        item, = be.review_items(cfg())
+        monkeypatch.setattr(be.os, "replace", lambda *a: (_ for _ in ()).throw(PermissionError()))
+        with pytest.raises(review.ReviewError, match="PermissionError"):
+            be.review_accept(cfg(), item, "x")

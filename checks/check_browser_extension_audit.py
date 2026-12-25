@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 from datetime import datetime, timezone
+import review
 from engine import CheckResult
 from process_utils import could_not_look
 
@@ -46,6 +47,24 @@ KNOWN_RISKY_EXTENSIONS = [
     "browsec", "frigate", "anonymox",
     "saveform", "form autofill",
 ]
+
+
+ACCEPTED = Path(__file__).resolve().parent.parent / "history" / "browser_extensions_accepted.json"
+WORDS = {"ask": "Do you use this extension, and is it all right that it has these rights?", "accept": "Accept", "refuse": "Leave out", "reason": "Reason (needed):", "accept_needs_reason": True}
+_open: list = []                                 # what the last scan reported and can be accepted, for the button on the card
+
+
+def load_accepted(path=None) -> dict:
+    """{extension id: {"name", "rights", "reason", "date"}}. {} when there is none. ReviewError when the list is damaged: it is not replaced by an empty one."""
+    try:
+        found = json.loads(Path(path or ACCEPTED).read_text(encoding="utf-8"))["accepted"]
+        if not isinstance(found, dict) or not all(isinstance(v, dict) and isinstance(v.get("rights"), list) for v in found.values()):
+            raise ValueError
+        return found
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise review.ReviewError("The list of extensions that you accepted cannot be read.") from exc
 
 
 def normalize_name(name: str) -> str:
@@ -167,6 +186,12 @@ def run(config: dict) -> CheckResult:
     details = []
     issues = []
     warnings = []
+    _open.clear()
+    try:
+        accepted = load_accepted()
+    except review.ReviewError as exc:
+        accepted = {}
+        details.append(f"{exc} So nothing counts as accepted")
 
     ext_dirs = get_chrome_extension_dirs()
     if not ext_dirs:
@@ -210,8 +235,10 @@ def run(config: dict) -> CheckResult:
                     elevated_found.append("<all_urls>")
 
             # Check against known risky extension names
+            risky = False
             for bad in KNOWN_RISKY_EXTENSIONS:
                 if bad.lower() in name.lower():
+                    risky = True
                     issues.append(f"Known risky extension: '{name}' ({browser}/{profile})")
 
             # A switched-off extension cannot act: a note, not a finding. When it is switched on again, the next scan judges it.
@@ -220,6 +247,17 @@ def run(config: dict) -> CheckResult:
                 if high_found or elevated_found:
                     details.append(f"  [switched off] {name}: {len(high_found) + len(elevated_found)} far-reaching permission(s), not in use. Remove it if you do not need it")
                 continue
+
+            rights = sorted({p for p in perms if isinstance(p, str) and p in HIGH_RISK_PERMISSIONS} | set(elevated_found))
+            yes = accepted.get(info["id"])
+            if rights and not risky:                             # accepted is this extension with these rights: one more right, and it is reported again
+                if yes is not None and set(rights) <= set(yes["rights"]):
+                    details.append(f"  [accepted] {name}: {yes.get('reason', '')}")
+                    continue
+                _open.append({"id": info["id"], "name": name, "where": f"{browser}/{profile}", "rights": rights, "version": info["version"],
+                              "more": sorted(set(rights) - set(yes["rights"])) if yes else []})
+                if yes:
+                    details.append(f"  {name} asks for more than you accepted: {', '.join(sorted(set(rights) - set(yes['rights'])))}")
 
             where = f"'{name}' in {browser}/{profile}"           # the findings stand below the list, so each one says where it is
 
@@ -248,8 +286,7 @@ def run(config: dict) -> CheckResult:
                 "2. Remove extensions you don't recognize or need\n"
                 "3. Review permissions for extensions with broad access\n"
                 "4. Never install extensions from outside the Chrome/Edge Web Store\n"
-                "5. To suppress known-safe extensions, add their name to "
-                "checks.browser_extension_audit.whitelist in config.json"
+                "5. One that you know and need: press Check and accept"
             )
         )
 
@@ -258,7 +295,7 @@ def run(config: dict) -> CheckResult:
             check_id=check_id, status="WARN", severity=severity,
             message=f"{len(warnings)} extension(s) with notable permissions",
             details=details + [f"[~] {w}" for w in warnings],
-            remediation="Review flagged extensions -- elevated permissions may be legitimate but warrant awareness"
+            remediation="Remove the extension if you do not use it. If you know it and need it, press Check and accept: it is reported again when it asks for more rights"
         )
 
     return CheckResult(
@@ -266,3 +303,44 @@ def run(config: dict) -> CheckResult:
         message=f"Browser extensions look OK ({total_extensions} scanned)",
         details=details
     )
+
+
+# ---- the button on the card
+
+def review_label() -> str:
+    return "Check and accept..." if _open else ""
+
+
+def review_items(config: dict) -> list:
+    """One for each extension, also when it is in two browsers with the same rights."""
+    run(config)
+    meaning = {**ELEVATED_PERMISSIONS, **HIGH_RISK_PERMISSIONS}
+    items: dict = {}
+    for x in _open:
+        key = "|".join((x["id"], *x["rights"]))
+        old = items.get(key)
+        where = (*old["where"], x["where"]) if old else (x["where"],)
+        items[key] = {**x, "where": where}
+    return [review.Item(key, x["name"], (("Where", ", ".join(x["where"])), ("Version", str(x["version"])), ("Extension number", x["id"]), *((("New rights", ", ".join(x["more"])),) if x["more"] else ())),
+                        "\n".join(f"{r}: {meaning.get(r, '')}" for r in x["rights"]), "it is not reported any more. When it asks for one more of these rights, Shield reports it again.")
+            for key, x in items.items()]
+
+
+def review_accept(config: dict, item, reason: str) -> bool:
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise review.ReviewError("Type a reason first: a few words are enough.")
+    number, *rights = item.key.split("|")
+    accepted = load_accepted()
+    old = accepted.get(number, {}).get("rights", [])
+    if set(rights) <= set(old):
+        return False
+    accepted[number] = {"name": item.title, "rights": sorted({*old, *rights}), "reason": reason[:300], "date": datetime.now().date().isoformat()}
+    try:
+        ACCEPTED.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ACCEPTED.with_name(ACCEPTED.name + ".tmp")
+        tmp.write_text(json.dumps({"accepted": accepted}, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, ACCEPTED)
+    except OSError as exc:
+        raise review.ReviewError(f"The list of accepted extensions could not be written ({type(exc).__name__}).") from exc
+    return True
