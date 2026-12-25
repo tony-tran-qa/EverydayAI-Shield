@@ -1,6 +1,5 @@
 """
-Tests for checks/check_env_secrets_exposure.py - credential-format detection,
-plaintext npm/git credentials, masking, and the run() aggregate.
+Tests for checks/check_env_secrets_exposure.py - plaintext npm/git credentials, masking, and the run() aggregate.
 Fake token strings are assembled at runtime so no secret-looking literal is committed.
 """
 
@@ -14,47 +13,9 @@ es = load_check("env_secrets_exposure")
 CONFIG = {"checks": {"env_secrets_exposure": {"enabled": True, "severity": "CRITICAL"}}}
 
 A36 = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"          # 36 alnum
-ANTHROPIC = "sk-" + "ant-" + "api03-" + "x" * 30
 OPENAI = "sk-" + "proj-" + "y" * 40
 GH = "gh" + "p_" + A36
-GH_PAT = "github" + "_pat_" + "z" * 60
 NPM = "np" + "m_" + A36
-AWS = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
-GOOGLE = "AI" + "za" + "S" * 35
-SLACK = "xo" + "xb-" + "1234567890-abcdef"
-
-
-class TestMask:
-    @pytest.mark.parametrize("value, shown", [("", "***"), ("hunter2-secret", "***"), ("x" * 19, "***"), ("abcdefghijklmnopqrst", "abcd...qrst")])
-    def test_only_the_ends_of_a_long_key_are_shown(self, value, shown):
-        assert es.mask(value) == shown
-
-
-class TestTokenFormats:
-    @pytest.mark.parametrize("token,kind", [
-        (ANTHROPIC, "Anthropic API key"), (OPENAI, "OpenAI API key"), (GH, "GitHub token"),
-        (GH_PAT, "GitHub fine-grained token"), (NPM, "npm token"), (AWS, "AWS access key id"),
-        (GOOGLE, "Google API key"), (SLACK, "Slack token"),
-    ])
-    def test_detects_each_format(self, token, kind):
-        kinds = [k for k, _ in es.find_secret_tokens(f"export KEY={token}")]
-        assert kind in kinds
-
-    def test_anthropic_key_not_double_counted_as_openai(self):
-        kinds = [k for k, _ in es.find_secret_tokens(ANTHROPIC)]
-        assert kinds == ["Anthropic API key"]
-
-    def test_result_never_contains_raw_secret(self):
-        for _, masked in es.find_secret_tokens(f"a {GH} b {ANTHROPIC}"):
-            assert GH not in masked and ANTHROPIC not in masked
-            assert "..." in masked
-
-    @pytest.mark.parametrize("text", ["", None, "hello world", "sk-short", "ghp_tooshort", "AKIA123", "npm_abc"])
-    def test_benign_text_has_no_hits(self, text):
-        assert es.find_secret_tokens(text) == []
-
-    def test_multiple_in_one_blob(self):
-        assert len(es.find_secret_tokens(f"{GH}\n{NPM}\n{AWS}")) == 3
 
 
 class TestPlaintextCredentials:

@@ -44,7 +44,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `network_beaconing` | HIGH | AI processes connecting to paste/tunnel sites (pastebin, ngrok, webhook.site); also compares with the site names this PC looked up. A connection that a product of yours signed for is shown as known |
 | `suspicious_processes` | HIGH | Encoded PowerShell, persistence in scheduled tasks and registry Run keys |
 | `browser_extension_audit` | MEDIUM | Extensions with clipboard read, debugger, native messaging, or <all_urls> permissions. One that you know is accepted on the card with the rights it has now |
-| `clipboard_exfil` | MEDIUM | Sensitive data (API keys, private keys, SSN, credit cards) in clipboard before pasting to AI |
+| `clipboard_exfil` | MEDIUM | A key, a password, a card number, an SSN or a Canadian SIN in the clipboard, before it is pasted into an AI. Only the kind is shown. Not checked while the PC is locked |
 | `ollama_activity` | MEDIUM | Unexpected Ollama inference activity, VRAM anomalies while idle, outdated Ollama version |
 | `claude_desktop_update` | MEDIUM | Claude Desktop updated (installed version changed) or quit to update and did not finish; WARN until you press Acknowledge, then PASS. See [Claude Desktop updates](#claude-desktop-updates-warn-until-you-acknowledge) |
 | `ai_activity_chain` | HIGH | The AI Activity log kept by EverydayAI-Handler was edited, shortened or had rows added by hand (hash chain, read-only). See [AI Activity log chain](#ai-activity-log-chain-fails-on-an-edited-log) |
@@ -772,6 +772,8 @@ EverydayAI-Shield/
 ├── chat_permits.py                    # What you signed once for a chat of an AI tool: where it may delete, what it may stop, until when
 ├── command_targets.py                 # Which folder a command deletes from and which program it stops, read from its text
 ├── state_file.py                      # What the Shield remembers: written whole or not at all, a damaged file is kept
+├── secret_shapes.py                   # What keys, passwords and card numbers look like: one list for the clipboard and the environment check
+├── desktop_state.py                   # Is the PC locked, was something copied: asked without starting a program
 ├── windows_answer.py                  # One fixed, read-only question to Windows (PowerShell, JSON), asked again when the answer is old
 ├── npm_spec.py                        # Which package a command like npx fetches, and whether its version is fixed
 ├── ack_all.py                         # Acknowledge All: what it clears (WARN only) and how

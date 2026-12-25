@@ -11,6 +11,11 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 ### Added
 
+- **Project Undo looks 20 times faster at files that are gone.** It started git twice for each of them, in every scan. It asks once for all now (`undo/explain.py`): 17 seconds became less than one, with the same answers.
+- **Clipboard: a locked PC is no error any more.** Windows lets nobody read the clipboard then, so the card says that it was not checked. It is also read again only when something new was copied, so no PowerShell is started in every scan (`desktop_state.py`).
+- **Clipboard: finds more, shows less.** New: Canadian social insurance numbers, card numbers with spaces or dashes, npm and fine-grained GitHub tokens. Card and insurance numbers must have a correct check digit, so an ordinary long number is no warning any more. Of a password or such a number no part is shown. The list of what keys look like is in one place (`secret_shapes.py`), for this check and the environment check.
+- **Scheduled tasks are judged by what they start,** also when their name sounds like a well-known company. One that is yours can be signed on the card.
+
 - **What this card means** (`card_help.py`, `card_help.toml`): **Show details** on every card ends with what each colour means for this check, what you do about it, and what its own button does.
 - **Clearer answer after "Ask the servers":** it says that every tool is as you accepted it, or how many are new, changed or gone, and what to press. The green card names the number of servers that were not checked.
 - **Extensions with optional settings or lists of folders can be asked** for their tools, for example Filesystem and Windows-MCP. A server that can never be asked is named once as such.

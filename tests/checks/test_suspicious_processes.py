@@ -169,9 +169,10 @@ class TestScheduledTasks:
         issues, _ = self._run(monkeypatch, "\\Updater", cmd)
         assert len(issues) == 1 and "\\Updater" in issues[0]
 
-    def test_safe_owner_not_flagged(self, monkeypatch):
-        issues, _ = self._run(monkeypatch, "\\Microsoft\\Windows\\Maintenance", "powershell -w hidden -File m.ps1")
-        assert issues == []
+    def test_a_well_known_name_is_no_excuse(self, monkeypatch):
+        """Everybody can give a task any name, so a word such as Google or System in it proves nothing."""
+        issues, _ = self._run(monkeypatch, "\\GoogleSystemUpdate", "powershell -w hidden -File m.ps1")
+        assert len(issues) == 1 and "GoogleSystemUpdate" in issues[0]
 
     def test_benign_task_not_flagged(self, monkeypatch):
         issues, _ = self._run(monkeypatch, "\\Backup", "C:\\Tools\\backup.exe --nightly")

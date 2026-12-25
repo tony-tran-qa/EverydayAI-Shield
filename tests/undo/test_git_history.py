@@ -221,7 +221,7 @@ def test_only_small_settings_files_are_looked_into(conf, monkeypatch):
 def test_an_odd_answer_is_no_commit(tmp_path):
     (tmp_path / ".git").mkdir()
     repo = explain.Repo(lambda folder, *args: "--output=x" if args[0] == "rev-parse" else "odd\tline\0100644 blob\tb\0", tmp_path)
-    assert (repo.head, repo.pushed, repo.holds("b", b"x"), repo.took_out("b")) == ("", "", None, None)
+    assert (repo.head, repo.pushed, repo.holds("b", b"x"), repo.took_out(["b"])) == ("", "", None, {})
 
 
 def test_a_file_that_came_back_in_a_later_commit_and_then_vanished_is_not_known(pc):
@@ -235,14 +235,16 @@ def test_a_file_that_came_back_in_a_later_commit_and_then_vanished_is_not_known(
 
 # ---- what the history says, with the answers of git handed in
 
-def _repo(commits, pushed="b" * 40, log="", ancestor=None, blobs=None):
+def _repo(commits, pushed="b" * 40, log="", waiting=None, blobs=None, asked=None):
     """`commits`: {commit: {path: blob}}."""
     def ask(_folder, command, *args):
+        if asked is not None:
+            asked.append((command, args))
         if command == "rev-parse":
             return {"HEAD^{commit}": "a" * 40, "@{upstream}^{commit}": pushed}[args[-1]]
         if command == "ls-tree":
             return "".join(f"100644 blob {sha}\t{path}\0" for path, sha in commits[args[-1]].items()) + "160000 commit " + "c" * 40 + "\tpart\0odd\0"
-        return {"cat-file": (blobs or {}).get(args[-1]), "log": log, "merge-base": ancestor}[command]
+        return {"cat-file": (blobs or {}).get(args[-1]), "log": log, "rev-list": waiting}[command]
     return explain.Repo(ask, None)
 
 
@@ -257,10 +259,27 @@ def test_what_was_pushed_is_named_first_and_one_commit_is_looked_at_once():
     assert len(_repo({HEAD: {"f": sha}}, pushed=HEAD)._trees) == 1 and _repo({HEAD: {"f": sha}}, pushed="").holds("f", b"x\n") == explain.Known(HEAD, False)
 
 
-@pytest.mark.parametrize("path, log, ancestor, known", [("gone", "d" * 40 + "\n", "", ("d" * 40, True)), ("gone", "d" * 40, None, ("d" * 40, False)), ("gone", "", "", None), ("f", "d" * 40, "", None)])
-def test_which_commit_took_a_file_out(path, log, ancestor, known):
-    got = _repo({HEAD: {"f": "1" * 40}, PUSHED: {"f": "1" * 40, "gone": "2" * 40}}, log=log, ancestor=ancestor).took_out(path)
-    assert got == (explain.Known(*known) if known else None)
+GONE = {HEAD: {"f": "1" * 40}, PUSHED: {"f": "1" * 40, "gone": "2" * 40}}
+TOOK = "\x01" + "d" * 40 + "\0\ngone\0other\0"
+
+
+@pytest.mark.parametrize("path, log, waiting, known", [("gone", TOOK, "", ("d" * 40, True)), ("gone", TOOK, "e" * 40 + "\n" + "d" * 40, ("d" * 40, False)), ("gone", TOOK, None, ("d" * 40, False)), ("gone", "", "", None), ("gone", "\x01odd\0\ngone\0", "", None),
+                                                    ("f", TOOK.replace("gone", "f"), "", None), ("gone", "\x01" + "e" * 40 + "\0\ngone\0" + TOOK, "", ("e" * 40, True))])
+def test_which_commit_took_a_file_out(path, log, waiting, known):
+    got = _repo(GONE, log=log, waiting=waiting).took_out([path])
+    assert got == ({path: explain.Known(*known)} if known else {})
+
+
+def test_many_files_are_one_question_and_a_line_is_never_too_long_for_windows():
+    """It was one git for each file once: 182 programs and 17 seconds in every scan after the tests were moved."""
+    asked = []
+    _repo(GONE, log=TOOK, waiting="", asked=asked).took_out([f"folder/file_{n}.py" for n in range(150)])
+    assert [c for c, _a in asked if c in ("log", "rev-list")] == ["log"]
+    asked.clear()
+    names = [f"{n:04d}" + "x" * 200 for n in range(500)] + ["y" * 30000]
+    _repo(GONE, asked=asked).took_out(names)
+    lines = [a for c, a in asked if c == "log"]
+    assert len(lines) > 4 and all(sum(len(x) + 3 for x in a) < 32000 for a in lines) and [x.removeprefix(":(literal)") for a in lines for x in a[a.index("--") + 1:]] == names
 
 
 def test_the_commit_that_explains_the_most_settings_is_named():

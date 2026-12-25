@@ -11,30 +11,15 @@ Does NOT log the actual secret values — only reports presence and location.
 
 import os
 import re
-from process_utils import could_not_look, run_hidden
 from pathlib import Path
+
+import secret_shapes
 from engine import CheckResult
+from process_utils import could_not_look, run_hidden
+from secret_shapes import mask
 
 
-def mask(value: str) -> str:
-    """The first and last four letters of a long key, enough to recognise it. Of a short one, such as a password, that would be most of it: nothing is shown."""
-    if len(value) < 20:
-        return "***"
-    return value[:4] + "..." + value[-4:]
-
-
-# Value formats of credentials that supply-chain malware and prompt-injected agents go after
-# (Shai-Hulud / SANDWORM_MODE harvest npm, GitHub, cloud and AI-provider tokens).
-TOKEN_PATTERNS = [
-    ("Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
-    ("OpenAI API key", re.compile(r"sk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,}")),
-    ("GitHub token", re.compile(r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}")),
-    ("GitHub fine-grained token", re.compile(r"github_pat_[A-Za-z0-9_]{50,}")),
-    ("npm token", re.compile(r"npm_[A-Za-z0-9]{36}")),
-    ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("Google API key", re.compile(r"AIza[0-9A-Za-z_\-]{35}")),
-    ("Slack token", re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}")),
-]
+# What the keys look like that supply-chain malware and misled AI tools look for: secret_shapes.py
 NPMRC_TOKEN = re.compile(r"^\s*(?://[^\s=]+:)?_authToken\s*=\s*(\S+)", re.MULTILINE)
 GIT_CRED_URL = re.compile(r"https?://[^:/\s]+:([^@\s]+)@")
 
@@ -77,15 +62,6 @@ def unique_roots(roots) -> list:
 def _environ():
     """Process environment (indirection so tests can supply a fake one)."""
     return os.environ
-
-
-def find_secret_tokens(text: str) -> list:
-    """Return [(kind, masked_value)] for credential-format strings in text. Never returns raw secrets."""
-    found = []
-    for kind, pat in TOKEN_PATTERNS:
-        for m in pat.finditer(text or ""):
-            found.append((kind, mask(m.group(0))))
-    return found
 
 
 def find_plaintext_credentials(npmrc_text: str = "", git_credentials_text: str = "") -> list:
@@ -151,7 +127,7 @@ def run(config: dict) -> CheckResult:
         for env_file in iter_env_files(scan_dir):
             try:
                 content = env_file.read_text(encoding="utf-8", errors="ignore")
-                for kind, masked in find_secret_tokens(content):
+                for kind, masked in secret_shapes.keys(content):
                     issues.append(f"{kind} ({masked}) in {env_file}")
                 matches = secret_pattern.findall(content)
                 if matches:
@@ -176,7 +152,7 @@ def run(config: dict) -> CheckResult:
                 named = next((pat for pat in patterns if pat.upper() in line.upper()), None)
                 if named and "=" in line:
                     api_key_lines.append(f"Line {number} sets something named like {named}")      # never the line: it holds the key
-            token_hits = [t for line in lines[-200:] for t in find_secret_tokens(line)]
+            token_hits = [t for line in lines[-200:] for t in secret_shapes.keys(line)]
             if token_hits:
                 issues.append("Credential-format token(s) typed in PowerShell history: "
                               + ", ".join(sorted({k for k, _ in token_hits})))

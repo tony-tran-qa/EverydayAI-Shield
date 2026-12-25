@@ -279,9 +279,9 @@ def test_a_task_that_windows_says_nothing_about(pc, monkeypatch):
     assert r.status == "WARN" and any("\\MineA: Windows did not say" in d for d in r.details) and sp.action_choices(CONFIG) == []
 
 
-def test_other_tasks_are_not_asked_about(pc):
-    pc.tasks += [("\\Microsoft\\Windows\\X", "wscript.exe C:\\Windows\\x.vbs"), A]
-    assert [n for n, _q in sp.action_choices(CONFIG)] == ["\\MineA", "\\MineB"]
+def test_it_asks_about_what_is_risky_whatever_its_name_is_and_about_nothing_else(pc):
+    pc.tasks += [("\\Microsoft\\Windows\\X", "wscript.exe C:\\Windows\\x.vbs"), ("\\Other", "C:\\Windows\\notepad.exe"), A]
+    assert sorted(n for n, _q in sp.action_choices(CONFIG)) == ["\\Microsoft\\Windows\\X", "\\MineA", "\\MineB"]
 
 
 def test_a_long_list_of_scripts_is_cut_in_the_question(pc):

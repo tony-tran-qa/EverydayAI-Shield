@@ -18,7 +18,8 @@ from pathlib import Path
 from project_files import fingerprints
 
 HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-MAX_GONE = 200                                       # git is asked once for each file that is gone
+MAX_GONE = 5000                                      # files that are gone: git is asked about so many in one look
+MAX_LINE, MARK = 24000, "\x01"                       # Windows takes 32,767 characters in one command; what stands before a commit in git's answer
 MAX_SETTINGS = 1024 * 1024
 
 
@@ -103,21 +104,29 @@ class Repo:
                 best = Known(commit, pushed), left
         return best
 
-    def took_out(self, path: str):
-        """The commit that took this file out, when the last commit does not have it any more."""
-        if not self.head or any(commit == self.head and path in tree for commit, _p, tree in self._trees):
-            return None
-        said = (self._ask(self.folder, "log", "-1", "--diff-filter=D", "--format=%H", self.head, "--", f":(literal){path}") or "").strip()
-        if not HASH.fullmatch(said):
-            return None
-        pushed = bool(self.pushed) and self._ask(self.folder, "merge-base", "--is-ancestor", said, self.pushed) is not None
-        return Known(said, pushed)
+    def took_out(self, paths) -> dict:
+        """{path: the commit that took this file out}, for those that the last commit does not have any more. git is asked once for many files, not once for each."""
+        there = next((tree for commit, _p, tree in self._trees if commit == self.head), {})
+        left, out = [p for p in paths if self.head and p not in there], {}
+        while left:
+            some, room = [], MAX_LINE
+            while left and (not some or len(left[0]) + 20 <= room):
+                room -= len(left[0]) + 20
+                some.append(left.pop(0))
+            said = self._ask(self.folder, "log", "--no-renames", "--diff-filter=D", "--name-only", "-z", f"--format={MARK}%H", self.head, "--", *(f":(literal){p}" for p in some)) or ""
+            for part in said.split(MARK)[1:]:                                              # the newest commit first
+                commit, *names = (x.strip("\n") for x in part.split("\0"))
+                for name in names if HASH.fullmatch(commit) else ():
+                    if name in some:
+                        out.setdefault(name, commit)
+        waiting = self._ask(self.folder, "rev-list", self.head, f"^{self.pushed}") if out and self.pushed else None      # None: not known, so nothing is called pushed
+        return {path: Known(commit, waiting is not None and commit not in waiting.split()) for path, commit in out.items()}
 
 
 def explain(folder, changes, read, ask) -> tuple:
     """-> ({path: Known} for the changes that the git history explains, {path: (Known, [settings that are left])} for settings files). `read(sha)`: the kept content, OSError or UndoError when it is not there. `ask(repo, *args)`: git's answer or None."""
     from undo.store import UndoError
-    folder, repos, out, parts_of, gone = Path(folder), {}, {}, {}, 0
+    folder, repos, out, parts_of, gone = Path(folder), {}, {}, {}, {}
     for c in changes:
         parts = c.path.split("/")
         place = next(("/".join(parts[:n]) for n in range(len(parts) - 1, -1, -1) if (folder.joinpath(*parts[:n]) / ".git").exists()), None)
@@ -128,8 +137,8 @@ def explain(folder, changes, read, ask) -> tuple:
                 repos[place] = Repo(ask, folder / place if place else folder)
             inner = c.path[len(place) + 1:] if place else c.path
             if c.new is None:
-                gone += 1
-                known = repos[place].took_out(inner) if gone <= MAX_GONE else None
+                gone.setdefault(place, {})[inner] = c.path
+                known = None
             else:
                 known = repos[place].holds(inner, read(c.new.sha)) if c.new.sha else None
                 if known is None and c.new.sha and c.old and c.old.sha and (some := repos[place].settings(inner, read(c.old.sha), read(c.new.sha))):
@@ -138,4 +147,9 @@ def explain(folder, changes, read, ask) -> tuple:
             continue                                 # no answer explains nothing
         if known:
             out[c.path] = known
+    for place, names in gone.items():
+        try:
+            out.update({names[inner]: known for inner, known in repos[place].took_out(list(names)[:MAX_GONE]).items()})
+        except OSError:
+            continue
     return out, parts_of

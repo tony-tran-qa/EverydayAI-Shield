@@ -38,12 +38,6 @@ KIND = "tasks"                                                    # in the book 
 _asked: dict = {}                                                 # what the questions were about: exactly that is signed
 
 
-SAFE_SCHTASK_OWNERS = {
-    "microsoft", "windows", "intel", "nvidia",
-    "adobe", "google", "mozilla", "system"
-}
-
-
 def is_allowed_task(task_name: str, task_cmd: str, allowed: list) -> bool:
     """A task is allowed only when BOTH its name prefix and its command path match an entry
     in config checks.suspicious_processes.allowed_tasks, e.g.
@@ -130,7 +124,7 @@ def check_scheduled_tasks(allowed_tasks=()) -> tuple[list[str], list[str]]:
                 continue
             if is_allowed_task(name, command, allowed_tasks):
                 details.extend([] if name in other else [f"Allowed scheduled task (config): {name}"])
-            elif not any(s in name.lower() for s in SAFE_SCHTASK_OWNERS):          # not from a known-safe owner
+            else:                                                     # also with a well-known company in its name: everybody can give a task any name
                 issues.append(f"Suspicious scheduled task: '{name}' runs: {command[:80]}" + (f" (not as you signed it: {', '.join(other.pop(name))})" if name in other else ""))
         details += [f"{CHANGED_PREFIX}: {name}: {', '.join(what)}" for name, what in other.items()]
         if same:
@@ -157,7 +151,7 @@ def _to_sign(config: dict) -> list:
     allowed, signed, out = (config.get("checks", {}).get(CHECK_ID) or {}).get("allowed_tasks", []), _signed_tasks(), {}
     for name, command in _tasks():
         known = is_allowed_task(name, command, allowed)
-        reported = _is_risky(command) and not known and not any(s in name.lower() for s in SAFE_SCHTASK_OWNERS)
+        reported = _is_risky(command) and not known
         if not (name in signed or known or reported):
             continue
         task = task_facts.look(name)
