@@ -16,13 +16,21 @@ import json
 import os
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
-VERSION = 1
+try:
+    import msvcrt
+except ImportError:                                   # not Windows
+    import fcntl
+    msvcrt = None
+
+VERSION = 2
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}")
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]")            # a name with a dot, no address with numbers
 HEAD = b"EverydayAI product note 1\n"
-KEEP_DAYS, MAX_FILE, MAX_TEXT = 7, 1024 * 1024, 200
+KEEP_DAYS, MAX_FILE, MAX_TEXT = 7, 4 * 1024 * 1024, 200
+WAIT, LOCK_AT = 0.5, 0x7FFFFFF0                       # seconds to wait for another writer; the byte that stands for "I am writing", far behind the end of the file
 
 
 def default_root() -> Path:
@@ -31,6 +39,33 @@ def default_root() -> Path:
 
 def seal(key: str, said: str) -> str:
     return hmac.new(key.encode("ascii"), HEAD + said.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _hold(fh, on: bool):
+    """Take or give back the right to write. OSError when another writer has it, in this program or in another one."""
+    if msvcrt:
+        os.lseek(fh.fileno(), LOCK_AT, os.SEEK_SET)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+
+
+@contextmanager
+def _alone(fh):
+    """One writer at a time. Without it, two notes of the same moment can be written over each other on Windows."""
+    end = time.monotonic() + WAIT
+    while True:
+        try:
+            _hold(fh, True)
+            break
+        except OSError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.002)
+    try:
+        yield
+    finally:
+        _hold(fh, False)
 
 
 class Product:
@@ -64,7 +99,7 @@ class Product:
                 self._tidy(now)
             elif path.stat().st_size > MAX_FILE:
                 return False
-            with open(path, "ab") as fh:
+            with open(path, "ab", buffering=0) as fh, _alone(fh):          # "a": Windows goes to the end of the file for each write
                 fh.write(json.dumps({"said": said, "seal": seal(key, said)}, ensure_ascii=False).encode("utf-8") + b"\n")
             return True
         except (OSError, ValueError, OverflowError):

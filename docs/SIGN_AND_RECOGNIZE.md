@@ -35,7 +35,7 @@ me.did("web.archive.org", "old copies of a company's site")
 ## Rules for a product
 
 - Start it from its own folder: `python -m product` in the project folder, `python path\to\product\main.py`, or its own .exe. Code given in the command line itself (`python -c`) cannot be recognised.
-- `did` never raises an error and never waits. On a PC without Shield it does nothing.
+- `did` never raises an error. It writes one note at a time, also when several threads or programs of the product work at once, and waits half a second at most for another writer. On a PC without Shield it does nothing.
 - Give the name of the website, never the full address: an address can hold what you searched for.
 - One permit for one product. Do not share a key.
 
@@ -45,4 +45,4 @@ The same note can answer "who did this?" for other checks: a new listening port,
 
 ## Data and size
 
-`%USERPROFILE%\EverydayAI\products\<name>`: `request.json`, `permit.json`, `key`, and one file of notes a day. Notes are kept for 7 days, at most 1 MB a day. Nothing leaves this PC. To stop recognising a product: delete its folder. To switch the card off: `"enabled": false` for `product_notes`.
+`%USERPROFILE%\EverydayAI\products\<name>`: `request.json`, `permit.json`, `key`, and one file of notes a day. Notes are kept for 7 days, at most 4 MB a day (about 15,000 connections). Nothing leaves this PC. To stop recognising a product: delete its folder. To switch the card off: `"enabled": false` for `product_notes`.

@@ -63,6 +63,7 @@ def fits(host: str, listed) -> bool:
 class Permits:
     def __init__(self, root=None, book=None, clock=time.time):
         self.root, self._clock = Path(root) if root else default_root(), clock
+        self.unreadable = 0                           # lines that notes() found and that are no note at all: a scrap of one. They explain nothing and prove nothing
         self.book = book or Book(self.root.parent / "signatures")
 
     def look(self) -> list:
@@ -98,7 +99,7 @@ class Permits:
 
     def notes(self) -> tuple:
         """-> ([genuine notes of the last hour], how many lines were not genuine)"""
-        good, bad, now = [], 0, self._clock()
+        good, bad, now, self.unreadable = [], 0, self._clock(), 0
         for one in self.look():
             if one.permit is None:
                 continue
@@ -114,6 +115,10 @@ class Permits:
                 for line in _tail(folder / f"notes-{day}.jsonl"):
                     try:
                         row = json.loads(line)
+                    except (ValueError, RecursionError):
+                        self.unreadable += 1
+                        continue
+                    try:
                         said = json.loads(row["said"])
                         if not hmac.compare_digest(seal(key, row["said"]), row["seal"]) or said["product"] != one.name or not HOST.fullmatch(said["host"]) or not fits(said["host"], one.permit["hosts"]):
                             raise ValueError

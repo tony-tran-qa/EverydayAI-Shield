@@ -45,6 +45,7 @@ def run(config: dict) -> CheckResult:
     except (OSError, BookError) as exc:
         return CheckResult(CHECK_ID, "ERROR", severity, f"The permits could not be read: {exc if isinstance(exc, BookError) else type(exc).__name__}", [])
     lines = [f"{f.name} (in {f.permit['folder']}) may explain: {_where(f.permit['hosts'])}. {sum(n.product == f.name for n in notes)} note(s) in the last hour" for f in found if f.permit]
+    lines += [f"{permits.unreadable} line(s) in the notes are only a scrap of one and explain nothing (two were written at the same moment, or one was cut off)"] if permits.unreadable else []
     changed = [f"[!] {f.name}: its permit is not the one that you signed" for f in found if f.changed]
     if changed:
         return CheckResult(CHECK_ID, "FAIL", severity, f"{len(changed)} permit(s) are not as you signed them", changed + lines,
@@ -56,7 +57,7 @@ def run(config: dict) -> CheckResult:
         return CheckResult(CHECK_ID, "WARN", severity, f"{waiting} product(s) ask to be recognised" if waiting else "Something here is not as it should be", asks + lines,
                            remediation=f"{ACTION} asks you about each one. A product that you do not know: do not allow it, and find out what made its folder." if waiting else
                            "The product may be an older version, or something else writes in its folder.")
-    return CheckResult(CHECK_ID, "PASS", severity, f"{len(lines)} product(s) sign what they do", lines)
+    return CheckResult(CHECK_ID, "PASS", severity, f"{sum(bool(f.permit) for f in found)} product(s) sign what they do", lines)
 
 
 def action_choices(config: dict) -> list:

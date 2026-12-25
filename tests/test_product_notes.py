@@ -152,12 +152,75 @@ def test_only_genuine_recent_notes_count(pc):
     def sealed(**change):
         text = json.dumps({**said, **change})
         return {"said": text, "seal": sr.seal(key, text)}
-    for bad in ({"said": line["said"].replace("web.", "wab."), "seal": line["seal"]}, {**line, "seal": "0" * 64}, {**line, "seal": 7}, "{", "[]", sealed(product="Other"), sealed(host="example.org"),
+    for bad in ({"said": line["said"].replace("web.", "wab."), "seal": line["seal"]}, {**line, "seal": "0" * 64}, {**line, "seal": 7}, "[]", sealed(product="Other"), sealed(host="example.org"),
                 sealed(host="org"), sealed(host=7), sealed(when="x"), sealed(pid="x"), {"said": line["said"]}):
         lines(bad)
         assert pc.permits.notes() == ([], 1), bad
     lines(sealed(when=T - pm.FRESH), sealed(when=T - pm.FRESH - 1), sealed(when=T + 5), sealed(when=T + 6), sealed(host="x.web.archive.org"))
     assert [n.when - T for n in pc.permits.notes()[0]] == [-pm.FRESH, 5, 0] and pc.permits.notes()[1] == 0
+
+
+def test_a_scrap_of_a_note_explains_nothing_and_is_no_alarm(pc):
+    pc.book.new_key()
+    me = pc.product()
+    pc.yes()
+    me.did("web.archive.org")
+    path, = (pc.root / "JobGuard").glob("notes-*.jsonl")
+    whole = path.read_bytes()
+    path.write_bytes(whole + b'7c411c"}\n{\n' + b"[" * 100_000 + b"\n" + whole)
+    good, bad = pc.permits.notes()
+    assert (len(good), bad, pc.permits.unreadable) == (2, 0, 3)
+    r = ck.run({})
+    assert (r.status, r.message) == ("PASS", "1 product(s) sign what they do") and r.details[-1].startswith("3 line(s) in the notes are only a scrap")
+    path.write_bytes(whole)
+    assert pc.permits.notes()[1] == 0 and pc.permits.unreadable == 0 and len(ck.run({}).details) == 1
+
+
+def test_notes_of_the_same_moment_do_not_damage_each_other(pc):
+    """Many threads in several programs at once, with the real lock of the system that runs the test."""
+    from concurrent.futures import ThreadPoolExecutor
+    pc.book.new_key()
+    me = pc.product()
+    pc.yes()
+    code = ("import sys, time; from concurrent.futures import ThreadPoolExecutor; sys.path.insert(0, sys.argv[1]); import sign_and_recognize as sr; sr.WAIT = 60\n"
+            "me = sr.Product('JobGuard', ['web.archive.org'], 'looks up companies', sys.argv[3], sys.argv[2], lambda: float(sys.argv[4]))\n"
+            "with ThreadPoolExecutor(8) as p: print(sum(p.map(lambda n: me.did('web.archive.org', 'x' * (n % 90)), range(100))))")
+    others = [subprocess.Popen([sys.executable, "-c", code, str(ROOT / "products"), str(pc.root), str(pc.app), str(T)], stdout=subprocess.PIPE, text=True) for _ in range(2)]
+    before, sr.WAIT = sr.WAIT, 60
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            mine = sum(pool.map(lambda n: me.did("web.archive.org", "y" * (n % 90)), range(100)))
+    finally:
+        sr.WAIT = before
+    assert [mine] + [int(p.communicate(timeout=120)[0]) for p in others] == [100, 100, 100]
+    good, bad = pc.permits.notes()
+    path, = (pc.root / "JobGuard").glob("notes-*.jsonl")
+    assert (len(good), bad, pc.permits.unreadable) == (300, 0, 0) and path.stat().st_size < 200_000
+
+
+def test_a_writer_that_does_not_finish_is_not_waited_for_long(pc, monkeypatch):
+    import time
+    pc.book.new_key()
+    me = pc.product()
+    pc.yes()
+    me.did("web.archive.org")
+    path, = (pc.root / "JobGuard").glob("notes-*.jsonl")
+    monkeypatch.setattr(sr, "WAIT", 0.05)
+    with open(path, "ab", buffering=0) as fh, sr._alone(fh):
+        start = time.monotonic()
+        assert me.did("web.archive.org") is False and 0.04 < time.monotonic() - start < 5
+        assert len(pc.permits.notes()[0]) == 1                                      # Shield can read meanwhile
+    assert me.did("web.archive.org") and len(pc.permits.notes()[0]) == 2
+
+
+def test_the_right_to_write_is_given_back_after_a_fault(pc):
+    path = pc.home / "f"
+    with open(path, "ab", buffering=0) as one, open(path, "ab", buffering=0) as two:
+        with pytest.raises(ZeroDivisionError), sr._alone(one):
+            1 / 0
+        with sr._alone(two):
+            two.write(b"x")
+    assert path.read_bytes() == b"x"
 
 
 def test_any_website_still_needs_the_full_name_of_one(pc):
