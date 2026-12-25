@@ -59,6 +59,11 @@ eicar_testfiles/
 
 # Private design/planning doc, not for the public repo
 EverydayAI-Shield_Technical_Doc.docx
+eShield_Technical_Doc.docx
+# No Word file belongs in the public repo at all, also not a copy or the hidden file Word makes while one is open
+*.doc
+*.docx
+~$*
 
 # Local design reference (target screenshot, style prompt, sample code)
 /design/

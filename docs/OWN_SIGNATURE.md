@@ -33,7 +33,7 @@ A hash alone can never say who. A signature with a key in a file cannot either: 
 - **Anything on a PC that somebody else controls.** No signature made on a PC is better than that PC.
 - **Who has your PIN.** Somebody who knows it can sign as you.
 
-A new Windows, or a PIN that was reset, removes the key. Old signatures can still be checked. The button makes a new key.
+A new Windows, or a PIN that was reset, removes the key. Old signatures can still be checked. The button makes a new key. When a try stops after Windows made the key, the next press uses that key.
 
 ## Where else could it be used?
 

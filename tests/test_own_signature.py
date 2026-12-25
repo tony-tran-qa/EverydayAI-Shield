@@ -132,7 +132,7 @@ def test_every_no_from_windows_is_an_error_with_a_reason():
         with pytest.raises(hl.HelloError, match=text[:20]) as e:
             windows({**OK, "status": status}).state("n")
         assert e.value.status == status
-    for said, text in (({**OK, "status": "Odd"}, "said no .Odd"), ({**OK, "status": ""}, "no reason given"), ("", "could not be asked"), ("[]", "could not be asked"), ({"status": "Success"}, "could not be asked"),
+    for said, text in (({**OK, "status": "Stopped", "error": "signing: no such method"}, "at signing: no such method"), ({**OK, "status": "Stopped"}, "at an unknown step"), ({**OK, "status": "Odd"}, "said no .Odd"), ({**OK, "status": ""}, "no reason given"), ("", "could not be asked"), ("[]", "could not be asked"), ({"status": "Success"}, "could not be asked"),
                        ({**OK, "public": None}, "no key"), (PermissionError(), "could not be asked"), (subprocess.TimeoutExpired("x", 1), "no answer in time")):
         with pytest.raises(hl.HelloError, match=text):
             windows(said).state("n")
@@ -165,6 +165,11 @@ def test_without_windows_nothing_is_started():
 
 def test_powershell_is_the_one_of_windows():
     assert hl.powershell({"SystemRoot": "R"}).startswith("R") and hl.powershell({}).startswith("C:") and hl.powershell({}).endswith("powershell.exe")
+
+
+def test_the_script_never_gives_a_buffer_of_windows_to_a_method_by_itself():
+    """That is what stopped it on a real PC after the key was made. The script tries one buffer at every start, so the test below finds it without a PIN."""
+    assert "EncodeToBase64String" not in hl.SCRIPT and hl.SCRIPT.index("To-Text ($Buffer::DecodeFromBase64String") < hl.SCRIPT.index("RequestCreateAsync")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="asks the real Windows; it opens no window")
@@ -275,7 +280,7 @@ def test_what_windows_refuses_is_not_written_down(book, hello):
     hello.no["create"] = hl.HelloError("You closed the Windows window", "UserCanceled")
     with pytest.raises(bk.BookError, match="closed the Windows window"):
         book.new_key()
-    assert not book.folder.exists()
+    assert book.keys() == [] and book.check() == ([], [])
     hello.no.clear()
     book.new_key()
     hello.no["sign"] = hl.HelloError("You closed the Windows window", "UserCanceled")
@@ -293,6 +298,37 @@ def test_what_windows_refuses_is_not_written_down(book, hello):
     assert not (book.folder / bk.LINES).exists() and len(book.keys()) == 1
 
 
+def test_a_key_that_windows_made_but_that_never_arrived_is_used_at_the_next_try(book, hello):
+    make = hello.create
+
+    def made_and_lost(name):
+        make(name)
+        raise hl.HelloError("Windows Hello could not be used, at reading the public half", "Stopped")
+    hello.create = made_and_lost
+    with pytest.raises(bk.BookError, match="reading the public half"):
+        book.new_key()
+    assert book.keys() == [] and len(hello.held) == 1
+    hello.create = make
+    hello.no["state"] = hl.HelloError("no answer in time")
+    with pytest.raises(bk.BookError, match="no answer in time"):
+        book.new_key()
+    hello.no.clear()
+    hello.asked.clear()
+    key = book.new_key()
+    assert hello.asked == ["state"] and list(hello.held) == [key["name"]] and book.key_is_yours() and "started" not in json.loads((book.folder / bk.KEYS).read_text(encoding="utf-8"))
+    assert book.new_key()["name"] != key["name"] and len(book.keys()) == 2
+
+
+def test_a_key_that_was_never_made_is_asked_for_again_under_the_same_name(book, hello):
+    hello.no["create"] = hl.HelloError("You closed the Windows window", "UserCanceled")
+    for _ in range(2):
+        with pytest.raises(bk.BookError):
+            book.new_key()
+    name = json.loads((book.folder / bk.KEYS).read_text(encoding="utf-8"))["started"]
+    hello.no.clear()
+    assert book.new_key()["name"] == name and name.startswith(bk.KEY_NAME) and len(name) == len(bk.KEY_NAME) + 16
+
+
 def test_a_signature_needs_a_real_thing(book):
     book.new_key()
     for kind, text, subject in ((" ", "t", A), ("k", " ", A), ("k", "t", ""), ("k", "t", "A" * 64), ("k", "t", A + "\n")):
@@ -302,7 +338,7 @@ def test_a_signature_needs_a_real_thing(book):
 
 def test_a_damaged_list_of_keys_is_left_as_it_is(book):
     book.folder.mkdir()
-    for text in ("{", "[]", '{"keys": [{}]}', '{"keys": [{"public": "x", "name": "", "made": ""}]}', '{"keys": 7}', json.dumps({"keys": [{"public": hand.public(), "made": ""}]})):
+    for text in ("{", "[]", "{}", '{"keys": [{}]}', '{"keys": [{"public": "x", "name": "", "made": ""}]}', '{"keys": 7}', json.dumps({"keys": [{"public": hand.public(), "made": ""}]})):
         (book.folder / bk.KEYS).write_text(text, encoding="utf-8")
         for call in (book.keys, book.check, book.new_key, lambda: book.sign("k", "t", A)):
             with pytest.raises(bk.BookError, match="keys.json cannot be read"):

@@ -21,34 +21,50 @@ TOLD = {"NotFound": "Windows does not have this key", "UserCanceled": "You close
         "NotSupported": "Windows Hello is not set up. Windows Settings, Accounts, Sign-in options, PIN"}
 
 # No double quotes in it: it is handed over as one argument. The question comes in on stdin as JSON, so nothing of it is ever run as a command.
+# PowerShell cannot hand a buffer from Windows on to a method by itself ("Cannot convert System.__ComObject to IBuffer"), so buffers go through Invoke.
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
-$q = [Console]::In.ReadToEnd() | ConvertFrom-Json
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$as = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Wait-For($what, $type) { $t = $as.MakeGenericMethod($type).Invoke($null, @($what)); $t.Wait(-1) | Out-Null; $t.Result }
-$M = [Windows.Security.Credentials.KeyCredentialManager, Windows.Security.Credentials, ContentType = WindowsRuntime]
-$R = [Windows.Security.Credentials.KeyCredentialRetrievalResult, Windows.Security.Credentials, ContentType = WindowsRuntime]
-$S = [Windows.Security.Credentials.KeyCredentialOperationResult, Windows.Security.Credentials, ContentType = WindowsRuntime]
-$B = [Windows.Security.Cryptography.CryptographicBuffer, Windows.Security.Cryptography, ContentType = WindowsRuntime]
-$X = [Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType, Windows.Security.Cryptography.Core, ContentType = WindowsRuntime]
-$o = @{ status = ''; public = ''; signature = ''; ms = 0 }
-if (-not (Wait-For ($M::IsSupportedAsync()) ([bool]))) { $o.status = 'NotSupported' }
-else {
-  if ($q.do -eq 'create') { $k = Wait-For ($M::RequestCreateAsync($q.name, [Windows.Security.Credentials.KeyCredentialCreationOption]::FailIfExists)) $R }
-  else { $k = Wait-For ($M::OpenAsync($q.name)) $R }
-  $o.status = [string]$k.Status
-  if ($o.status -eq 'Success') {
-    $o.public = $B::EncodeToBase64String($k.Credential.RetrievePublicKey($X::X509SubjectPublicKeyInfo))
-    if ($q.do -eq 'sign') {
-      $w = [Diagnostics.Stopwatch]::StartNew()
-      $r = Wait-For ($k.Credential.RequestSignAsync($B::DecodeFromBase64String($q.data))) $S
-      $o.ms = $w.ElapsedMilliseconds
-      $o.status = [string]$r.Status
-      if ($o.status -eq 'Success') { $o.signature = $B::EncodeToBase64String($r.Result) }
+$o = @{ status = ''; public = ''; signature = ''; ms = 0; error = '' }
+$step = 'reading the question'
+try {
+  $q = [Console]::In.ReadToEnd() | ConvertFrom-Json
+  $step = 'loading the parts of Windows'
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+  function Wait-For($what, $type) { $task = $asTask.MakeGenericMethod($type).Invoke($null, @($what)); $task.Wait(-1) | Out-Null; $task.Result }
+  $Manager = [Windows.Security.Credentials.KeyCredentialManager, Windows.Security.Credentials, ContentType = WindowsRuntime]
+  $Option = [Windows.Security.Credentials.KeyCredentialCreationOption, Windows.Security.Credentials, ContentType = WindowsRuntime]
+  $Found = [Windows.Security.Credentials.KeyCredentialRetrievalResult, Windows.Security.Credentials, ContentType = WindowsRuntime]
+  $Done = [Windows.Security.Credentials.KeyCredentialOperationResult, Windows.Security.Credentials, ContentType = WindowsRuntime]
+  $Form = [Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType, Windows.Security.Cryptography.Core, ContentType = WindowsRuntime]
+  $Buffers = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]
+  $toBytes = $Buffers.GetMethods() | Where-Object { $_.Name -eq 'ToArray' -and $_.GetParameters().Count -eq 1 }
+  function To-Text($buffer) { [Convert]::ToBase64String($toBytes.Invoke($null, @($buffer))) }
+  $step = 'trying a buffer of Windows'
+  $Buffer = [Windows.Security.Cryptography.CryptographicBuffer, Windows.Security.Cryptography, ContentType = WindowsRuntime]
+  if ((To-Text ($Buffer::DecodeFromBase64String('AAEC'))) -ne 'AAEC') { throw 'other bytes came back' }
+  $step = 'asking whether Windows Hello is there'
+  if (-not (Wait-For ($Manager::IsSupportedAsync()) ([bool]))) { $o.status = 'NotSupported' }
+  else {
+    $step = 'getting the key'
+    if ($q.do -eq 'create') { $key = Wait-For ($Manager::RequestCreateAsync($q.name, $Option::FailIfExists)) $Found }
+    else { $key = Wait-For ($Manager::OpenAsync($q.name)) $Found }
+    $o.status = [string]$key.Status
+    if ($o.status -eq 'Success') {
+      $step = 'reading the public half'
+      $o.public = To-Text ($key.Credential.RetrievePublicKey($Form::X509SubjectPublicKeyInfo))
+      if ($q.do -eq 'sign') {
+        $step = 'signing'
+        $data = $Buffers::AsBuffer([Convert]::FromBase64String($q.data))
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $answer = Wait-For ($key.Credential.RequestSignAsync($data)) $Done
+        $o.ms = $clock.ElapsedMilliseconds
+        $o.status = [string]$answer.Status
+        if ($o.status -eq 'Success') { $step = 'reading the signature'; $o.signature = To-Text $answer.Result }
+      }
     }
   }
-}
+} catch { $o.status = 'Stopped'; $o.error = $step + ': ' + $_.Exception.Message }
 [Console]::Out.Write(($o | ConvertTo-Json -Compress))
 """
 
@@ -125,6 +141,8 @@ class Hello:
             raise HelloError("Windows Hello gave no answer in time. Look for its window behind the others and try again") from None
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise HelloError(f"Windows Hello could not be asked ({type(exc).__name__})") from exc
+        if status == "Stopped":
+            raise HelloError(f"Windows Hello could not be used, at {said.get('error') or 'an unknown step'}", status)
         if status != "Success":
             raise HelloError(TOLD.get(status, f"Windows Hello said no ({status or 'no reason given'})"), status)
         if not answer.public:

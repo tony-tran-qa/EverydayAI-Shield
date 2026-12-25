@@ -1,6 +1,6 @@
 """The book of what you signed: %USERPROFILE%\\EverydayAI\\signatures, on this PC only.
 
-    keys.json           the public half of your key, and of the ones before it. Nothing in it is secret.
+    keys.json           the public half of your key, and of the ones before it, and the name of one that was started. Nothing in it is secret.
     signatures.jsonl    one line for each signature: the text you signed, word for word, and the signature
 
 Each text names the thing (a SHA-256), says in plain words what you approve, has a number and a time, and holds the SHA-256 of the line before it. So a line cannot be changed, put in
@@ -65,15 +65,20 @@ class Book:
 
     def keys(self) -> list:
         """[{"name", "public", "made"}], the one in use last. [] before the first."""
+        return self._key_file()[0]
+
+    def _key_file(self) -> tuple:
+        """([the keys], the name of a key that was asked for and never arrived here, or "")"""
         path = self.folder / KEYS
         if not path.exists():
-            return []
+            return [], ""
         try:
-            keys = json.loads(path.read_text(encoding="utf-8"))["keys"]
+            data = json.loads(path.read_text(encoding="utf-8"))
+            keys = data["keys"]
             for k in keys:
                 fingerprint(k["public"])
                 str(k["name"]), str(k["made"])
-            return keys
+            return keys, str(data.get("started") or "")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise BookError(f"{KEYS} cannot be read ({type(exc).__name__}). It is left as it is") from exc
 
@@ -88,17 +93,33 @@ class Book:
             raise BookError(str(exc)) from exc
 
     def new_key(self) -> dict:
-        """Windows makes a key and asks for your PIN. The ones before stay in the list, because what they signed is still checked with them."""
+        """Windows makes a key and asks for your PIN. The ones before stay in the list, because what they signed is still checked with them.
+        The name is written down first. When something goes wrong after Windows made the key, the next try takes that one, without another PIN."""
         with _lock:
-            keys, name = self.keys(), KEY_NAME + secrets.token_hex(8)
+            keys, started = self._key_file()
+            name = started or KEY_NAME + secrets.token_hex(8)
             try:
-                public = self._hello.create(name).public
+                public = self._started(started)
+                if not public:
+                    self._write(KEYS, json.dumps({"keys": keys, "started": name}, indent=1).encode("utf-8"))
+                    public = self._hello.create(name).public
                 fingerprint(public)
             except (HelloError, BadKey) as exc:
                 raise BookError(str(exc)) from exc
             key = {"name": name, "public": public, "made": self._clock().isoformat(timespec="seconds")}
             self._write(KEYS, json.dumps({"keys": [*keys, key]}, indent=1).encode("utf-8"))
             return key
+
+    def _started(self, name: str) -> str:
+        """The public half of a key that Windows made at an earlier try, or ""."""
+        if not name:
+            return ""
+        try:
+            return self._hello.state(name).public
+        except HelloError as exc:
+            if exc.status == "NotFound":
+                return ""
+            raise
 
     # ---- signing
 
