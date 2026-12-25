@@ -165,6 +165,11 @@ yellow = "A product asks to be recognised, or a note is not genuine. Allow only 
 red = "A permit is not the one that you signed. Nothing of that product counts. Find out what changed it."
 button = "Recognize a product: asks you about each product that wants it, then for your PIN once. It opens nothing: a connection is only shown as known. On a green card the button is here, in the details."
 
+[command_approvals]
+shows = "Did every command of an AI tool that needed your approval carry one? It compares what Windows logged with your approvals."
+green = "Every such command had a valid approval, or you said that you know about it. Nothing to do."
+yellow = "A command deleted, published, installed or changed something that needs your approval, and carries no valid number. Press Check and accept and read it. If you do not know it, ask the AI tool in the chat it names."
+
 [project_undo]
 shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."
 green = "The card names the changed files that no commit holds. A file that is exactly what you committed or pushed is known and only counted."

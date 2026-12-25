@@ -1,6 +1,6 @@
 # Which kinds of action need the owner's approval. A command is matched in lower case, line by line where a pattern starts with ^.
 # "start" stands for the beginning of a command: a new line, or after ; & | ( { .
-# skip_temp: a Remove-Item whose every target is in the temporary folder is left out first; other deletes in the same command still count.
+# skip_temp: a Remove-Item or shutil.rmtree whose every target is in the temporary folder is left out first; other deletes in the same command still count.
 
 [[need]]
 id = "push"

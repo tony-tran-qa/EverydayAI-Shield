@@ -283,6 +283,12 @@
       "severity": "MEDIUM",
       "description": "Sign-And-Recognize: your own products can sign what they do, so another check does not have to guess. Looks after the permits that you signed: which product may explain which connections. Everything stays on this PC."
     },
+    "command_approvals": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Compares the commands of AI tools that Windows logged in the last 24 hours with your approvals log: did each one that needed your approval have a valid one? Read-only; the card never shows a command's text.",
+      "hours": 24
+    },
     "project_undo": {
       "enabled": false,
       "severity": "LOW",

@@ -30,6 +30,7 @@ Shield is the **protect** side: it scans this machine for AI-specific gaps and v
 | `pc_settings` | MEDIUM | Disk encryption, Secure Boot, protection of the sign-in process, Remote Desktop and other Windows settings. See [PC settings](#pc-settings-is-the-ground-under-the-ai-tools-firm) |
 | `windows_accounts` | HIGH | A new administrator, a new Windows account that is switched on, or a new person who may use Remote Desktop. The first scan writes down who is there; a new one is accepted on the card with a reason |
 | `own_signature` | HIGH | A line in the book of what you signed with your PIN, finger or face is not what you signed any more, or Windows does not hold your key. SKIP while you have none. See [Your own signature](docs/OWN_SIGNATURE.md) |
+| `command_approvals` | MEDIUM | Did every command of an AI tool that needed your approval carry a valid one? Compares what Windows logged in the last 24 hours with your approvals log, and shows which chat gave a command, in its own words. See [AI Evidence](ai_evidence/README.md) |
 | `product_notes` | MEDIUM | Sign-And-Recognize: a product of yours signs what it does, so another check does not have to guess. Reports a product that asks for it, and a permit that is not the one you signed. See [Sign-And-Recognize](docs/SIGN_AND_RECOGNIZE.md) |
 | `project_undo` | LOW | Shows what changed in your project folders since your starting point, and puts a file back when you say so. Off until you switch it on. See [Undo](#undo-what-did-the-ai-change-and-can-i-put-it-back) |
 | `mcp_tool_changes` | HIGH | An MCP server changed its tools or their descriptions after you accepted them. See [MCP tools](#mcp-tools-did-a-server-change-them-after-you-approved-it) |
@@ -809,6 +810,7 @@ EverydayAI-Shield/
 │   ├── check_pc_settings.py              # Disk encryption, Secure Boot, UAC and other Windows settings
 │   ├── check_windows_accounts.py         # A new account, administrator or Remote Desktop user
 │   ├── check_own_signature.py            # Is everything you signed still what you signed?
+│   ├── check_command_approvals.py        # Commands of AI tools that needed your approval and have none
 │   ├── check_product_notes.py            # Which products of yours sign what they do
 │   ├── check_project_undo.py             # What changed since your starting point, and putting a file back
 │   ├── check_project_safety.py           # Vanished files, a lost git history, and work that is only on this PC

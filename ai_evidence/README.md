@@ -45,7 +45,7 @@ The yes is worked out from the records; the agent does not state it.
     # who: My chat | why: runs the tests
 
 Windows logs the command with that line, in a log the AI tool does not write. *Said and seen* is a known command. *Seen and not said* is one to look at. The line alone proves nothing: it is
-the AI tool's own word. Work in a vendor's cloud is *only said*, since nothing on this PC can see it; check the files that came from there instead. The page shows the names and never the reason.
+the AI tool's own word. Shield's card `command_approvals` does the same at every scan: it names a command that needed your approval and has none. Work in a vendor's cloud is *only said*, since nothing on this PC can see it; check the files that came from there instead. The page shows the names and never the reason.
 
 **Who started it.** Many records name no actor. The report follows process numbers: what an AI tool's command started is counted as started by AI, for 30 minutes.
 Programs it knows (Shield, the Handler) are counted under their own name. The rest stays *unexplained*, listed by the program that started it. If you recognise one, teach it:

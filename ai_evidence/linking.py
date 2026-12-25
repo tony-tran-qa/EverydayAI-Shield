@@ -23,9 +23,18 @@ STRENGTHS = ("signed", "confirmed", "seen", "reported")
 _START = r"(?:^|[;&|({]\s*|\n\s*)"
 _TAG = re.compile(r"(?m)#[ \t]*approval[ \t]+((?:A-\d{4,}[ ,]*)+)")
 _NUMBER = re.compile(r"A-\d{4,}")
-_TEMP = re.compile(r"\$\{?env:te?mp\b|gettemppath\(\)")
-_SET = re.compile(r"\$(\w+)[ \t]*=(?!=)[ \t]*([^\n;]+)")
+_TEMP = re.compile(r"""\$\{?env:te?mp\b|gettemppath\(\)|\btempfile\.(?:mkdtemp|gettempdir|temporarydirectory)\(|\benviron(?:\.get\(|\[)[ \t]*["']te?mp["']""")
+_SET = re.compile(r"(\$)(\w+)[ \t]*=(?!=)[ \t]*([^\n;]+)")
+_SET_PYTHON = re.compile(r"(?m)(?:^|;)([ \t]*)([a-z_]\w*)[ \t]*=(?!=)[ \t]*([^\n;]+)")
+_WITH = re.compile(r"\bwith[ \t]+([^\n;]+?)[ \t]+as[ \t]+(\w+)[ \t]*:")
 _REMOVE = re.compile(r"\bremove-item\b[^\n;|]*")
+_RMTREE = re.compile(r"\bshutil\.rmtree\([^\n;]*")
+_PLAIN = re.compile(r"""["']?[\w -]*["']?""")
+# Anything that can lead out of the temporary folder: a drive, one folder up, a path that starts at the root, a home folder, another variable of Windows, a second item in a list.
+_ELSEWHERE = re.compile(r"""[a-z]:[\\/]|\.\.|\bhome\b|\.parents?\b|\$\{?env:(?!te?mp\b)|(?<![\w.)}\]"'\\/])[\\/](?![ \t])|(?<!\+)(?<!\+ )["'][\\/]""")
+_LIST = re.compile(r",[ \t]*[^\d\s]")
+_IN_QUOTES = re.compile(r""""[^"\n]*"|'[^'\n]*'""")
+_MODULES = {"os", "path", "str", "tempfile", "uuid", "pathlib", "true", "false", "none"}
 
 
 def load_needs(path=RULES) -> list:
@@ -36,20 +45,46 @@ def load_needs(path=RULES) -> list:
         return [(n["id"], n["title"], build(n["any"]), bool(n.get("skip_temp"))) for n in tomllib.load(fh)["need"]]
 
 
-def without_temp_deletes(text: str) -> str:
-    """The command without each Remove-Item whose every target is in the temporary folder. A variable counts as temporary only when it is
-    never set to anything else. When in doubt the delete stays, so it counts."""
+def _uses(value: str, shell: bool) -> set:
+    """The names of the variables in a piece of a command. PowerShell: $name anywhere. Python: a name outside quotes that is not called."""
+    value = _TEMP.sub(" ", value)
+    if shell:
+        return set(re.findall(r"\$\{?(\w+)", value)) - {"env", "true", "false", "null", "pid"}
+    return set(re.findall(r"(?<![\w.])([a-z_]\w*)(?![\w(]|[ \t]*=)", _IN_QUOTES.sub(" ", value))) - _MODULES
+
+
+def _temp_names(text: str) -> tuple:
+    """-> (variables that are never anything but the temporary folder or something in it, variables that only hold a plain word or number)"""
     values: dict = {}
-    for name, value in _SET.findall(text):
-        values.setdefault(name, []).append(bool(_TEMP.search(value)))
-    temp = {name for name, all_temp in values.items() if all(all_temp)}
+    for sign, name, value in [*_SET.findall(text), *_SET_PYTHON.findall(text), *(("", n, v) for v, n in _WITH.findall(text))]:
+        values.setdefault(name, []).append((value.strip(), sign == "$"))
+    plain = {n for n, all_values in values.items() if all(_PLAIN.fullmatch(v) and re.search(r"""["'\d]""", v) for v, _s in all_values)}
+    temp: set = set()
+
+    def inside(value, shell):
+        uses = _uses(value, shell)
+        return bool(_TEMP.search(value) or uses & temp) and uses <= temp | plain and not _ELSEWHERE.search(value) and not (shell and _LIST.search(value))
+    while more := {n for n, all_values in values.items() if n not in temp and all(inside(v, s) for v, s in all_values)}:
+        temp |= more
+    return temp, plain
+
+
+def without_temp_deletes(text: str) -> str:
+    """The command without each delete (Remove-Item, shutil.rmtree) whose every target is in the temporary folder. A variable counts as temporary only when it is
+    never set to anything else. When in doubt the delete stays, so it counts."""
+    temp, plain = _temp_names(text)
 
     def judge(m):
         rest = _TEMP.sub("", m[0])
         names = re.findall(r"\$\{?(\w+)", rest)
         safe = (rest != m[0] or names) and all(n in temp or n in ("true", "false") for n in names) and not re.search(r"[a-z]:[\\/]|\.\.|,", rest)
         return "" if safe else m[0]
-    return _REMOVE.sub(judge, text)
+
+    def judge_python(m):
+        target = re.split(r",[ \t]*(?:ignore_errors|onexc|onerror)\b", m[0].partition("(")[2])[0]
+        uses = _uses(target, False)
+        return "" if (uses & temp or _TEMP.search(target)) and uses <= temp | plain and not _ELSEWHERE.search(target) else m[0]
+    return _RMTREE.sub(judge_python, _REMOVE.sub(judge, text))
 
 
 def needs_of(command: str, needs) -> list:
