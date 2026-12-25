@@ -6,13 +6,10 @@ System tray icon + Tkinter dashboard GUI
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 import threading
-import json
 import logging
 import sys
 import os
-import importlib
 from pathlib import Path
-from datetime import datetime
 from functools import lru_cache
 
 # ─── Path Setup ───────────────────────────────────────────────────────────────

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import ipaddress
 import os
-import subprocess
 from process_utils import run_hidden
 
 from engine import CheckResult

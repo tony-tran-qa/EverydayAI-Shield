@@ -28,7 +28,7 @@ from pathlib import Path
 
 import project_files
 from engine import CheckResult
-from project_files import SKIP, ask_git, git_program, split
+from project_files import SKIP, ask_git, git_program, really_changed, split
 
 CHECK_ID = "project_safety"
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,7 +92,7 @@ def repos_in(folder: Path, files) -> list:
 
 
 def look_repo(git: str, repo: Path) -> dict:
-    """What git knows, without comparing any content."""
+    """What git knows. Nothing of the project is run for it."""
     head = (ask_git(git, repo, "rev-parse", "--verify", "HEAD") or "").strip()
     changed, new = ask_git(git, repo, "diff-files", "--ignore-submodules=all", "--name-only", "-z"), ask_git(git, repo, "ls-files", "--others", "--exclude-standard", "-z")
     remotes = ask_git(git, repo, "remote")
@@ -105,7 +105,7 @@ def look_repo(git: str, repo: Path) -> dict:
             sha, _, when = line.partition(" ")
             if when.isdigit():
                 commits.append((sha, int(when)))
-    return {"head": head, "open": sorted({*split(changed), *split(new), *split(staged)}), "commits": commits, "remote": bool(remotes.strip())}
+    return {"head": head, "open": sorted({*really_changed(git, repo, split(changed)), *split(new), *split(staged)}), "commits": commits, "remote": bool(remotes.strip())}
 
 
 def tree(git: str, repo: Path, commit: str) -> set:

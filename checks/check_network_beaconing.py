@@ -19,7 +19,6 @@ import subprocess
 from collections import Counter
 import process_facts
 from process_utils import own_processes, run_hidden
-import re
 import ipaddress
 import socket
 from engine import CheckResult

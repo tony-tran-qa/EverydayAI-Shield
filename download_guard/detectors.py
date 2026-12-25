@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Protocol
 
-from .enrich import MotwReader, extension
+from .enrich import MotwReader
 from .model import FileEvent, Finding
 from .policy import Policy
 

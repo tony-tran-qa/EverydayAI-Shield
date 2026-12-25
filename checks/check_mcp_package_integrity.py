@@ -23,9 +23,9 @@ because many legitimate packages use that form.
 """
 
 import json
+import ntpath
 import os
 import shutil
-import subprocess
 from process_utils import could_not_look, run_hidden
 import re
 from pathlib import Path
@@ -53,7 +53,7 @@ def parse_pkg_spec(spec: str):
 
 def launched_package(cmd: str, args: list):
     """Package spec an npx/uvx-style MCP server fetches from a registry, or None."""
-    base = os.path.basename(str(cmd)).lower()
+    base = ntpath.basename(str(cmd)).lower()
     base = re.sub(r"\.(cmd|exe|bat)$", "", base)
     if base not in ("npx", "uvx", "bunx"):
         return None

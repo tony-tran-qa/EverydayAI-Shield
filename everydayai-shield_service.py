@@ -12,9 +12,7 @@ Requires: pip install pywin32
 """
 
 import sys
-import os
 import time
-import logging
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent

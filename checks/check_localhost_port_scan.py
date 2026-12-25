@@ -6,7 +6,6 @@ spawned by AI tool processes (MCP servers, Claude Code, etc.)
 Compares active listeners against a known-safe baseline.
 """
 
-import subprocess
 from process_utils import run_hidden
 import re
 import port_owner

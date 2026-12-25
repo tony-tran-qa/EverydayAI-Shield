@@ -11,15 +11,14 @@ Does NOT log the actual secret values — only reports presence and location.
 
 import os
 import re
-import subprocess
 from process_utils import could_not_look, run_hidden
 from pathlib import Path
 from engine import CheckResult
 
 
 def mask(value: str) -> str:
-    """Show only first 4 and last 4 chars of a secret."""
-    if len(value) <= 8:
+    """The first and last four letters of a long key, enough to recognise it. Of a short one, such as a password, that would be most of it: nothing is shown."""
+    if len(value) < 20:
         return "***"
     return value[:4] + "..." + value[-4:]
 
@@ -172,13 +171,11 @@ def run(config: dict) -> CheckResult:
     if ps_history.exists():
         try:
             lines = ps_history.read_text(encoding="utf-8", errors="ignore").splitlines()
-            key_like = re.compile(r'(sk-[a-zA-Z0-9\-_]{20,}|[A-Za-z0-9]{32,})')
             api_key_lines = []
-            for i, line in enumerate(lines[-200:], 1):  # last 200 lines only
-                for pat in patterns:
-                    if pat.upper() in line.upper() and "=" in line:
-                        api_key_lines.append(f"Line ~{len(lines)-200+i}: {line[:60]}...")
-                        break
+            for number, line in list(enumerate(lines, 1))[-200:]:  # last 200 lines only
+                named = next((pat for pat in patterns if pat.upper() in line.upper()), None)
+                if named and "=" in line:
+                    api_key_lines.append(f"Line {number} sets something named like {named}")      # never the line: it holds the key
             token_hits = [t for line in lines[-200:] for t in find_secret_tokens(line)]
             if token_hits:
                 issues.append(f"Credential-format token(s) typed in PowerShell history: "

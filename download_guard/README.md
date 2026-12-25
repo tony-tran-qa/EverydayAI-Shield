@@ -101,4 +101,4 @@ Pure Python plus one data file. PyInstaller: `--add-data "download_guard/policy.
 
 ## Tests
 
-`tests/test_download_guard.py` (package, pure logic with fakes) and `tests/test_check_download_guard.py` (the adapter). Both run without Windows.
+`tests/download_guard/`: `test_engine.py`, `test_sysmon_and_quarantine.py` and `test_waiting_files.py` (the package, with stand-ins) and `test_download_guard.py` (the check). Both run without Windows.

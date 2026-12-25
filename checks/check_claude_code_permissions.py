@@ -29,7 +29,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 from process_utils import could_not_look, run_hidden
 import ctypes
 import time

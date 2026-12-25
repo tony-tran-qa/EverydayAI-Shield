@@ -7,7 +7,7 @@ over config.json when the Shield starts. Nothing in the program is hard-coded to
 save_config() decides where each value belongs, so a new setting (or a later SQLite / registry / managed-policy layer) is one more
 source in `layers_for()`, not a change to the callers.
 
-Rules (all of them tested in tests/test_config_layers.py):
+Rules (all of them tested in tests/core/test_config_layers.py):
   * merge: dictionaries are merged key by key; any other value (number, text, list) in the local file replaces the one in config.json.
     A key the local file does not mention keeps its config.json value.
   * the local file owns the values it names. "Save & Apply" never writes such a value into config.json: it stays what config.json had

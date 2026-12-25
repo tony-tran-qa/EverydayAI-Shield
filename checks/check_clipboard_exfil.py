@@ -9,7 +9,6 @@ and immediately discards. Returns WARN, not FAIL (user-driven risk).
 """
 
 import re
-import subprocess
 from process_utils import run_hidden
 from engine import CheckResult
 

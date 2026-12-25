@@ -551,12 +551,11 @@ python everydayai-shield_service.py
 
 ```bash
 pip install pytest
-pytest tests/ -v --tb=short
+python tests/run.py            # all of them, several at once
+python tests/run.py undo       # only one folder, or files with this in their name
 ```
 
-This is the exact command CI runs (see the badge at the top). No separate test runner script, test categories, or admin-elevated terminal are needed — `test_admin_fails` in `test_claude_code_permissions.py` mocks admin elevation (`monkeypatch.setattr(cc, "is_admin", lambda: True)`) instead of requiring you to actually run as Administrator.
-
-`tests/` lives inside this repo, not a sibling folder. Check the CI badge above for current pass/fail status rather than a hardcoded test count here, since that number keeps growing as checks are added.
+`pytest` alone runs the same tests one after the other; that is what CI does (see the badge at the top). No administrator rights are needed, and a test never touches the network, your clipboard or your own files. [tests/README.md](tests/README.md) says which folder holds what, and the rules for a new test.
 
 ---
 
@@ -567,14 +566,14 @@ When tests fail, use Claude Code to run an autonomous fix-test-fix loop instead 
 ### Launch Fix Loop
 
 ```bat
-cd C:\TNY\A02_TECH_DOCS\TD-02_Claude_Projects\009_EverydayAI-Shield\EverydayAI-Shield
+cd <the folder of EverydayAI-Shield>
 claude --max-turns 20
 ```
 
 Use this prompt:
 
 ```
-Run the test suite: pytest tests/ -v --tb=short
+Run the test suite: python tests/run.py
 Read the failures. Fix the files directly. Re-run tests.
 Repeat until 0 failures. Do not ask me for permission on file edits
 - just fix and re-run. Tell me when done.

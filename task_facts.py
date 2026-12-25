@@ -13,7 +13,6 @@ import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 
 from own_signature.book import digest
 from process_utils import run_hidden

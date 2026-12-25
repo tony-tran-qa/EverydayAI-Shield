@@ -5,7 +5,7 @@
 
 An entry is "<ID>[, <ID>...] | <review by YYYY-MM-DD> | <reason>". Only entries whose review-by date has not passed are passed on, so an
 exception that was never revisited stops hiding the finding by itself. A malformed file is an error (exit 2), never an empty list.
-Standard library only. The same parse() is used by tests/test_audit_ignore.py.
+Standard library only. The same parse() is used by tests/core/test_audit_ignore.py.
 """
 from __future__ import annotations
 

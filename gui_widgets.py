@@ -67,7 +67,7 @@ class _Shape(tk.Canvas):
     a badge alike, so a button and a badge given the same height line up exactly.
 
     Attribute names here must not collide with tkinter's own (_w is the widget's Tcl path, also _name, master, tk,
-    children): reusing _w for the width stopped the whole window from opening. tests/test_gui_widgets.py guards this."""
+    children): reusing _w for the width stopped the whole window from opening. tests/window/test_widgets.py guards this."""
 
     def __init__(self, parent, text, *, bg, fg, font, height, padx, radius, min_width, reserve, border="", highlight="",
                  stretch=False):

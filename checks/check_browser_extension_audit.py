@@ -12,7 +12,7 @@ Does not read browsing data -- only inspects installed extension manifests.
 import json
 import os
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime
 import review
 from engine import CheckResult
 from process_utils import could_not_look

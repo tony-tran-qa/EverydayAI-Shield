@@ -10,11 +10,12 @@ It answers "what is this content", not "who typed it". Line ends do not count, b
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from project_files import fingerprints
 
 HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 MAX_GONE = 200                                       # git is asked once for each file that is gone
@@ -28,12 +29,6 @@ class Known:
 
     def __str__(self):
         return f"as in {'what you pushed, commit' if self.pushed else 'your commit'} {self.commit[:7]}" + ("" if self.pushed else " (not pushed yet)")
-
-
-def fingerprints(data: bytes, length: int) -> set:
-    """What git calls this content, as it is and with the line ends git stores."""
-    kind = hashlib.sha256 if length == 64 else hashlib.sha1                             # git's own names for content, not a protection
-    return {kind(b"blob %d\0" % len(d) + d).hexdigest() for d in (data, data.replace(b"\r\n", b"\n"))}
 
 
 def _once(pairs):

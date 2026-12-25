@@ -17,7 +17,6 @@ Threat scenarios caught:
 
 import os
 import re
-import subprocess
 from process_utils import could_not_look, run_hidden
 from datetime import datetime, timedelta
 from pathlib import Path
