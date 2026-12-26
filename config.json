@@ -1,0 +1,368 @@
+{
+  "app_name": "EverydayAI-Shield",
+  "version": "1.0.0",
+  "scan_interval_seconds": 180,
+  "log_retention_days": 30,
+  "alert_on_warning": true,
+  "checks": {
+    "ollama_exposure": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Detects if Ollama API is exposed beyond localhost (0.0.0.0, [::], LAN IP, or non-loopback OLLAMA_HOST in process/user/machine env)"
+    },
+    "mcp_package_integrity": {
+      "enabled": true,
+      "severity": "CRITICAL",
+      "description": "Checks MCP server npm packages for known-bad names, typosquats, known compromised versions (March 2026 Axios incident), suspicious install hooks and unpinned versions"
+    },
+    "claude_code_permissions": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Audits Claude Code CLI file access scope and config"
+    },
+    "ai_tool_settings": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Keeps copies of the settings files of AI tools (mcp_paths and Claude Code), and says when a server, a hook or a permission is gone or changed. Puts back only that, when you say so. The copies stay on this PC.",
+      "keep_days": 90,
+      "keep_mb": 20
+    },
+    "suspicious_processes": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Detects AI-tool-spawned processes with suspicious network or file behavior",
+      "trusted_encoded_parents": [],
+      "allowed_tasks": []
+    },
+    "clipboard_exfil": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Monitors clipboard for sensitive data patterns when AI tools are active"
+    },
+    "browser_extension_audit": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Audits Chrome/Edge extensions for AI-adjacent risky permissions",
+      "whitelist": [
+        "Claude",
+        "BlazeMeter | The Continuous Testing Platform",
+        "JMeter Script Generator",
+        "Adobe Acrobat: PDF edit, convert, sign tools",
+        "ResumeGPT : AI Job Autofill & Best Resume"
+      ]
+    },
+    "localhost_port_scan": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Detects unexpected localhost services spun up by AI tools"
+    },
+    "env_secrets_exposure": {
+      "enabled": true,
+      "severity": "CRITICAL",
+      "description": "Checks for API keys exposed in env vars, .env files, or shell history"
+    },
+    "network_beaconing": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Detects unusual outbound connections from AI tool processes"
+    },
+    "ollama_activity": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Monitors Ollama for unexpected inference activity, VRAM anomalies, and version currency",
+      "lookback_minutes": 30,
+      "vram_idle_threshold_mib": 500
+    },
+    "mcp_injection_exposure": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Expects high-privilege MCP servers (shell/registry/filesystem) to be OFF - when on, prompt injection in content Claude reads can act on this PC",
+      "high_privilege_patterns": [
+        "windows-mcp",
+        "windows_mcp",
+        "filesystem",
+        "desktop-commander",
+        "desktop_commander",
+        "powershell",
+        "shell",
+        "terminal"
+      ],
+      "extension_settings_dir": "%APPDATA%\\Claude\\Claude Extensions Settings",
+      "claude_code_config": "%USERPROFILE%\\.claude.json",
+      "claude_code_settings": "%USERPROFILE%\\.claude\\settings.json",
+      "accepted_risks_file": "baseline\\accepted_risks.json"
+    },
+    "nmap_health": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Reports the local Nmap health scan verdict (nmap_health.py, same script as the Claude skill nmap-health-scan): Heartbleed/SSL checks, ports new versus an approved baseline, CVE matches. Scans in the background at most once per interval",
+      "mode": "full",
+      "min_interval_hours": 24,
+      "auto_scan": false
+    },
+    "mcp_baseline_drift": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Blocks lookalike Playwright MCP packages and tracks MCP package/dependency drift against an approved baseline"
+    },
+    "claude_desktop_update": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Warns when Claude Desktop updated (installed version changed) or an update attempt did not finish; stays WARN until you press Acknowledge, then PASS",
+      "package_name": "Claude",
+      "log_path": "%LOCALAPPDATA%\\Claude\\Logs\\main.log",
+      "attempt_pattern": "going down for update",
+      "fail_after_minutes": 30,
+      "state_file": "history\\claude_update_state.json"
+    },
+    "python_packages": {
+      "enabled": false,
+      "severity": "MEDIUM",
+      "description": "Python libraries Shield depends on: WARN when one changes by itself or is older than requirements.txt asks, FAIL on a published vulnerability (optional audit). Alert only; installs nothing.",
+      "requirements_file": "requirements.txt",
+      "extra_packages": [],
+      "state_file": "history\\python_packages_state.json",
+      "audit": "off",
+      "pip_audit_path": "",
+      "ignore_file": "pip-audit-ignore.txt",
+      "audit_interval_hours": 24,
+      "audit_timeout_seconds": 120
+    },
+    "ai_activity_chain": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Reads the AI Activity log kept by EverydayAI-Handler and fails when a stored row was edited, removed, added by hand or cut off (hash chain, read-only); set activity_dir to the Handler's AI Activity folder",
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "max_files": 200,
+      "max_cache_age_seconds": 21600
+    },
+    "ai_sanity": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Runs the ai_sanity signatures over the AI Activity log kept by EverydayAI-Handler (read-only): FAIL on a high-severity finding, WARN when it could not check everything; accept a finding in the Handler (AI Activity tab, Run sanity check); set activity_dir and allowlist_file to the Handler's folders",
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "allowlist_file": "%USERPROFILE%\\EverydayAI-Handler\\ai-sanity\\allowlist.txt",
+      "max_files": 3,
+      "max_cache_age_seconds": 900
+    },
+    "security_baseline": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Asks Windows (read-only) whether something is actively protecting this PC: FAIL when no antivirus is on (Defender passive or off and no other product on), WARN for Defender Tamper Protection off, old Defender signatures, a product that reports itself out of date, or a Windows Firewall profile off with no other firewall on. Works whichever antivirus is installed, so it also catches Defender not taking over after a third-party suite is removed.",
+      "max_signature_age_days": 3,
+      "max_cache_age_seconds": 900,
+      "query_timeout_seconds": 60
+    },
+    "download_gates": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Asks Windows (read-only) whether the protections that stop bad downloads and email attachments are on: the Mark of the Web policy, SmartScreen and, while Defender is the active antivirus, its cloud protection, block at first sight and scanning of downloaded files. ASR rules are notes unless require_asr is true. Changes nothing, scans no files, sends nothing.",
+      "require_asr": false,
+      "max_cache_age_seconds": 900,
+      "query_timeout_seconds": 60
+    },
+    "download_guard": {
+      "enabled": false,
+      "severity": "HIGH",
+      "description": "A read-only tripwire for what landed in your download folders. It does not block anything (your antivirus does that before the file lands); it looks at new files afterwards: the web mark, a file type that does not match its name, risky types, double extensions, disk images, macro documents, and (for programs that came from the web) whether the digital signature is valid. Off by default because it reads the folders you name; nothing is sent anywhere and no file is changed or moved.",
+      "folders": [],
+      "depth": 1,
+      "max_files": 200,
+      "max_age_days": 14,
+      "settle_seconds": 10,
+      "max_hash_mb_per_scan": 256,
+      "max_hash_file_mb": 128,
+      "check_signatures": true,
+      "signature_batch": 20,
+      "signature_timeout_seconds": 60,
+      "alert_hours": 48,
+      "store_path": "logs/download_guard.jsonl",
+      "store_max_mb": 5,
+      "store_backups": 5,
+      "bad_hashes_file": "",
+      "allow_hashes_file": "",
+      "on_demand_scan": "auto",
+      "on_demand_max_scans": 5,
+      "on_demand_timeout_seconds": 60,
+      "on_demand_total_seconds": 150,
+      "on_demand_max_file_mb": 256,
+      "clamav_scan": "off",
+      "clamav_path": "",
+      "clamav_database": "",
+      "clamav_max_db_age_days": 7,
+      "clamav_max_scans": 2,
+      "clamav_timeout_seconds": 120,
+      "clamav_total_seconds": 240,
+      "clamav_max_file_mb": 100,
+      "yara_scan": "off",
+      "yara_path": "",
+      "yara_rules_file": "",
+      "yara_max_scans": 5,
+      "yara_timeout_seconds": 30,
+      "yara_total_seconds": 90,
+      "yara_max_file_mb": 100
+    },
+    "ai_binary_signatures": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Checks, read-only and without sending anything off this PC, that the programs AI tools rely on (the assistants' own executables, node, python, git, the shells, ollama, and any .exe an assistant's command named in the AI Activity log) are validly signed (Windows Authenticode) and match an approved baseline (approve_binary_baseline.py): FAIL on a changed signature, a changed signer, or changed content with the same version; WARN on unsigned or unverifiable programs, no approved baseline yet, or an update to re-approve.",
+      "watch": [
+        "claude.exe",
+        "node.exe",
+        "python.exe",
+        "git.exe",
+        "pwsh.exe",
+        "powershell.exe",
+        "wsl.exe",
+        "cmd.exe",
+        "ollama.exe"
+      ],
+      "extra_dirs": [
+        "%USERPROFILE%\\.local\\bin",
+        "%LOCALAPPDATA%\\AnthropicClaude"
+      ],
+      "use_activity_log": true,
+      "activity_dir": "%USERPROFILE%\\EverydayAI-Handler\\ai-activity",
+      "max_files": 2,
+      "max_log_paths": 15,
+      "max_programs": 40,
+      "max_cache_age_seconds": 21600,
+      "query_timeout_seconds": 120
+    },
+    "ai_login_files": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Can another account on this PC open the files where AI tools keep their sign-in, or do copies of them leave this PC (synced folder, network drive)? Looks at permissions only, never inside a file. Read-only."
+    },
+    "mcp_tool_changes": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Warns when an MCP server changed its tools or their descriptions after you accepted them. A server is started and asked only when you press the button and say Yes for it; a scan starts nothing."
+    },
+    "security_bulletins": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Does a newly published weakness concern this PC? Runs the checks that came from bulletins (Microsoft, CISA, OSV) or from you, and that you switched on. A scan uses no network; the lists are downloaded only when you press the button.",
+      "remind_days": 30,
+      "look_every_days": 0
+    },
+    "ai_service_block": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Blocks AI services you do not use: programs with Windows Firewall rules, web sites in Chrome and Edge. Warns when a rule is missing or a blocked service runs. Nothing changes before you say yes and give administrator rights.",
+      "block": [
+        "ollama"
+      ]
+    },
+    "agent_instructions": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Looks at the files that tell AI agents what to do (CLAUDE.md, AGENTS.md, Cursor and Copilot rules, skills, commands): hidden text, lines that ask for something harmful, and changes that count for all projects. Read-only; it never shows the text."
+    },
+    "project_safety": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Tells you when many files vanish from a project folder within an hour, when its git history is gone, and when work was not committed or pushed for days. Read-only: it counts files and asks git, and opens none of your files."
+    },
+    "house_rules": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Did an AI agent do something you told it never to do? Compares your standing rules (house_rules.toml, and your own file) with the last commits, and with the AI Activity log when read_activity_log is true. Read-only; it never shows the text.",
+      "read_activity_log": false
+    },
+    "pc_settings": {
+      "enabled": true,
+      "severity": "MEDIUM",
+      "description": "Compares a few Windows settings with what they should be: disk encryption, Secure Boot, memory integrity, protection of the sign-in process, UAC, Remote Desktop. Read-only; it changes nothing."
+    },
+    "windows_accounts": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Tells you when there is a new administrator, a new Windows account, or a new person who may use Remote Desktop. The first scan writes down who is there. Read-only; it reads names, not passwords."
+    },
+    "own_files": {
+      "enabled": true,
+      "severity": "HIGH",
+      "description": "Watches the small files in which Shield keeps what you accepted, acknowledged and switched. When something else than Shield changes one, the card says what was changed, and you can put it back. Nothing leaves this PC."
+    },
+    "project_undo": {
+      "enabled": false,
+      "severity": "LOW",
+      "description": "Shows what changed in your project folders since your starting point, whoever changed it, and puts a file back when you say so. Off until you switch it on: it keeps copies of your project files on this PC, in the folder EverydayAI, undo.",
+      "keep_days": 30,
+      "keep_mb": 300
+    }
+  },
+  "allowed_processes": [
+    {
+      "name": "pycharm64.exe",
+      "path_contains": "JetBrains",
+      "signer_contains": "JetBrains"
+    },
+    {
+      "name": "jhi_service.exe",
+      "path_contains": "DriverStore",
+      "signer_contains": "Microsoft Windows Hardware Compatibility Publisher"
+    }
+  ],
+  "known_safe_ports": [
+    11434,
+    3000,
+    8080,
+    8443,
+    443,
+    80,
+    52804,
+    9080,
+    62325
+  ],
+  "known_ai_processes": [
+    "ollama",
+    "claude",
+    "node",
+    "python",
+    "uvx",
+    "npx"
+  ],
+  "sensitive_env_patterns": [
+    "API_KEY",
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "ANTHROPIC",
+    "OPENAI",
+    "GEMINI"
+  ],
+  "mcp_paths": [
+    "%APPDATA%\\Claude\\claude_desktop_config.json",
+    "%USERPROFILE%\\.cursor\\mcp.json",
+    "%USERPROFILE%\\.config\\claude\\claude_desktop_config.json"
+  ],
+  "suspicious_npm_packages": [
+    "axios-proxy",
+    "claude-mcp-helper",
+    "openai-tools-extra",
+    "mcp-utils-extended",
+    "anthropic-bridge",
+    "plain-crypto-js"
+  ],
+  "suspicious_domains": [
+    "pastebin.com",
+    "ngrok.io",
+    "serveo.net",
+    "localhost.run"
+  ],
+  "known_safe_processes": [
+    "SmartConnect.exe",
+    "NahimicService.exe"
+  ],
+  "approved_mcp_packages": [
+    "@playwright/mcp"
+  ],
+  "mcp_project_roots": [],
+  "known_compromised_npm_versions": [
+    "axios@1.14.1",
+    "axios@0.30.4",
+    "plain-crypto-js@4.2.1"
+  ]
+}

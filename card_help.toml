@@ -1,0 +1,194 @@
+# What each card on the Dashboard means and what you do about it. "Show details" shows it under what the check found. One block per check.
+#
+# shows  what the check looks at          green / orange / yellow / red   what this colour means here, and what you do
+# button what the card's own button does  A colour that the check never gives has no line. Every value is one or two short sentences.
+
+[agent_instructions]
+shows = "The files that tell AI agents what to do (CLAUDE.md, AGENTS.md, rules, skills)."
+green = "Nothing hidden and nothing harmful was found. Nothing to do."
+yellow = "A line asks for something an instruction file has no reason to ask, or a file that counts for all projects is new, changed or gone. Open the file at the line named. If the change is yours, press Acknowledge."
+red = "A file holds text that you cannot see but an AI reads. Do not let an AI work with it. Remove the text, or get the file again from its source."
+
+[ai_activity_chain]
+shows = "Was the log of what AI tools did changed afterwards? EverydayAI-Handler writes this log."
+green = "The log is as it was written. Nothing to do."
+yellow = "The protection of the log has not started, or its control file is damaged. Start EverydayAI-Handler: it starts or repairs it."
+red = "A stored line was changed, removed or added by hand. Press Check and accept and look at each one. Accept it only if you or a tool of yours did it."
+
+[ai_binary_signatures]
+shows = "Are the programs that AI tools use (claude, node, python, git and others) genuine and unchanged?"
+green = "They are signed, and as you approved them. Nothing to do."
+yellow = "A program is new, was updated, is gone, or has no signature. This is normal after an update that you made. Then run approve_binary_baseline.py: it shows the programs and asks before it saves."
+red = "A program was changed after it was signed, or changed without a new version. Do not use it and do not approve it. Install it again from the maker's own site."
+
+[ai_login_files]
+shows = "Can somebody else open the files in which AI tools keep your sign-in?"
+green = "Only you, Windows and administrators can. Nothing to do."
+yellow = "Another account can open one, or it lies in a synced or network folder. Correct that. If you want it that way, press Acknowledge."
+
+[ai_sanity]
+shows = "Do the commands that AI tools ran on this PC look like an attack? It reads the log that EverydayAI-Handler collects, so the Handler has to run."
+green = "Nothing needs you. The details list what you accepted, and what Shield cleared by itself with the proof."
+yellow = "Something is unusual, or not everything could be checked. Press Check and accept and read each one. Accept it only if you know why it happened, and write the reason. The next time it happens, it is reported again; only an accepted command stays quiet."
+red = "A command looks dangerous, or a file with the rules was changed. Read it in Check and accept first. If you do not know it, do not accept it: find out what started it."
+
+[ai_service_block]
+shows = "Are the AI services that you chose to block really cut off from the network? You choose them in the Configure tab."
+green = "Every service that you chose is blocked. Nothing to do."
+yellow = "A block is missing or changed, or a blocked service is running. Open the Configure tab and press Apply in this check's row."
+
+[browser_extension_audit]
+shows = "What the extensions in Chrome, Edge and Brave are allowed to do."
+green = "No extension has unusual rights. Nothing to do."
+yellow = "An extension has far-reaching rights. Remove it if you do not use it. If you know it and need it, press Check and accept and type a reason: it is reported again when it asks for more. One that is switched off is only a note in the details."
+red = "An extension is known as risky, or has rights that can take your data. Remove it in the browser, unless you know why it needs them."
+
+[claude_code_permissions]
+shows = "What Claude Code may do without asking you."
+green = "The settings are careful. Nothing to do."
+yellow = "A setting allows a lot, or Claude Code is not the newest version. Look at the setting that the card names, and update Claude Code."
+red = "A setting lets Claude Code work without asking, or lets a project start commands by itself. Take it out of the settings file that the card names."
+
+[claude_desktop_update]
+shows = "Was Claude Desktop updated, or did an update not finish?"
+green = "Nothing is waiting for you."
+yellow = "It was updated, or an update did not finish. If it was updated, press Acknowledge. If not, start Claude Desktop again and look whether the version changes."
+
+[clipboard_exfil]
+shows = "Is there a key, a password or a card number in the clipboard that you could paste into an AI by mistake? What was copied is not stored."
+green = "Nothing like that is in the clipboard."
+yellow = "Something looks like a key or a personal number. Copy any other text, and it is gone from the clipboard."
+
+[download_gates]
+shows = "Are the protections of Windows against harmful downloads switched on?"
+green = "The ones that count on this PC are on. Nothing to do."
+yellow = "One is switched off. The details name it and the Windows page where you switch it on."
+
+[download_guard]
+shows = "New files in the download folders that you named. It only looks: it never changes or deletes a file."
+green = "Nothing looks wrong."
+yellow = "A file from the web could run something, for example a script or a program without a signature. Open it only if you know where it comes from."
+red = "A file is not what its name says, or its signature is broken. Do not open it. Delete it, and scan the folder with your antivirus."
+
+[env_secrets_exposure]
+shows = "Are keys or passwords lying open on this PC? It says where. It never shows the whole key."
+green = "None was found in the usual places. Nothing to do."
+yellow = "A key is in a place where other programs can read it. Move it to a password manager when you can."
+red = "A key was found in a file, in the PowerShell history or in the registry. Make a new key at the provider, switch the old one off, and then remove the text."
+
+[house_rules]
+shows = "Did an AI agent do something that you told it never to do? Your rules are in house_rules.toml."
+green = "No rule was broken in what could be looked at."
+yellow = "A rule was broken. The card names the commit or the line and how to correct it. Press Acknowledge when you have seen it."
+
+[localhost_port_scan]
+shows = "Programs on this PC that wait for a connection, and whether other devices can reach them."
+green = "Only what is expected. Nothing to do."
+yellow = "A port is worth a look, or the file of its program could not be found out. If you know the program, leave it."
+red = "A tunnel to the internet is open, a program that is not expected can be reached from the network, or a program only has the name of a Windows program. If you did not start it, end it."
+
+[mcp_baseline_drift]
+shows = "Are the MCP server packages the ones that you approved, in the same version?"
+green = "They are the same. Nothing to do."
+yellow = "A version or something that a package needs has changed. If you updated it, look at the change and run approve_mcp_baseline.py."
+red = "A package is not on your list, or has other content under the same version. Take the server out of your AI tool and do not approve it."
+
+[mcp_injection_exposure]
+shows = "Is an MCP server on that can run commands or change files on this PC? Hidden text in a web page or a mail could then use it."
+green = "None is on."
+orange = "One is on that you accepted for a limited time. The risk is real while it is on. Switch it off when you have finished."
+red = "One is on that you did not accept, or whose time is over. Switch it off in your AI tool. The card names it."
+
+[mcp_package_integrity]
+shows = "Are the packages of your MCP servers known as harmful?"
+green = "None is on the list of harmful ones. Nothing to do."
+yellow = "A server always takes the newest package, so its content can change without you. Write an exact version in its settings."
+red = "A package is known as harmful. Switch the server off, remove the package, and make new keys for what it could read."
+
+[mcp_tool_changes]
+shows = "Do the tools of your MCP servers still say what you accepted? Your AI does what these texts say. The number of tools alone means nothing: each text is compared."
+green = "Every tool is as you accepted it. Nothing to do. When the card says NOT CHECKED, green does not count for those servers: the details name them and say why."
+yellow = "At least one tool is new, changed or gone, or a first list waits for you. One change is enough. Press Check and accept and read the old and the new text. Accept it if you expected it, for example after an update."
+red = "A new or changed text asks for something suspicious, for example to ignore other instructions or to read a file with keys. Do not accept it. Switch the server off in your AI tool first."
+button = "Ask the servers: starts each server that you say Yes to, asks for its list of tools and ends it. Press it after an update of a server or when you add one. A scan does not ask by itself. On a green card the button is here, in the details."
+
+[network_beaconing]
+shows = "Which places on the internet AI programs are connected to."
+green = "Only known ones. Nothing to do."
+yellow = "A place is not on the known list. Often it is a normal service of the program. Look at the name; if it means nothing to you, look it up."
+red = "An AI program is connected to a site that is often used to carry data away. If you did not start that, end the program and change the keys it could read."
+
+[nmap_health]
+shows = "The result of the last Nmap scan of this PC: open ports and weak encryption. The scan runs by itself in the background, so a correction shows after the next one."
+green = "Nothing new and nothing weak. Nothing to do."
+yellow = "A port is new, something is weak, or a part of the scan did not run. If you know the port, press Check and accept and type a reason."
+red = "A serious weakness was found. Update or stop the program on the port that the details name."
+
+[ollama_activity]
+shows = "Is Ollama working although you are not using it?"
+green = "It is quiet or not running. Nothing to do."
+yellow = "A model is loaded, or there is a newer version. Fine while you use Ollama. Otherwise close it, or update it."
+red = "It answered requests or uses graphics memory without a reason that Shield can see, or its version is too old. If you did not use it, close it and find out what did."
+
+[ollama_exposure]
+shows = "Can other devices reach Ollama on this PC? It has no password."
+green = "They cannot. Nothing to do."
+red = "They can. Set OLLAMA_HOST to 127.0.0.1 and start Ollama again. The details have the steps."
+
+[pc_settings]
+shows = "Windows settings that decide how much harm a stolen sign-in or a lost laptop can do."
+green = "None is wrong. Nothing to do."
+yellow = "A setting is not as it should be. The card says how to change it. If you want it that way, press Acknowledge."
+red = "A setting is on that attackers like to switch on. Correct it, and find out who changed it."
+
+[project_safety]
+shows = "Would your work survive if a program or an AI agent deleted it?"
+green = "It is committed, and nothing has vanished."
+yellow = "Many files are gone, or work was not committed or pushed for days. Get the files back, commit or push. If it is meant to be so, press Acknowledge."
+
+[own_files]
+shows = "Are the small files in which Shield keeps what you accepted, acknowledged and switched still as Shield left them?"
+green = "Nothing but Shield wrote in them. Nothing to do."
+red = "Another program changed one, or you did with an editor. Press Check and accept: it shows what was added, taken out or changed. When it was not you, put it back and look at what else changed at that time."
+
+[project_undo]
+shows = "What changed in your project folders since your starting point, and which of it your git history explains. This card stays green: it only counts."
+green = "The card names the changed files that no commit holds. A file that is exactly what you committed or pushed is known and only counted."
+button = "Look at the changes: one file after the other, and you can put it back. Start from now (here, in the details): takes the folders as they are now as the new starting point."
+
+[python_packages]
+shows = "Did a Python library that Shield needs change, or does it have a known weakness?"
+green = "Nothing changed. Nothing to do."
+yellow = "A library changed, or is older than Shield asks for. If you updated it, press Acknowledge. A lower version than before is worth a closer look."
+red = "A library has a published weakness. Update it with the command on the card."
+
+[security_baseline]
+shows = "Is an antivirus really working on this PC, and is the firewall on?"
+green = "You are protected. The card names by what."
+yellow = "Protection is on, but something is out of date or switched off. Open Windows Security, or your antivirus, and correct what the card names."
+red = "No antivirus is protecting this PC. Switch one on now, before you open anything else."
+
+[security_bulletins]
+shows = "Does a newly published weakness concern a program on this PC?"
+green = "None of the ones that are watched concerns this PC, or there is no fix yet for a package that Shield needs (the details name it). Nothing to do."
+yellow = "A program or package needs an update, or it is time to look again. Do what the line says, then press Scan Now: it clears by itself. Leave one out only when it is wrong for this PC."
+red = "A program on this PC has a weakness that is used in attacks now. Update it first of all."
+button = "Check the bulletins now: downloads the public lists and compares them with this PC. About once a month, or when you read about a new weakness; or let Shield look by itself (look_every_days in the settings). On a green card the button is here, in the details."
+
+[suspicious_processes]
+shows = "Programs and automatic starts that look like harmful software that came through an AI tool."
+green = "Nothing was found. Programs with a valid signature of their publisher are only counted. Under a program without one stands where it comes from: remove it in Settings, Apps, when you do not need it. Nothing to do otherwise."
+orange = "A tool that you accepted ran a hidden-looking command with a web address. Read the text in the details. If you did not ask for it, treat it as red."
+yellow = "An exception in your settings fits no task any more: take it out."
+red = "A hidden command, a planned task or an automatic start looks harmful. Find out what made it before you remove it, and scan the PC with your antivirus."
+
+[ai_tool_settings]
+shows = "Are the servers, hooks and permissions in the settings files of your AI tools still there? Shield keeps copies of these files on this PC."
+green = "Everything that was there is still there. Nothing to do."
+yellow = "Something is gone or was changed, for example after an update. Press Check and accept: It is fine, or Put it back. Only these entries are put back."
+
+[windows_accounts]
+shows = "Did somebody add an account, an administrator, or a way to sign in from another PC?"
+green = "Nobody new. The details list who is there. Read that list once."
+yellow = "There is a new account. If you or a program of yours made it, press Check and accept and type a reason."
+red = "There is a new administrator. If you did not make it, disconnect the PC from the network first, then follow the card."

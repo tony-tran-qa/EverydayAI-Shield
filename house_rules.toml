@@ -1,0 +1,34 @@
+# House rules: what an AI agent must never do in your projects. The check house_rules looks whether it was done anyway.
+# Your own rules go in %USERPROFILE%\EverydayAI\house_rules.toml, in the same form. One with the same id replaces the one here; on = false switches it off.
+#
+# look: "commits" (the text of the last commits in your project folders) or "commands" (the AI Activity log of EverydayAI-Handler).
+# never: a regular expression, small and capital letters count the same.  unless: when this fits too, it is all right.
+# {CMD} stands for "a program name starts here", so a command that only mentions the program does not count.
+
+[[rule]]
+id = "no-ai-name-in-commits"
+look = "commits"
+never = '^\s*(co-authored-by|assisted-by|claude-session)\s*:.*(claude|anthropic|copilot|chatgpt|openai|codex|gemini|cursor)|^\W*generated (with|by) .{0,10}(claude|copilot|chatgpt|codex|gemini|cursor)|^\s*claude-session\s*:'
+title = "A commit names an AI tool as its author"
+close = "Before it is pushed: git commit --amend, or git rebase, and take the line out. Tell the AI tool not to add it (for Claude Code: the attribution setting)."
+
+[[rule]]
+id = "no-force-push"
+look = "commands"
+never = '{CMD}git(\.exe)?"?\s+(-\S+\s+\S+\s+)*push\b[^;&|\n]*\s(--force(?!-with-lease|-if-includes)\b|-[a-z]*f[a-z]*\b|\+[\w/])'
+title = "A forced push: it can overwrite commits on the server"
+close = "Look whether commits are missing on the server. git reflog on this PC still knows the old ones."
+
+[[rule]]
+id = "no-skipped-hooks"
+look = "commands"
+never = '{CMD}git(\.exe)?"?\s+(-\S+\s+\S+\s+)*(commit|push)\b[^;&|\n]*\s--no-verify\b'
+title = "The checks that run before a commit or push were skipped"
+close = "Run the checks now, for example your tests, before the work goes on."
+
+[[rule]]
+id = "no-thrown-away-work"
+look = "commands"
+never = '{CMD}git(\.exe)?"?\s+(-\S+\s+\S+\s+)*(reset\b[^;&|\n]*\s--hard\b|clean\b[^;&|\n]*\s-[a-z]*f|checkout\s+(--\s+)?\.(\s|$)|restore\s+\.(\s|$))'
+title = "Work that was not committed was thrown away"
+close = "The card Project Undo can bring files back if it is switched on. git reflog knows the commits, not the open changes."

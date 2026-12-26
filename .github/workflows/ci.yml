@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly (Tuesday 12:43 UTC) even when nobody pushed: a new advisory or a changed library release shows up as a failed run.
+    - cron: "43 12 * * 2"
+
+# Opt JavaScript actions into Node.js 24 (silences the Node 20 deprecation warning)
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest ruff pip-audit
+          pip install pystray Pillow pywin32 --quiet
+
+      - name: Lint (mistakes only, see ruff.toml)
+        run: ruff check .
+
+      - name: Dependency vulnerability audit
+        # Exceptions live in pip-audit-ignore.txt (reason + review-by date); audit_ignore.py passes only the unexpired ones.
+        run: |
+          $ignore = @(python audit_ignore.py)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip-audit -r requirements.txt --progress-spinner off @ignore
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+
+  # A PC that never saw Shield: another user, a folder with a blank, an apostrophe and an é, setup.bat as it is delivered, a first scan.
+  fresh-pc:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Set up as a stranger would
+        shell: pwsh
+        run: |
+          $to = "C:\New User's Shield é"
+          git archive --format=zip -o shield.zip HEAD
+          Expand-Archive shield.zip $to
+          Set-Location $to
+          cmd /c "setup.bat check quiet"; if ($LASTEXITCODE) { exit 1 }
+          cmd /c "setup.bat quiet"; if ($LASTEXITCODE) { exit 1 }
+          cmd /c "setup.bat quiet"; if ($LASTEXITCODE) { exit 1 }
+          $r = Get-ChildItem "$env:LOCALAPPDATA\EverydayAI-Shield\setup\setup_*.json" | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding utf8 | ConvertFrom-Json
+          $bad = @($r.steps | Where-Object { -not $_.ok }) + @($r.first_scan.checks | Where-Object { $_.status -eq "ERROR" })
+          $bad | Format-List
+          if ($bad.Count) { exit 1 }
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-report-${{ matrix.os }}-${{ matrix.python }}
+          path: ~/AppData/Local/EverydayAI-Shield/setup

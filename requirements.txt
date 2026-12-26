@@ -1,0 +1,13 @@
+# EverydayAI-Shield Requirements
+# Core (stdlib only - no install needed for basic operation)
+# Python 3.11+ required
+
+# Optional - enables system tray icon
+pystray>=0.19.5
+Pillow>=13.0.0
+
+# Optional - enables Windows service mode
+pywin32>=312
+
+# Dev / testing
+pytest>=9.2.0

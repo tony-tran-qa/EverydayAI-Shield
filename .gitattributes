@@ -1,0 +1,17 @@
+# Normalize line endings
+* text=auto
+
+# Python files — LF always
+*.py text eol=lf
+
+# Windows batch files — CRLF always
+*.bat text eol=crlf
+
+# JSON, YAML, Markdown — LF
+*.json text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+
+# Signature files are hashed (ai_sanity/signatures/MANIFEST.sha256): keep them LF in every checkout
+*.toml text eol=lf
+*.sha256 text eol=lf

@@ -1,0 +1,92 @@
+# The Windows settings that the check pc_settings compares. Read-only: Shield never writes them. To add one, copy a block.
+# name: key|value, HKLM or HKCU.  good: the values that are right.  missing: what it means when the value is not there: wrong, right or unknown.
+
+[[setting]]
+id = "disk-encryption"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\BitLockerStatus|BootStatus'
+good = ["1"]
+missing = "unknown"
+title = "The Windows drive is not encrypted: whoever takes the PC or its drive can read your files and sign-ins"
+close = "Settings, Privacy & security, Device encryption (or BitLocker). Save the recovery key outside this PC first."
+
+[[setting]]
+id = "secure-boot"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State|UEFISecureBootEnabled'
+good = ["1"]
+missing = "unknown"
+title = "Secure Boot is off: a changed boot program can start before Windows"
+close = "Switch it on in the UEFI settings of the PC. When the disk is encrypted, have the recovery key at hand first."
+
+[[setting]]
+id = "sign-in-process"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa|RunAsPPL'
+good = ["1", "2"]
+missing = "unknown"
+title = "The process that holds your Windows sign-in is not protected: a program with administrator rights can read passwords from it"
+close = "Windows Security, Device security, Core isolation details, Local Security Authority protection. Restart after it."
+links = ["https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection"]
+
+[[setting]]
+id = "memory-integrity"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity|Enabled'
+good = ["1"]
+missing = "unknown"
+title = "Memory integrity is off: a harmful driver can get into the core of Windows more easily"
+close = "Windows Security, Device security, Core isolation details, Memory integrity. Restart after it. An old driver can stand in the way; Windows names it."
+
+[[setting]]
+id = "uac"
+name = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA'
+good = ["1"]
+missing = "unknown"
+title = "User Account Control is off: every program, also an AI agent, runs with full administrator rights"
+close = "Control Panel, User Accounts, Change User Account Control settings: any step except the lowest. Restart after it."
+
+[[setting]]
+id = "uac-question"
+name = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|ConsentPromptBehaviorAdmin'
+good = ["1", "2", "3", "4", "5"]
+missing = "right"
+title = "Windows gives administrator rights without asking you"
+close = "Control Panel, User Accounts, Change User Account Control settings: any step except the lowest."
+
+[[setting]]
+id = "password-in-memory"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest|UseLogonCredential'
+good = ["0"]
+missing = "right"
+title = "Windows keeps your password in memory as plain text. Attackers switch this on"
+close = "Set the value UseLogonCredential to 0 and find out who set it. Then change your Windows password."
+urgent = true
+
+[[setting]]
+id = "sign-in-without-password"
+name = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon|AutoAdminLogon'
+good = ["0"]
+missing = "right"
+title = "Windows signs in by itself, without a password"
+close = "Run netplwiz and switch on: Users must enter a user name and password."
+
+[[setting]]
+id = "remote-desktop"
+name = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server|fDenyTSConnections'
+good = ["1"]
+missing = "right"
+title = "Remote Desktop is on: this PC can be used from another computer"
+close = "Settings, System, Remote Desktop: off, unless you use it."
+
+[[setting]]
+id = "smb1"
+name = 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters|SMB1'
+good = ["0"]
+missing = "right"
+title = "The old file sharing protocol SMB 1 is on"
+close = "Control Panel, Turn Windows features on or off: remove SMB 1.0/CIFS File Sharing Support."
+
+[[setting]]
+id = "installer-rights"
+name = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer|AlwaysInstallElevated'
+good = ["0"]
+missing = "right"
+title = "Any program may install software with full rights"
+close = "Remove the value AlwaysInstallElevated in that key."

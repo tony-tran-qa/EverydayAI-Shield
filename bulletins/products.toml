@@ -1,0 +1,57 @@
+# Names that differ between the bulletins and the list of installed programs.
+
+# Microsoft's name in its monthly release = the start of the name Windows shows under Installed apps.
+# Only products for which Microsoft gives the version that holds the fix. Windows itself is always compared.
+[microsoft]
+"Microsoft Edge (Chromium-based)" = "Microsoft Edge"
+"Visual Studio Code" = "Microsoft Visual Studio Code"
+
+# CISA lists a part (Chromium V8) and not the browser. vendor and product: words that must be in the entry.
+[[part]]
+vendor = "Google"
+product = "Chromium"
+program = "Google Chrome"
+
+[[part]]
+vendor = "Google"
+product = "Chrome"
+program = "Google Chrome"
+
+# A program that carries parts of others in itself. The lists name the part (Brotli) and not the program (Node.js). The record of the weakness then says
+# which versions of the program have it; when it does not, Shield says so and names the link.
+[[inside]]
+program = "Node.js"
+parts = ["Brotli", "OpenSSL", "c-ares", "SQLite", "undici", "nghttp2", "llhttp"]
+
+# What is known about one weakness in one program when the public record does not say it, with the page that says so. This is used instead of the record.
+# fixed: the first fixed version of each line of versions, lowest first (a line that is not named has no fix). windows = false: only other systems have it.
+[[answer]]
+cve = "CVE-2026-111497"
+program = "Node.js"
+fixed = ["22.23.4", "24.22.1", "26.12.1"]
+link = "https://securitylabs.datadoghq.com/articles/node2shell-cve-2026-111497-nodejs-brotli-decoder/"
+
+[[answer]]
+cve = "CVE-2025-48384"
+program = "Git"
+windows = false
+link = "https://securitylabs.datadoghq.com/articles/git-arbitrary-file-write/"
+
+# Old entries of the CISA list whose records name no version.
+[[answer]]
+cve = "CVE-2015-4495"
+program = "Mozilla Firefox"
+fixed = ["38.1.1", "39.0.3"]
+link = "https://nvd.nist.gov/vuln/detail/CVE-2015-4495"
+
+[[answer]]
+cve = "CVE-2013-1675"
+program = "Mozilla Firefox"
+fixed = ["17.0.6", "21.0"]
+link = "https://nvd.nist.gov/vuln/detail/CVE-2013-1675"
+
+[[answer]]
+cve = "CVE-2010-3765"
+program = "Mozilla"
+fixed = ["3.6.12"]
+link = "https://www.mozilla.org/security/advisories/mfsa2010-73"

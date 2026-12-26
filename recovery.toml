@@ -1,0 +1,95 @@
+# The recovery sheet (recovery.py): what to do per account when a sign-in may be stolen.
+# signs: files that show the account is used on this PC. Only their presence is looked at. %NAMES% are filled in, * is allowed.
+# checked: the day the steps were compared with the official pages named in links. To add your own account, copy a block.
+
+[[account]]
+name = "Claude (Claude app, Claude Code)"
+signs = ['%USERPROFILE%\.claude\.credentials.json', '%CLAUDE_CONFIG_DIR%\.credentials.json', '%USERPROFILE%\.claude.json', '%APPDATA%\Claude\config.json', '%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\config.json']
+checked = 2026-12-23
+steps = [
+  "In a web browser (not the phone app): Settings, Account, log out of all sessions. This ends every sign-in, also Claude Code.",
+  "Look at the list of active sessions there, and at Settings, Claude Code. Remove what is left.",
+  "API keys keep working after that. Delete each key in the Claude Console and make a new one.",
+  "Secure the way you sign in: your e-mail or Google account.",
+]
+links = [
+  ["Your account settings", "https://claude.ai/settings/account"],
+  ["Your API keys", "https://platform.claude.com/settings/keys"],
+  ["Official help: sessions", "https://support.claude.com/en/articles/10310342-how-do-i-log-out-of-all-active-sessions"],
+  ["Official help: a stolen API key", "https://support.claude.com/en/articles/8384961-what-should-i-do-if-i-suspect-my-api-key-has-been-compromised"],
+]
+
+[[account]]
+name = "OpenAI (ChatGPT, Codex)"
+signs = ['%USERPROFILE%\.codex\auth.json', '%CODEX_HOME%\auth.json', '%LOCALAPPDATA%\Packages\OpenAI.*']
+checked = 2026-12-23
+steps = [
+  "Change the password if you use one.",
+  "In ChatGPT on the web: Settings, Security and login, Active sessions, Log out all. It can take up to 30 minutes.",
+  "That list does not cover the Codex command line. On this PC run: codex logout. Then ask OpenAI Support to end the Codex sign-ins too.",
+  "Delete your API keys and look at the usage page for requests you did not make.",
+  "Read the security history, keep what looks wrong, and contact OpenAI Support.",
+]
+links = [
+  ["Your API keys", "https://platform.openai.com/api-keys"],
+  ["Official help: respond to a suspected compromise", "https://help.openai.com/en/articles/8304786-keeping-your-openai-account-secure"],
+  ["Official help: active sessions", "https://help.openai.com/en/articles/20001257-managing-active-sessions-in-chatgpt"],
+]
+
+[[account]]
+name = "GitHub (also Copilot in VS Code)"
+signs = ['%APPDATA%\GitHub CLI\hosts.yml', '%USERPROFILE%\.git-credentials', '%APPDATA%\Code\User\globalStorage\state.vscdb', '%USERPROFILE%\.gitconfig']
+checked = 2026-12-23
+steps = [
+  "Change the password and switch on two-factor sign-in.",
+  "Settings, Sessions: end every session you do not need.",
+  "Settings, Developer settings: delete the personal access tokens. Settings, Applications: revoke the apps you do not know.",
+  "Settings, SSH and GPG keys: delete what is not yours. Look for new deploy keys and webhooks in your repositories.",
+  "Check your e-mail addresses, the security log and the latest commits.",
+]
+links = [
+  ["Your sessions", "https://github.com/settings/sessions"],
+  ["Your access tokens", "https://github.com/settings/tokens"],
+  ["Your applications", "https://github.com/settings/applications"],
+  ["Your security log", "https://github.com/settings/security-log"],
+  ["Official help: preventing unauthorized access", "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/preventing-unauthorized-access"],
+]
+
+[[account]]
+name = "Google (Gemini)"
+signs = ['%USERPROFILE%\.gemini\oauth_creds.json']
+checked = 2026-12-23
+steps = [
+  "Change the password and switch on 2-Step Verification.",
+  "Your devices, Manage all devices: sign out every device and session you do not need.",
+  "Third-party connections: remove the apps you do not know.",
+  "Delete your Gemini API keys in Google AI Studio and make new ones.",
+]
+links = [
+  ["Your devices", "https://google.com/devices"],
+  ["Your third-party connections", "https://myaccount.google.com/connections"],
+  ["Your Gemini API keys", "https://aistudio.google.com/apikey"],
+  ["Official help: a hacked Google Account", "https://support.google.com/accounts/answer/6294825"],
+]
+
+[[account]]
+name = "Cursor"
+signs = ['%APPDATA%\Cursor\User\globalStorage\state.vscdb']
+checked = 2026-12-23
+steps = [
+  "Secure the account you sign in to Cursor with first (e-mail, Google or GitHub).",
+  "Dashboard, Settings, Active Sessions: revoke every session, and your personal API keys.",
+  "Keys of other companies that you typed into Cursor: delete them at that company and make new ones.",
+  "Look at the billing page for use that was not yours.",
+]
+links = [
+  ["Your sessions", "https://cursor.com/dashboard/settings"],
+  ["Official help: a compromised account", "https://cursor.com/help/security-and-privacy/account-compromised"],
+]
+
+[[account]]
+name = "Cline and Continue (keys you typed in)"
+signs = ['%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json', '%USERPROFILE%\.continue\config.json', '%USERPROFILE%\.continue\config.yaml']
+checked = 2026-12-23
+steps = ["These tools use keys of other companies. Delete each key at the company it came from, make a new one, and type it in again after this PC is clean."]
+links = []
